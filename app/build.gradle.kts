@@ -31,6 +31,15 @@ val buildDate = LocalDate.now().toString().replace('-', '.')
 android {
     namespace = "com.sonara.app"
     compileSdk = 37
+    // Sonara rename leftover: the old btm/m/auraplayer sources still exist on
+    // the branch (bulk deletion pending, see IMPL-REPORT.md); exclude them
+    // from every source set so they never compile or package. Safe to remove
+    // this block once the old tree is fully deleted.
+    sourceSets {
+        getByName("main") { java.exclude("btm/**") }
+        getByName("test") { java.exclude("btm/**") }
+        getByName("androidTest") { java.exclude("btm/**") }
+    }
     localProps.getProperty("ndk.dir")?.takeIf { it.isNotBlank() }?.let { dir ->
         val srcProps = file("$dir/source.properties")
         if (srcProps.isFile) {

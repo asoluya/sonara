@@ -1106,7 +1106,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
                 "effect_library" -> SoftGlassHeaderTabs(listOf(tr("builtin_presets", "内置预设"), tr("user_presets", "用户预设")), presetTab) { presetTab = it }
                 "navigation_material" -> SoftGlassHeaderTabs(listOf(tr("nav_material_hyper", "HyperOS"), tr("nav_material_harmony", "HarmonyOS"), tr("nav_material_liquid", "液态玻璃")), materialTab) { materialTab = it }
                 "cloud_settings" -> SoftGlassHeaderTabs(
-                    listOf(tr("cloud_tab_general", "通用"), tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐")),
+                    listOf(tr("cloud_tab_general", "通用"), tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐"), tr("kugou_music", "酷狗音乐")),
                     cloudTab,
                 ) { cloudTab = it }
                 "cloud_report" -> SoftGlassHeaderTabs(
