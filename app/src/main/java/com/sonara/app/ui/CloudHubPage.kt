@@ -26,6 +26,8 @@ internal fun CloudHubPage(model: AuraViewModel, padding: PaddingValues, login: (
     val source = model.settings.value.cloudSource
     val showNetease = source != "qq"
     val showQq = source != "netease"
+    val showKugou = source != "netease"
+    var showKugouLogin by remember { mutableStateOf(false) }
     val pullToRefreshState = rememberPullToRefreshState()
     var isRefreshing by remember { mutableStateOf(false) }
 
@@ -35,6 +37,7 @@ internal fun CloudHubPage(model: AuraViewModel, padding: PaddingValues, login: (
         try {
             model.refreshLibrary()
             model.refreshCloud()
+            if (showKugou) model.refreshKugou()
             if (showNetease) model.refreshListeningRankPreview()
             snapshotFlow { model.cloudPlaylistsLoading || model.subscribedAlbumsLoading || model.qqLoading }.first { !it }
             val elapsed = System.currentTimeMillis() - start
@@ -45,6 +48,7 @@ internal fun CloudHubPage(model: AuraViewModel, padding: PaddingValues, login: (
     }
 
     LaunchedEffect(showQq, model.app.qqEndpoint) { if (showQq && model.qqPlaylists.isEmpty() && model.qqRecommended.isEmpty()) model.refreshQq() }
+    LaunchedEffect(showKugou) { if (showKugou && model.kugouRecommended.isEmpty() && model.kugouRanks.isEmpty()) model.refreshKugou() }
     LaunchedEffect(showNetease, user?.userId) { if (showNetease) model.refreshListeningRankPreview() }
     PullToRefresh(
         isRefreshing = isRefreshing,
@@ -109,6 +113,64 @@ internal fun CloudHubPage(model: AuraViewModel, padding: PaddingValues, login: (
             }
         }
         if (showQq) qqSection(model, loginQq)
+        if (showKugou) kugouSection(model) { showKugouLogin = true }
+        }
+    }
+    if (showKugouLogin) KugouLoginDialog(model) { showKugouLogin = false }
+}
+
+/** Readable label for the persisted Kugou check-in status code. */
+internal fun kugouCheckInStatusText(status: String): String = when {
+    status == "success" -> "已签到"
+    status == "success+svip" -> "已签到（概念版 SVIP）"
+    status == "already" -> "今日已领取"
+    status.startsWith("failed") -> "签到失败"
+    else -> status
+}
+
+/** Kugou section of the Cloud tab: account entry, recommended playlists, then charts. */
+private fun androidx.compose.foundation.lazy.LazyListScope.kugouSection(model: AuraViewModel, loginKugou: () -> Unit) {
+    val kugouUser = model.kugouAccount
+    item("kugou_account") {
+        SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+            ArrowPreference(
+                title = kugouUser?.let { if (it.userId > 0L) "${it.nickname} · ${it.userId}" else it.nickname } ?: tr("kugou_music", "酷狗音乐"),
+                summary = when {
+                    kugouUser == null -> tr("kugou_login_hint", "扫码登录酷狗音乐")
+                    model.kugouCheckInStatus.isNotBlank() -> "${tr("kugou_last_checkin", "上次签到")}：${kugouCheckInStatusText(model.kugouCheckInStatus)}"
+                    else -> tr("account_manage", "管理账号与连接")
+                },
+                onClick = { if (kugouUser == null) loginKugou() },
+                startAction = { kugouUser?.avatar?.takeIf { it.isNotBlank() }?.let { Artwork(it, Modifier.padding(end = 12.dp).size(44.dp), true) } },
+            )
+            if (kugouUser != null) ArrowPreference(
+                title = tr("logout", "退出登录"),
+                onClick = { model.logoutKugou() },
+            )
+        }
+    }
+    if (model.kugouRecommended.isNotEmpty()) item("kugou_recommended") {
+        Group(tr("recommended_playlists", "推荐歌单")) {
+            model.kugouRecommended.take(12).forEach { playlist ->
+                ArrowPreference(title = playlist.name, summary = if (playlist.count > 0) "${playlist.count} ${tr("song_count", "首歌曲")}" else null,
+                    onClick = { model.openCloudPlaylist(playlist) },
+                    startAction = { Artwork(playlist.artwork, Modifier.padding(end = 12.dp).size(48.dp), cornerRadius = ListArtworkCornerRadius) })
+            }
+        }
+    }
+    if (model.kugouRanks.isNotEmpty()) item("kugou_ranks") {
+        Group(tr("kugou_charts", "酷狗排行榜")) {
+            model.kugouRanks.take(12).forEach { rank ->
+                ArrowPreference(title = rank.name, summary = tr("kugou_music", "酷狗音乐"),
+                    onClick = { model.openKugouRank(rank) },
+                    startAction = { Artwork(rank.artwork, Modifier.padding(end = 12.dp).size(48.dp), cornerRadius = ListArtworkCornerRadius) })
+            }
+        }
+    }
+    if (kugouUser == null && model.kugouRecommended.isEmpty() && model.kugouRanks.isEmpty()) item("kugou_empty") {
+        Group(tr("kugou_music", "酷狗音乐")) {
+            if (model.kugouFailed) Text(model.kugouMessage.ifBlank { tr("kugou_request_failed", "酷狗请求失败，请检查网络") }, Modifier.padding(20.dp))
+            else Preference(tr("kugou_login_required", "请先登录酷狗音乐"), onClick = loginKugou)
         }
     }
 }
@@ -213,7 +275,7 @@ internal fun searchCategoryLabel(category: SearchCategory): String = when (categ
 internal fun SearchFilters(model: AuraViewModel) {
     val types = when {
         !model.searchCloud -> SearchCategory.entries.take(4)
-        model.settings.value.cloudSearchSource == "qq" -> listOf(SearchCategory.ALL, SearchCategory.SONG)
+        model.settings.value.cloudSearchSource in setOf("qq", "kugou") -> listOf(SearchCategory.ALL, SearchCategory.SONG)
         else -> SearchCategory.entries
     }
     val navigationStyle = model.settings.value.navigation

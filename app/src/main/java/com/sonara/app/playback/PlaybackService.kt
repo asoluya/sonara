@@ -108,6 +108,24 @@ class PlaybackService : MediaSessionService() {
                     PlaybackAudioCache.saveStreamInfo(this, cacheKey, resolvedInfo)
                 }
                 spec.withUri(Uri.parse(resolvedUrl))
+            } else if (spec.uri.scheme == "aura" && spec.uri.host == "kugou") {
+                val hash = spec.uri.lastPathSegment ?: throw java.io.IOException("INVALID_SONG")
+                val level = spec.uri.getQueryParameter("quality") ?: PlaybackPreferences(this).defaultQualityFor(isQq = false).level
+                val resolvedUrl = app.kugou.resolveBlocking(hash, level)
+                val cacheKey = playbackAudioCacheKey("kugou", hash.lowercase(), level, app.kugouAudioCacheScope())
+                val resolvedInfo = PlaybackStreams.kugouRecords[hash.lowercase()]
+                if (cacheKey != null) {
+                    if (resolvedInfo?.isTrial == true) {
+                        PlaybackAudioCache.markTrialKey(cacheKey)
+                        PlaybackAudioCache.removeStreamInfo(this, cacheKey)
+                    } else {
+                        PlaybackAudioCache.clearTrialKey(cacheKey)
+                        if (resolvedInfo != null) {
+                            PlaybackAudioCache.saveStreamInfo(this, cacheKey, resolvedInfo)
+                        }
+                    }
+                }
+                spec.withUri(Uri.parse(resolvedUrl))
             } else spec
         }
         val cacheSource = androidx.media3.datasource.cache.CacheDataSource.Factory()
@@ -119,19 +137,25 @@ class PlaybackService : MediaSessionService() {
             if (uri.scheme == "aura") {
                 val host = uri.host.orEmpty()
                 val trackId = uri.lastPathSegment
-                if (trackId != null && (host == "netease" || host == "qqmusic")) {
+                if (trackId != null && (host == "netease" || host == "qqmusic" || host == "kugou")) {
                     val prefs = PlaybackPreferences(this)
                     val requestedLevel = uri.getQueryParameter("quality") ?: prefs.defaultQualityFor(host == "qqmusic").level
                     val manualOverride = uri.getQueryParameter("manual") == "1"
                     val requestedQuality = StreamQuality.entries.firstOrNull { it.level == requestedLevel } ?: StreamQuality.STANDARD
                     val metered = !manualOverride && com.sonara.app.data.NetworkTrafficPolicy.isMetered(this)
                     val targetQuality = prefs.effectiveQuality(requestedQuality, metered)
-                    val scope = if (host == "netease") app.neteaseAudioCacheScope() else app.qqAudioCacheScope()
+                    val scope = when (host) {
+                        "netease" -> app.neteaseAudioCacheScope()
+                        "kugou" -> app.kugouAudioCacheScope()
+                        else -> app.qqAudioCacheScope()
+                    }
                     val effectiveLevel = if (metered && targetQuality != requestedQuality) {
                         val cached = if (host == "netease") {
                             trackId.toLongOrNull()?.let { songId ->
                                 PlaybackAudioCache.findCachedQuality(this, songId, requestedQuality, targetQuality)
                             }
+                        } else if (host == "kugou") {
+                            null
                         } else {
                             PlaybackAudioCache.findCachedQqQuality(this, trackId, requestedQuality, targetQuality)
                         }
@@ -148,6 +172,8 @@ class PlaybackService : MediaSessionService() {
                             ?: StreamInfo(level = effectiveLevel, codec = "", bitrate = 0, sampleRate = 0)
                         if (host == "netease") {
                             trackId.toLongOrNull()?.let { songId -> PlaybackStreams.records[songId] = restored }
+                        } else if (host == "kugou") {
+                            PlaybackStreams.kugouRecords[trackId.lowercase()] = restored
                         } else {
                             PlaybackStreams.qqRecords[trackId] = restored
                         }

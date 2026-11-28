@@ -29,6 +29,7 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
     lateinit var session: SecureSession; private set
     lateinit var api: NeteaseApi; private set
     lateinit var qq: QqMusicApi; private set
+    lateinit var kugou: KugouApi; private set
     @Volatile var qqEndpoint: String = ""; private set
     @Volatile var qqUin: String = ""; private set
     @Volatile var qqCookie: String = ""; private set
@@ -70,6 +71,7 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
         session.saveQq(MultiAccountStateCodec.encode(qqAccountsState))
         qqPrefs.edit().remove("qqUserId").remove("qqNickname").remove("qqAvatar").apply()
         qq = QqMusicApi({ qqEndpoint }, { qqUin }, { qqCookie }, metadataCache = sharedMetadataCache)
+        kugou = KugouApi(this)
         I18n.initialize(this, settings.value.language)
         cutoutRing = CutoutRingSettings(this)
         cutoutRingController = com.sonara.app.ui.CutoutRingOverlayController(this, cutoutRing)
@@ -113,6 +115,10 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
         if (uin.isNotEmpty() && uin != "0") return "q$uin"
         val activeCookie = qqCookie.trim()
         return if (activeCookie.isNotEmpty()) "c${CloudMetadataCache.digest(activeCookie).take(12)}" else "guest"
+    }
+    fun kugouAudioCacheScope(): String {
+        val id = kugou.userId().trim()
+        return if (id.isNotEmpty() && id != "0") "k$id" else "guest"
     }
     fun saveAccountSession(user: CloudAccount, cookieValue: String) =
         persistAccounts(MultiAccountStateCodec.upsertAndActivate(accountsState, user, cookieValue))

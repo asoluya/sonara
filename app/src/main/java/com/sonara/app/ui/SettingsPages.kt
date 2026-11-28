@@ -375,12 +375,59 @@ fun CloudSettingsPage(
     val context = LocalContext.current
     val neteaseState = rememberNeteaseCloudSectionState(model)
     val qqState = rememberQqCloudSectionState(model)
+    var showKugouLogin by remember { mutableStateOf(false) }
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (selectedTab) {
             0 -> cloudGeneralItems(model)
             1 -> neteaseCloudItems(model, context, neteaseState, open, includeCachePreference = false)
             2 -> qqCloudItems(model, context, qqState, open)
+            3 -> kugouCloudItems(model) { showKugouLogin = true }
         }
+    }
+    if (showKugouLogin) KugouLoginDialog(model) { showKugouLogin = false }
+}
+
+private fun LazyListScope.kugouCloudItems(model: AuraViewModel, loginKugou: () -> Unit) {
+    val kugouAccount = model.kugouAccount
+    if (kugouAccount == null) item(key = "kugou_login") {
+        SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+            Preference(tr("kugou_qr_login", "酷狗音乐扫码登录"), tr("kugou_qr_login_summary", "使用酷狗音乐 App 扫码，无需配置服务器")) {
+                loginKugou()
+            }
+        }
+    }
+    if (kugouAccount != null) item(key = "kugou_account") {
+        Group(tr("account", "账号")) {
+            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Artwork(kugouAccount.avatar, Modifier.size(60.dp), circular = true)
+                Column(Modifier.padding(start = 16.dp)) {
+                    Text(kugouAccount.nickname)
+                    if (kugouAccount.userId > 0L) Text("酷狗 ${kugouAccount.userId}", style = MiuixTheme.textStyles.body2)
+                }
+            }
+            Preference(tr("logout", "退出登录")) { model.logoutKugou() }
+        }
+    }
+    item(key = "kugou_checkin") {
+        Group(tr("kugou_checkin_group", "概念版签到")) {
+            SwitchPreference(
+                title = tr("kugou_auto_checkin", "自动签到"),
+                checked = model.settings.value.kugouAutoCheckIn,
+                onCheckedChange = { enabled -> model.updateSettings { it.copy(kugouAutoCheckIn = enabled) } },
+            )
+            val lastDate = model.app.kugou.lastCheckInDate()
+            val lastStatus = model.app.kugou.lastCheckInStatus()
+            Text(
+                text = if (lastDate.isBlank()) tr("kugou_checkin_never", "上次签到：暂无记录")
+                else "${tr("kugou_last_checkin", "上次签到")}：$lastDate · ${kugouCheckInStatusText(lastStatus)}",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            )
+        }
+    }
+    if (model.kugouMessage.isNotBlank()) item(key = "kugou_message") {
+        Text(model.kugouMessage, color = MiuixTheme.colorScheme.primary, modifier = Modifier.padding(16.dp))
     }
 }
 
@@ -397,10 +444,10 @@ private fun LazyListScope.cloudGeneralItems(model: AuraViewModel) {
             ) { index ->
                 model.updateSettings { it.copy(cloudSource = cloudSources[index]) }
             }
-            val searchSources = listOf("netease", "qq")
+            val searchSources = listOf("netease", "qq", "kugou")
             GlassDropdownPreference(
                 tr("cloud_search_source", "云端搜索内容"),
-                listOf(tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐")),
+                listOf(tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐"), tr("kugou_music", "酷狗音乐")),
                 searchSources.indexOf(value.cloudSearchSource).coerceAtLeast(0),
                 backdrop = LocalToolbarBackdrop.current,
             ) { index ->

@@ -192,6 +192,8 @@ data class Appearance(
     val neteaseScrobbleEnabled: Boolean = true,
     val neteaseShowVipBadge: Boolean = false,
     val qqShowVipBadge: Boolean = false,
+    /** Kugou concept edition: silently claim the daily VIP at app start (default on). */
+    val kugouAutoCheckIn: Boolean = true,
     val localAvatarPath: String = "",
     val localUserName: String = "",
     val localHomeSignature: String = "",
@@ -342,6 +344,7 @@ class AuraSettings(context: Context) {
             neteaseScrobbleEnabled = prefs.getBoolean("neteaseScrobbleEnabled", true),
             neteaseShowVipBadge = prefs.getBoolean("neteaseShowVipBadge", false),
             qqShowVipBadge = prefs.getBoolean("qqShowVipBadge", false),
+            kugouAutoCheckIn = prefs.getBoolean("kugouAutoCheckIn", true),
             localAvatarPath = prefs.getString("localAvatarPath", "").orEmpty(),
             localUserName = prefs.getString("localUserName", "").orEmpty(),
             localHomeSignature = prefs.getString("localHomeSignature", "").orEmpty(),
@@ -406,6 +409,7 @@ class AuraSettings(context: Context) {
             .putBoolean("neteaseScrobbleEnabled", v.neteaseScrobbleEnabled)
             .putBoolean("neteaseShowVipBadge", v.neteaseShowVipBadge)
             .putBoolean("qqShowVipBadge", v.qqShowVipBadge)
+            .putBoolean("kugouAutoCheckIn", v.kugouAutoCheckIn)
             .putString("localAvatarPath", v.localAvatarPath)
             .putString("localUserName", v.localUserName)
             .putString("localHomeSignature", v.localHomeSignature)
@@ -539,6 +543,7 @@ class AuraSettings(context: Context) {
         }
         fun normalizeCloudSearchSource(raw: String?, previousDisplaySource: String? = null): String = when (raw) {
             "qq" -> "qq"
+            "kugou" -> "kugou"
             "netease" -> "netease"
             null -> if (previousDisplaySource == "qq") "qq" else "netease"
             else -> "netease"

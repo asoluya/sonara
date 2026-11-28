@@ -304,6 +304,87 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         return QqMusicApi({ endpoint }, { uin }, { cookie })
     }
 
+    // ------------------------------------------------------------ Kugou source
+    var kugouAccount by mutableStateOf<CloudAccount?>(null); private set
+    var kugouRecommended by mutableStateOf<List<CloudPlaylist>>(emptyList()); private set
+    var kugouRanks by mutableStateOf<List<KugouRank>>(emptyList()); private set
+    var kugouLoading by mutableStateOf(false); private set
+    var kugouFailed by mutableStateOf(false); private set
+    var kugouMessage by mutableStateOf(""); private set
+    var kugouCheckInStatus by mutableStateOf(""); private set
+    private var kugouJob: Job? = null
+    private var kugouGeneration = 0
+
+    fun refreshKugou() {
+        if (!cloudEnabled || kugouLoading) return
+        val generation = kugouGeneration
+        kugouLoading = true; kugouFailed = false
+        kugouAccount = app.kugou.savedAccount()
+        kugouCheckInStatus = app.kugou.lastCheckInStatus()
+        kugouJob = viewModelScope.launch {
+            try {
+                val rec = async { runCatching { app.kugou.recommendedPlaylists() }.getOrNull() }
+                val ranks = async { runCatching { app.kugou.ranks() }.getOrNull() }
+                val recList = rec.await(); val rankList = ranks.await()
+                ensureActive()
+                if (generation != kugouGeneration) return@launch
+                if (recList == null && rankList == null) {
+                    kugouFailed = true
+                    kugouMessage = tr("kugou_request_failed", "酷狗请求失败，请检查网络")
+                } else {
+                    kugouRecommended = recList.orEmpty(); kugouRanks = rankList.orEmpty()
+                }
+                if (app.kugou.hasSession()) {
+                    runCatching { app.kugou.account() }.getOrNull()?.let { kugouAccount = it }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { if (generation == kugouGeneration) kugouFailed = true }
+            finally { if (generation == kugouGeneration) kugouLoading = false }
+        }
+    }
+
+    /** Opens a Kugou chart as a one-shot collection (rank/audio, first page). */
+    fun openKugouRank(rank: KugouRank) {
+        if (!cloudEnabled) return
+        viewModelScope.launch {
+            val page = cloudSection { app.kugou.rankSongs(rank.id) } ?: return@launch
+            if (page.items.isNotEmpty()) {
+                knownSongs.putAll(page.items.associateBy { it.key })
+                openCollection(MusicCollection("kugou:rank:${rank.id}", rank.name, "酷狗音乐", page.items, rank.artwork))
+            }
+        }
+    }
+
+    fun logoutKugou() {
+        kugouGeneration++; kugouJob?.cancel(); kugouLoading = false
+        app.kugou.clearSession()
+        kugouAccount = null; kugouMessage = ""
+        controller?.let { player ->
+            if (player.currentMediaItem?.mediaId?.startsWith("cloud:kugou:") == true) player.pause()
+            for (index in player.mediaItemCount - 1 downTo 0) {
+                if (player.getMediaItemAt(index).mediaId.startsWith("cloud:kugou:")) player.removeMediaItem(index)
+            }
+        }
+    }
+
+    /** Silent daily concept-edition check-in; see [KugouApi.autoCheckInIfNeeded]. */
+    fun runKugouAutoCheckIn() {
+        if (!cloudEnabled) return
+        viewModelScope.launch {
+            runCatching { app.kugou.autoCheckInIfNeeded(settings.value.kugouAutoCheckIn) }
+            kugouCheckInStatus = app.kugou.lastCheckInStatus()
+            if (app.kugou.hasSession()) kugouAccount = app.kugou.savedAccount()
+        }
+    }
+
+    /** Called by the Kugou QR login dialog after a successful scan. */
+    fun onKugouLoginSuccess(account: CloudAccount) {
+        kugouAccount = account
+        kugouMessage = tr("login_success", "登录成功")
+        refreshKugou()
+        runKugouAutoCheckIn()
+    }
+
     private fun validateQqAccount() {
         if (!cloudEnabled) return
         qqAccountJob?.cancel()
@@ -380,13 +461,14 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 if (player.getMediaItemAt(index).mediaId.startsWith("cloud:qq:")) player.removeMediaItem(index)
             }
         }
-        if (searchCloud && settings.value.cloudSearchSource == "qq") submitSearch()
+        if (searchCloud && settings.value.cloudSearchSource in setOf("qq", "kugou")) submitSearch()
     }
     /** Pure local mode: stop every cloud job, drop cloud queue entries and forget in-memory cloud state. */
     private fun shutdownCloud() {
         leaveHeartbeat()
         cloudGeneration++
         cloudJob?.cancel(); qqGeneration++; qqAccountJob?.cancel(); qqJob?.cancel(); qqLoading = false; qqBusy = false
+        kugouGeneration++; kugouJob?.cancel(); kugouLoading = false
         queries.value.takeIf { it.cloud }?.let { searchCloud = false; submitSearch() }
         controller?.let { player ->
             val keep = (0 until player.mediaItemCount).filter { !songFor(player.getMediaItemAt(it)).cloud }
@@ -474,6 +556,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
         refreshLibrary()
         restoreAccount()
+        refreshKugou()
+        runKugouAutoCheckIn()
         refreshDownloadedSongs()
         downloadsPreferences.registerOnSharedPreferenceChangeListener(downloadsListener)
         viewModelScope.launch {
@@ -561,9 +645,9 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val after = settings.value
         if (before.heartbeatEnabled && !after.heartbeatEnabled) leaveHeartbeat()
         if (!before.cloudDisabled && after.cloudDisabled) shutdownCloud()
-        else if (before.cloudDisabled && !after.cloudDisabled) { restoreAccount(); refreshQq() }
+        else if (before.cloudDisabled && !after.cloudDisabled) { restoreAccount(); refreshQq(); refreshKugou(); runKugouAutoCheckIn() }
         if (before.cloudSearchSource != after.cloudSearchSource && searchCloud) {
-            if (after.cloudSearchSource == "qq" && searchCategory !in listOf(SearchCategory.ALL, SearchCategory.SONG)) searchCategory = SearchCategory.ALL
+            if (after.cloudSearchSource in setOf("qq", "kugou") && searchCategory !in listOf(SearchCategory.ALL, SearchCategory.SONG)) searchCategory = SearchCategory.ALL
             submitSearch()
         }
         if (before.whitelist != after.whitelist || before.blacklist != after.blacklist || before.filenameBlockRules != after.filenameBlockRules ||
@@ -800,14 +884,16 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val md = item.mediaMetadata
         val cloud = item.mediaId.startsWith("cloud:")
         val isQq = item.mediaId.startsWith("cloud:qq:")
+        val isKugou = item.mediaId.startsWith("cloud:kugou:")
         val itemUri = item.localConfiguration?.uri
         val cleanUri = when {
             !cloud -> item.mediaId.removePrefix("local:")
             itemUri != null && itemUri.scheme == "aura" -> itemUri.buildUpon().clearQuery().build().toString()
             isQq -> "aura://qqmusic/${item.mediaId.removePrefix("cloud:qq:")}"
+            isKugou -> "aura://kugou/${item.mediaId.removePrefix("cloud:kugou:")}"
             else -> "aura://netease/${item.mediaId.removePrefix("cloud:")}"
         }
-        val numericId = item.mediaId.removePrefix("cloud:qq:").removePrefix("cloud:").toLongOrNull()
+        val numericId = item.mediaId.removePrefix("cloud:kugou:").removePrefix("cloud:qq:").removePrefix("cloud:").toLongOrNull()
             ?: item.mediaId.hashCode().toLong()
         Song(numericId,
             md.title?.toString().orEmpty(), md.artist?.toString().orEmpty(), md.albumTitle?.toString().orEmpty(),
@@ -816,7 +902,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             uri = cleanUri,
             artwork = md.artworkUri?.toString().orEmpty(), cloud = cloud,
             artists = decodeSongArtists(md.extras?.getString("artists")),
-            provider = if (isQq) PROVIDER_QQ else "")
+            provider = if (isQq) PROVIDER_QQ else if (isKugou) PROVIDER_KUGOU else "",
+            sourceId = if (isKugou) item.mediaId.removePrefix("cloud:kugou:") else "")
     }
     private fun loadLyrics(song: Song?) {
         if (lyricKey == song?.key) return
@@ -959,6 +1046,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         if (player == null) return
         activeSong?.let { active ->
             if (active.isQq) com.sonara.app.playback.PlaybackStreams.qqRecords.remove(active.qqMid())
+            else if (active.isKugou) com.sonara.app.playback.PlaybackStreams.kugouRecords.remove(active.kugouHash().lowercase())
             else if (active.netease) com.sonara.app.playback.PlaybackStreams.records.remove(active.id)
             streamInfo = null
         }
@@ -993,6 +1081,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         if (currentMatches) {
             currentSong?.let { active ->
                 if (active.isQq) com.sonara.app.playback.PlaybackStreams.qqRecords.remove(active.qqMid())
+                else if (active.isKugou) com.sonara.app.playback.PlaybackStreams.kugouRecords.remove(active.kugouHash().lowercase())
                 else if (active.netease) com.sonara.app.playback.PlaybackStreams.records.remove(active.id)
                 streamInfo = null
             }
@@ -1194,7 +1283,11 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun openDirectory(value: MusicDirectory) { directory = value }
     fun closeDirectory() { directory = null }
-    private fun contentKey(playlist: CloudPlaylist) = if (playlist.provider == PROVIDER_QQ) -playlist.id else playlist.id
+    private fun contentKey(playlist: CloudPlaylist) = when (playlist.provider) {
+        PROVIDER_QQ -> -playlist.id
+        PROVIDER_KUGOU -> playlist.id + 4_000_000_000_000_000L
+        else -> playlist.id
+    }
     fun openCloudPlaylist(playlist: CloudPlaylist) {
         if (!cloudEnabled) return
         val contentKey = contentKey(playlist)
@@ -1210,7 +1303,11 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             val old = cloudContents.entries.firstOrNull { it.value !== content && it.value !== cloudQueue } ?: break
             old.value.job?.cancel(); cloudContents.remove(old.key)
         }
-        pushCollection(MusicCollection(if (playlist.provider == PROVIDER_QQ) "cloud:qq:${playlist.id}" else "cloud:${playlist.id}", playlist.name, "", content.songs, playlist.artwork), content)
+        pushCollection(MusicCollection(when (playlist.provider) {
+            PROVIDER_QQ -> "cloud:qq:${playlist.id}"
+            PROVIDER_KUGOU -> "cloud:kugou:pl:${playlist.id}"
+            else -> "cloud:${playlist.id}"
+        }, playlist.name, "", content.songs, playlist.artwork), content)
         if (content.songs.isEmpty() && !content.failed) loadCloudSongs(content)
     }
 
@@ -1387,8 +1484,11 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                     "rank" -> app.api.listeningRank(content.playlist.id, rankType).let { CloudPage(it, it.size, false, it.size) }
                     "radio" -> app.api.radioPrograms(content.playlist.id, content.offset)
                     "style_chart" -> app.api.styleChartSongs(content.playlist.id, content.offset, refresh = refresh)
-                    else -> if (content.playlist.provider == PROVIDER_QQ) app.qq.playlistSongs(content.playlist.id, refresh = refresh)
-                        else app.api.playlistSongs(content.playlist.id, content.offset, refresh = refresh)
+                    else -> when (content.playlist.provider) {
+                        PROVIDER_QQ -> app.qq.playlistSongs(content.playlist.id, refresh = refresh)
+                        PROVIDER_KUGOU -> app.kugou.playlistSongs(content.playlist.id, content.offset)
+                        else -> app.api.playlistSongs(content.playlist.id, content.offset, refresh = refresh)
+                    }
                 }
                 ensureActive()
                 if (generation != cloudGeneration) return@launch
@@ -1449,6 +1549,12 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     /** Cloud search uses its own provider preference, independent of the Cloud tab's display. */
     private suspend fun cloudSearch(query: String, category: SearchCategory, offset: Int, source: String): CloudPage<MusicSearchHit> {
         if (!cloudEnabled) return CloudPage(emptyList(), 0, false)
+        if (source == "kugou") {
+            if (category != SearchCategory.ALL && category != SearchCategory.SONG) return CloudPage(emptyList(), 0, false)
+            return app.kugou.search(query, offset).let { page ->
+                CloudPage(page.items.map { MusicSearchHit(it.id, SearchCategory.SONG, it.title, it.artist, it.artwork, it) }, page.nextOffset, page.hasMore, page.total)
+            }
+        }
         if (source != "qq") return app.api.searchCategory(query, category, offset)
         if (category != SearchCategory.ALL && category != SearchCategory.SONG) return CloudPage(emptyList(), 0, false)
         return qqApiSnapshot().search(query, offset).let { page ->
@@ -1462,7 +1568,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     fun search(query: String) { if (query != searchQuery) { searchQuery = query; submitSearch() } }
     fun changeSearchScope(cloud: Boolean) {
         searchCloud = cloud
-        if (cloud && settings.value.cloudSearchSource == "qq" && searchCategory !in listOf(SearchCategory.ALL, SearchCategory.SONG)) searchCategory = SearchCategory.ALL
+        if (cloud && settings.value.cloudSearchSource in setOf("qq", "kugou") && searchCategory !in listOf(SearchCategory.ALL, SearchCategory.SONG)) searchCategory = SearchCategory.ALL
         if (!cloud && searchCategory.apiType > 100) searchCategory = SearchCategory.ALL
         submitSearch()
     }

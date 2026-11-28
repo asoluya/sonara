@@ -1,6 +1,7 @@
 package com.sonara.app.playback
 
 import android.content.Context
+import com.sonara.app.data.kugouHash
 
 enum class StreamQuality(val level: String) { STANDARD("standard"), HIGHER("higher"), HIGH("exhigh"), LOSSLESS("lossless"), HIRES("hires"), SPATIAL("jyeffect"), SURROUND("sky"), DOLBY("dolby"), VIVID("vivid"), MASTER("jymaster") }
 enum class LyricTranslationSource { LLM, NETWORK }
@@ -80,11 +81,15 @@ data class DownloadSource(val url: String, val codec: String, val quality: Strea
 object PlaybackStreams {
     val records = java.util.concurrent.ConcurrentHashMap<Long, StreamInfo>()
     val qqRecords = java.util.concurrent.ConcurrentHashMap<String, StreamInfo>()
+    val kugouRecords = java.util.concurrent.ConcurrentHashMap<String, StreamInfo>()
 
     fun forSong(song: com.sonara.app.data.Song): StreamInfo? =
         if (song.provider == com.sonara.app.data.PROVIDER_QQ) {
             val mid = song.uri.substringAfter("aura://qqmusic/", "").substringBefore('?').trim('/')
             if (mid.isNotEmpty()) qqRecords[mid] else null
+        } else if (song.provider == com.sonara.app.data.PROVIDER_KUGOU) {
+            val hash = song.kugouHash()
+            if (hash.isNotEmpty()) kugouRecords[hash.lowercase()] else null
         } else if (song.cloud) {
             records[song.id]
         } else {

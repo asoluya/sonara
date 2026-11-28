@@ -24,7 +24,16 @@ data class Song(
     val provider: String = "",
     val fileName: String = "",
     val vip: Boolean = false,
-) { val key: String get() = if (cloud) (if (provider == "qq") "cloud:qq:$id" else "cloud:$id") else "local:$uri" }
+    /** Provider-side string identity (e.g. a Kugou hash) for sources whose ids are not numeric. */
+    val sourceId: String = "",
+) {
+    val key: String
+        get() = if (cloud) when {
+            provider == "qq" -> "cloud:qq:$id"
+            provider == "kugou" -> "cloud:kugou:$sourceId"
+            else -> "cloud:$id"
+        } else "local:$uri"
+}
 
 data class MusicCollection(val key: String, val title: String, val subtitle: String, val songs: List<Song>, val artwork: String = "")
 data class LocalPlaylist(val id: String, val name: String, val songKeys: List<String>)
