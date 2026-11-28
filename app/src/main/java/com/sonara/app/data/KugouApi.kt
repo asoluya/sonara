@@ -52,9 +52,9 @@ class KugouApi(
     companion object {
         private const val URL_CACHE_MS = 8L * 60 * 1000
 
-        /** Standalone lyric lookup for the lyrics layer; never throws. */
-        suspend fun lyricFor(context: Context, song: Song): String? = runCatching {
-            KugouApi(context).lyric(song.kugouHash(), song.title)
+        /** Standalone lyric lookup for the lyrics layer; never throws. Blocking: the lyrics race runs its sources on IO threads. */
+        fun lyricFor(context: Context, song: Song): String? = runCatching {
+            KugouApi(context).lyricBlocking(song.kugouHash(), song.title)
         }.getOrNull()
     }
 
@@ -286,16 +286,18 @@ class KugouApi(
     }
 
     /** Plain LRC text for [hash] from /lyric, or null when the server has none. */
-    suspend fun lyric(hash: String, songName: String = ""): String? = withContext(Dispatchers.IO) {
-        if (hash.isBlank()) return@withContext null
+    suspend fun lyric(hash: String, songName: String = ""): String? = withContext(Dispatchers.IO) { lyricBlocking(hash, songName) }
+
+    fun lyricBlocking(hash: String, songName: String = ""): String? {
+        if (hash.isBlank()) return null
         val json = runCatching {
             requestBlocking("lyric", mapOf("hash" to hash.lowercase(), "fmt" to "lrc", "decode" to "true"))
-        }.getOrNull() ?: return@withContext null
+        }.getOrNull() ?: return null
         val data = json.optJSONObject("data") ?: json
         val text = data.optString("lyric").takeIf { it.isNotBlank() }
             ?: data.optString("content").takeIf { it.isNotBlank() }
             ?: data.optString("lrc").takeIf { it.isNotBlank() }
-        text?.takeIf { it.contains('[') }
+        return text?.takeIf { it.contains('[') }
     }
 
     // ------------------------------------------------------------- playback
@@ -330,7 +332,7 @@ class KugouApi(
                 .getOrNull()?.optJSONObject("data")?.optString("dfid")
                 ?.takeIf { it.isNotBlank() }?.let { prefs.edit().putString("dfid", it).apply() }
         }
-        var failure: Exception? = null
+        var failure: Throwable? = null
         for (quality in qualityChain(level)) {
             val json = runCatching {
                 requestBlocking("song/url", mapOf("hash" to cleanHash, "quality" to quality))
