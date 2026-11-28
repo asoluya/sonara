@@ -29,7 +29,7 @@ val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() &&
 val buildDate = LocalDate.now().toString().replace('-', '.')
 
 android {
-    namespace = "btm.m.auraplayer"
+    namespace = "com.sonara.app"
     compileSdk = 37
     localProps.getProperty("ndk.dir")?.takeIf { it.isNotBlank() }?.let { dir ->
         val srcProps = file("$dir/source.properties")
@@ -39,11 +39,11 @@ android {
         }
     }
     defaultConfig {
-        applicationId = "btm.m.auraplayer"
+        applicationId = "com.sonara.app"
         minSdk = 33
         targetSdk = 37
-        versionCode = 1010040
-        versionName = "1.0.1 Fix"
+        versionCode = 1
+        versionName = "1.0.0"
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         ndk {
             abiFilters += listOf("arm64-v8a")

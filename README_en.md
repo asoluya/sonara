@@ -28,7 +28,7 @@
 
 ## Overview
 
-Aura Player (`btm.m.auraplayer`) is an Android music player for Android 13 (API 33) and above. Built with MIUIX components, Backdrop glass materials, and Media3, it works both as a pure offline local player and as an optional NetEase Cloud Music & QQ Music client.
+Aura Player (`com.sonara.app`) is an Android music player for Android 13 (API 33) and above. Built with MIUIX components, Backdrop glass materials, and Media3, it works both as a pure offline local player and as an optional NetEase Cloud Music & QQ Music client.
 
 The source version is defined by `versionName` in [app/build.gradle.kts](app/build.gradle.kts); the README does not duplicate the version string. See [Releases](https://github.com/ColdP/AuraPlayer/releases) for downloads and release notes.
 

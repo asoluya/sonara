@@ -1,8 +1,8 @@
 -keepattributes Signature,InnerClasses,EnclosingMethod
 -keep class org.jaudiotagger.** { *; }
 -keep class ai.onnxruntime.** { *; }
--keep class btm.m.auraplayer.rear.RearScreenShellService { *; }
--keep class btm.m.auraplayer.audio.usb.UsbAudioStream { *; }
+-keep class com.sonara.app.rear.RearScreenShellService { *; }
+-keep class com.sonara.app.audio.usb.UsbAudioStream { *; }
 
 # Desktop AWT/ImageIO/Swing references inside jaudiotagger unused on Android
 -dontwarn java.awt.Graphics2D
