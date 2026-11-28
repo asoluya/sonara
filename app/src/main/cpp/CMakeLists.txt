@@ -6,10 +6,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_library(aura_usb_audio SHARED
     usb-audio-output.cpp
+    kugou-bridge.cpp
 )
 
 find_library(log-lib log)
 
 target_link_libraries(aura_usb_audio
     ${log-lib}
+    dl
 )

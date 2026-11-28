@@ -29,8 +29,17 @@ val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() &&
 val buildDate = LocalDate.now().toString().replace('-', '.')
 
 android {
-    namespace = "btm.m.auraplayer"
+    namespace = "com.sonara.app"
     compileSdk = 37
+    // Sonara rename leftover: the old btm/m/auraplayer sources still exist on
+    // the branch (bulk deletion pending, see IMPL-REPORT.md); exclude them
+    // from every source set so they never compile or package. Safe to remove
+    // this block once the old tree is fully deleted.
+    sourceSets {
+        getByName("main") { java.exclude("btm/**") }
+        getByName("test") { java.exclude("btm/**") }
+        getByName("androidTest") { java.exclude("btm/**") }
+    }
     localProps.getProperty("ndk.dir")?.takeIf { it.isNotBlank() }?.let { dir ->
         val srcProps = file("$dir/source.properties")
         if (srcProps.isFile) {
@@ -39,11 +48,11 @@ android {
         }
     }
     defaultConfig {
-        applicationId = "btm.m.auraplayer"
+        applicationId = "com.sonara.app"
         minSdk = 33
         targetSdk = 37
-        versionCode = 1010040
-        versionName = "1.0.1 Fix"
+        versionCode = 1
+        versionName = "1.0.0"
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         ndk {
             abiFilters += listOf("arm64-v8a")

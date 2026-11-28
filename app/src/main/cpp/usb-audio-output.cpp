@@ -1,7 +1,7 @@
 /*
  * Adapted from decent-player (https://github.com/Ma145/decent-player)
  * Copyright (c) 2026 Marcelo Silva — MIT License
- * Modified for Aura Player (btm.m.auraplayer):
+ * Modified for Aura Player (com.sonara.app):
  *   - Configurable URB pipeline depth (40ms / 100ms / 200ms).
  *   - Supports both High-Speed UAC2 (8000 uframes/s, 4-byte Q16.16 feedback)
  *     and Full-Speed UAC1 (1000 frames/s, 3-byte Q10.14 feedback).
@@ -526,7 +526,7 @@ static void submitPcmToUrbs(UsbAudioContext *ctx, const uint8_t *pcmData, int to
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeUsbAudioCreate(
+Java_com_sonara_app_audio_usb_UsbAudioStream_nativeUsbAudioCreate(
         JNIEnv *, jobject, jint fd, jint ifId, jint epOut, jint epFb,
         jint rate, jint ch, jint bits, jint maxPkt, jint packetsPerSec, jint bufferMs) {
     if (fd < 0 || rate <= 0 || ch <= 0 || (bits != 16 && bits != 24 && bits != 32)) {
@@ -587,7 +587,7 @@ Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeUsbAudioCreate(
 }
 
 JNIEXPORT void JNICALL
-Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeSetSoftwareGain(
+Java_com_sonara_app_audio_usb_UsbAudioStream_nativeSetSoftwareGain(
         JNIEnv *, jobject, jlong h, jfloat gain) {
     auto *ctx = reinterpret_cast<UsbAudioContext *>(h);
     if (!ctx) return;
@@ -596,7 +596,7 @@ Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeSetSoftwareGain(
 }
 
 JNIEXPORT jboolean JNICALL
-Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeUsbAudioStart(
+Java_com_sonara_app_audio_usb_UsbAudioStream_nativeUsbAudioStart(
         JNIEnv *, jobject, jlong h) {
     auto *ctx = reinterpret_cast<UsbAudioContext *>(h);
     if (!ctx || !ctx->ringAllocated) return JNI_FALSE;
@@ -624,7 +624,7 @@ Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeUsbAudioStart(
 }
 
 JNIEXPORT void JNICALL
-Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeUsbAudioWrite(
+Java_com_sonara_app_audio_usb_UsbAudioStream_nativeUsbAudioWrite(
         JNIEnv *env, jobject, jlong h, jfloatArray pcm) {
     auto *ctx = reinterpret_cast<UsbAudioContext *>(h);
     if (!ctx || !ctx->running.load()) return;
@@ -660,7 +660,7 @@ Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeUsbAudioWrite(
 }
 
 JNIEXPORT void JNICALL
-Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeUsbAudioWriteRaw(
+Java_com_sonara_app_audio_usb_UsbAudioStream_nativeUsbAudioWriteRaw(
         JNIEnv *env, jobject, jlong h, jbyteArray pcm, jint inputBitDepth) {
     auto *ctx = reinterpret_cast<UsbAudioContext *>(h);
     if (!ctx || !ctx->running.load()) return;
@@ -715,7 +715,7 @@ Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeUsbAudioWriteRaw(
 }
 
 JNIEXPORT void JNICALL
-Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeUsbAudioStop(
+Java_com_sonara_app_audio_usb_UsbAudioStream_nativeUsbAudioStop(
         JNIEnv *, jobject, jlong h) {
     auto *ctx = reinterpret_cast<UsbAudioContext *>(h);
     if (!ctx) return;
@@ -723,7 +723,7 @@ Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeUsbAudioStop(
 }
 
 JNIEXPORT void JNICALL
-Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeFlush(
+Java_com_sonara_app_audio_usb_UsbAudioStream_nativeFlush(
         JNIEnv *, jobject, jlong h) {
     auto *ctx = reinterpret_cast<UsbAudioContext *>(h);
     if (!ctx) return;
@@ -733,7 +733,7 @@ Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeFlush(
 }
 
 JNIEXPORT jint JNICALL
-Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeDrainUrbs(
+Java_com_sonara_app_audio_usb_UsbAudioStream_nativeDrainUrbs(
         JNIEnv *, jobject, jlong h) {
     auto *ctx = reinterpret_cast<UsbAudioContext *>(h);
     if (!ctx) return 0;
@@ -742,7 +742,7 @@ Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeDrainUrbs(
 }
 
 JNIEXPORT void JNICALL
-Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeUsbAudioDestroy(
+Java_com_sonara_app_audio_usb_UsbAudioStream_nativeUsbAudioDestroy(
         JNIEnv *, jobject, jlong h) {
     auto *ctx = reinterpret_cast<UsbAudioContext *>(h);
     if (!ctx) return;
@@ -761,7 +761,7 @@ Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeUsbAudioDestroy(
 }
 
 JNIEXPORT jboolean JNICALL
-Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeIsRunning(
+Java_com_sonara_app_audio_usb_UsbAudioStream_nativeIsRunning(
         JNIEnv *, jobject, jlong h) {
     auto *ctx = reinterpret_cast<UsbAudioContext *>(h);
     if (!ctx) return JNI_FALSE;
@@ -769,7 +769,7 @@ Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeIsRunning(
 }
 
 JNIEXPORT jlong JNICALL
-Java_btm_m_auraplayer_audio_usb_UsbAudioStream_nativeGetFramesWritten(
+Java_com_sonara_app_audio_usb_UsbAudioStream_nativeGetFramesWritten(
         JNIEnv *, jobject, jlong h) {
     auto *ctx = reinterpret_cast<UsbAudioContext *>(h);
     if (!ctx) return 0;

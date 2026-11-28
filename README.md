@@ -28,7 +28,7 @@
 
 ## 项目简介
 
-Aura Player（包名 `btm.m.auraplayer`）是一款面向 Android 13（API 33）及以上的音乐播放器，结合 MIUIX 界面组件、Backdrop 玻璃材质与 Media3 音频引擎，同时支持纯离线本地播放与可选的网易云音乐、QQ音乐在线服务。
+Aura Player（包名 `com.sonara.app`）是一款面向 Android 13（API 33）及以上的音乐播放器，结合 MIUIX 界面组件、Backdrop 玻璃材质与 Media3 音频引擎，同时支持纯离线本地播放与可选的网易云音乐、QQ音乐在线服务。
 
 当前源码版本以 [app/build.gradle.kts](app/build.gradle.kts) 中的 `versionName` 为准，README 不重复维护版本号。下载与更新说明请查看 [Releases](https://github.com/ColdP/AuraPlayer/releases)。
 

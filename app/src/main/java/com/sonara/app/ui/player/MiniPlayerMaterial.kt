@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.sonara.app.ui.player
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
+import com.sonara.app.ui.DEFAULT_MATERIAL_EXPRESSIVE_SEED
+import com.sonara.app.ui.LocalAuraExpressiveScheme
+import com.sonara.app.ui.rememberAuraExpressiveScheme
+import com.sonara.app.ui.rememberModuleNavigationMaterial
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** One recipe for the real mini player and the material settings preview. */
+@Composable
+internal fun Modifier.miniPlayerMaterial(
+    backdrop: Backdrop,
+    style: String,
+    shape: Shape,
+    expansion: Float = 0f,
+    settledBaseColor: Color? = null,
+): Modifier {
+    val dark = MiuixTheme.colorScheme.surface.luminance() < .5f
+    val chromeStyle = com.sonara.app.ui.resolveBottomBarChromeUiStyle(style)
+    if (chromeStyle == com.sonara.app.ui.AppUiStyle.MATERIAL) {
+        val expressive = LocalAuraExpressiveScheme.current ?: rememberAuraExpressiveScheme(DEFAULT_MATERIAL_EXPRESSIVE_SEED, dark)
+        val fade = (1f - expansion).coerceIn(0f, 1f)
+        val container = expressive.surfaceContainerHigh
+        return this
+            .shadow(
+                elevation = (6 * fade).dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = (if (dark) .45f else .18f) * fade),
+                spotColor = Color.Black.copy(alpha = (if (dark) .45f else .18f) * fade),
+            )
+            .background(container, shape)
+            .border(BorderStroke(1.dp, expressive.outlineVariant.copy(alpha = (if (dark) .32f else .5f) * fade)), shape)
+    }
+    if (chromeStyle == com.sonara.app.ui.AppUiStyle.ONE) {
+        val onePalette = com.sonara.app.ui.rememberActiveOneUiPalette()
+        val fade = (1f - expansion).coerceIn(0f, 1f)
+        val container = Color(onePalette.card)
+        return this
+            .shadow(
+                elevation = (6 * fade).dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = (if (dark) .48f else .14f) * fade),
+                spotColor = Color.Black.copy(alpha = (if (dark) .48f else .14f) * fade),
+            )
+            .background(container, shape)
+            .border(BorderStroke(0.75.dp, Color(onePalette.divider).copy(alpha = fade)), shape)
+    }
+    if (!com.sonara.app.ui.LocalAdvancedMaterialEnabled.current) {
+        val fade = (1f - expansion).coerceIn(0f, 1f)
+        val solidContainer = if (dark) Color(0xFF242424) else Color(0xFFF5F5F5)
+        return this
+            .shadow(
+                elevation = (6 * fade).dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = .35f * fade),
+                spotColor = Color.Black.copy(alpha = .35f * fade),
+            )
+            .background(solidContainer, shape)
+    }
+    // Skip expensive full-screen backdrop blur/refraction once the expanding container
+    // has transitioned to the player's base surface.
+    val progress = expansion.coerceIn(0f, 1f)
+    if (progress >= .24f && settledBaseColor != null) {
+        return background(settledBaseColor, shape)
+    }
+    val isMorphing = progress > .001f
+    val glassFade = (1f - progress / .24f).coerceIn(0f, 1f)
+    val lensFade = (1f - progress / .12f).coerceIn(0f, 1f)
+    val backingAlpha = if (settledBaseColor != null) (progress / .24f).coerceIn(0f, 1f) else 0f
+    val material = rememberModuleNavigationMaterial(style)
+    val liquid = style == "liquid_glass"
+    val harmony = style == "harmony_os_floating"
+    val tint = if (liquid) (if (dark) Color(0xFF121212) else Color(0xFFFAFAFA)).copy(alpha = .4f)
+        else if (dark) Color.Black.copy(alpha = if (harmony) .36f else .30f)
+        else Color(0xFFF5F5F5).copy(alpha = if (harmony) .48f else .42f)
+    return drawBackdrop(backdrop = backdrop, shape = { shape }, effects = {
+        vibrancy()
+        blur(playerMiniBlurRadius(style, material.blur).toPx())
+        if (lensFade > .01f) {
+            val chromatic = !isMorphing && (material.dispersion ?: false)
+            if (liquid) {
+                lens(
+                    24.dp.toPx() * material.thickness / 100f * lensFade,
+                    24.dp.toPx() * material.refraction / 100f * lensFade,
+                    chromaticAberration = chromatic,
+                )
+            } else {
+                lens(
+                    16.dp.toPx() * material.thickness / 100f * lensFade,
+                    32.dp.toPx() * material.refraction / 100f * lensFade,
+                    depthEffect = !isMorphing,
+                    chromaticAberration = chromatic,
+                )
+            }
+        }
+    }, highlight = if (glassFade > .01f) ({
+        Highlight.Default.copy(alpha = material.light((if (dark) .78f else .96f) * if (harmony) .72f else 1f) * glassFade)
+    }) else null,
+        shadow = if (glassFade > .01f) ({
+            Shadow.Default.copy(radius = 6.dp, alpha = .35f * glassFade)
+        }) else null,
+        onDrawSurface = {
+            if (glassFade > .001f) drawRect(tint.copy(alpha = material.alpha(tint.alpha) * glassFade))
+            if (settledBaseColor != null && backingAlpha > .001f) drawRect(settledBaseColor.copy(alpha = backingAlpha))
+        })
+}
