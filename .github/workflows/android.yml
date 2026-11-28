@@ -1,4 +1,4 @@
-name: Aura Player - Android CI
+name: Sonara - Android CI
 
 'on':
   push:
@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -30,11 +30,30 @@ jobs:
           distribution: temurin
           cache: gradle
 
-      - name: Set up Android SDK 37
+      - name: Set up Android SDK 37 + NDK
         uses: android-actions/setup-android@v3
         with:
-          cmdline-tools-version: '16111833' # Command-line Tools 23.0 supports SDK 37 metadata.
-          packages: 'platform-tools platforms;android-37.0'
+          cmdline-tools-version: '16111833'
+          packages: 'platform-tools platforms;android-37.0 ndk;28.2.13676358'
+
+      - name: Set up Rust (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Build Kugou local server (libkugou_server.so, arm64-v8a)
+        working-directory: native/kugou-server
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+        run: |
+          NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android21-clang"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android21-clang"
+          cargo build --release --target aarch64-linux-android
+          mkdir -p ../../app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/libkugou_server.so ../../app/src/main/jniLibs/arm64-v8a/
+          ls -la ../../app/src/main/jniLibs/arm64-v8a/
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -45,7 +64,7 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: AuraPlayer-debug
+          name: Sonara-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
