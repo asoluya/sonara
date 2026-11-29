@@ -44,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import kotlin.math.abs
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -167,7 +166,6 @@ internal fun CustomNavigation(
     recordBackdropChildren: Boolean = false,
     tabImageVector: ((Int) -> ImageVector)? = null,
     tabIconContent: (@Composable (Int, Color) -> Unit)? = null,
-    tabBoundsReporter: ((Int, androidx.compose.ui.geometry.Rect) -> Unit)? = null,
     trailingAction: HostTab? = null,
     onColorSearchPositioned: ((androidx.compose.ui.geometry.Rect) -> Unit)? = null,
     hideColorTrailingAction: Boolean = false,
@@ -216,7 +214,6 @@ internal fun CustomNavigation(
             dragWholeFloatingBar = dragWholeFloatingBar,
             tabImageVector = tabImageVector,
             tabIconContent = tabIconContent,
-            tabBoundsReporter = tabBoundsReporter,
             trailingAction = trailingAction,
             suppressFloatingShadow = suppressFloatingShadow,
             floatingShadow = floatingShadow,
@@ -341,7 +338,6 @@ private fun HyperNavigation(
     enableDrag: Boolean = true,
     tabImageVector: ((Int) -> ImageVector)? = null,
     tabIconContent: (@Composable (Int, Color) -> Unit)? = null,
-    tabBoundsReporter: ((Int, androidx.compose.ui.geometry.Rect) -> Unit)? = null,
     trailingAction: HostTab? = null,
     suppressFloatingShadow: Boolean = false,
     floatingShadow: Shadow = Shadow.Default,
@@ -377,8 +373,7 @@ private fun HyperNavigation(
                 enableDrag = enableDrag,
                 tabImageVector = tabImageVector,
                 tabIconContent = tabIconContent,
-                tabBoundsReporter = tabBoundsReporter,
-                onTabSelected = { index ->
+                    onTabSelected = { index ->
                     view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                     tabs[index].onClick()
                 }
@@ -412,8 +407,7 @@ private fun HyperNavigation(
                     enableDrag = enableDrag,
                     tabImageVector = tabImageVector,
                     tabIconContent = tabIconContent,
-                    tabBoundsReporter = tabBoundsReporter,
-                    modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f),
                     fillAvailableWidth = true,
                     onTabSelected = { index ->
                         view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
@@ -456,7 +450,6 @@ private fun HyperFloatingNavigationBar(
     enableDrag: Boolean,
     tabImageVector: ((Int) -> ImageVector)?,
     tabIconContent: (@Composable (Int, Color) -> Unit)?,
-    tabBoundsReporter: ((Int, androidx.compose.ui.geometry.Rect) -> Unit)? = null,
     modifier: Modifier = Modifier,
     fillAvailableWidth: Boolean = false,
     onTabSelected: (Int) -> Unit,
@@ -642,9 +635,6 @@ private fun HyperFloatingNavigationBar(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .onGloballyPositioned { coordinates ->
-                                tabBoundsReporter?.invoke(index, coordinates.boundsInWindow())
-                            }
                             .graphicsLayer {
                                 val scale = lerp(1f, 0.85f, pressedProgress)
                                 scaleX = scale

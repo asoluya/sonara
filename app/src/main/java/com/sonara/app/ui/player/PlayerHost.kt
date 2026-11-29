@@ -106,7 +106,11 @@ private fun GraphicsLayerScope.setPlayerLayerBlur(radius: Dp) {
 /** Shared geometry for the floating navigation + search envelope and its mini player. */
 internal object PlayerNavigationGeometry {
     val outerInset = 14.dp
-    val barHeight = (72f * .82f * .95f).dp
+    // r10 item 2: the floating bottom bar and the mini player share one size.
+    // The mini player's 60.dp is the reference (its internals are scaled to it),
+    // so the bar's height constant is 60.dp too; AuraBottomBar derives its
+    // dimension factor from this value.
+    val barHeight = 60.dp
     val bottomSpacing = (8f * .82f).dp
     val miniGap = 12.dp
     val miniHeight = 60.dp

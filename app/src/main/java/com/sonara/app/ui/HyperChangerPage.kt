@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.blur
@@ -19,13 +20,13 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.sonara.app.ui.navigation.*
+import com.sonara.app.ui.player.miniPlayerMaterial
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.backdrop.ProvideCouiBackdrop
 import com.itos.coui.backdrop.couiBackdrop
@@ -36,15 +37,10 @@ import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.*
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
-import top.yukonga.miuix.kmp.blur.LayerBackdrop as MiuixLayerBackdrop
-import top.yukonga.miuix.kmp.blur.ProgressiveBlur
-import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop as rememberMiuixLayerBackdrop
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
@@ -58,6 +54,7 @@ internal fun AppPage(
     onBack: (() -> Unit)? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     compactTopBar: Boolean = false,
+    navigationStyle: String = NavigationStyle.HYPER_OS_FLOATING.preferenceValue,
     actions: @Composable RowScope.() -> Unit = {},
     floatingToolbarPosition: ToolbarPosition = ToolbarPosition.BottomCenter,
     floatingToolbar: @Composable () -> Unit = {},
@@ -84,18 +81,7 @@ internal fun AppPage(
         drawRect(materialTint)
         drawContent()
     } else null
-    val progressiveBackdrop = rememberMiuixLayerBackdrop {
-        drawRect(materialTint)
-        drawContent()
-    }
     val collapsedFraction = scroll.state.collapsedFraction.coerceIn(0f, 1f)
-    val topBarMaterialProgress by animateFloatAsState(
-        targetValue = collapsedFraction,
-        animationSpec = tween(280, easing = FastOutSlowInEasing),
-        label = "topBarMaterialProgress",
-    )
-    val recordProgressiveBackdrop = !useLegacyTopBarBackdrop &&
-        LocalAdvancedMaterialEnabled.current && topBarMaterialProgress > 0f
     val provideScope: @Composable (@Composable () -> Unit) -> Unit = { inner ->
         if (couiBackdrop != null) ProvideCouiBackdrop(couiBackdrop, inner) else inner()
     }
@@ -116,28 +102,43 @@ internal fun AppPage(
         floatingToolbar = floatingToolbar,
         floatingToolbarPosition = floatingToolbarPosition,
         topBar = {
-
-            ProgressiveTopBarMaterial(
-                backdrop = progressiveBackdrop,
-                collapsedFraction = topBarMaterialProgress,
-                tint = materialTint,
-                progressiveBlurRadius = if (isOne) ONE_PROGRESSIVE_TOP_BAR_BLUR_RADIUS else PROGRESSIVE_TOP_BAR_BLUR_RADIUS,
-                legacyBlurRadius = if (isOne) ONE_LEGACY_PROGRESSIVE_TOP_BAR_BLUR else LEGACY_PROGRESSIVE_TOP_BAR_BLUR,
-                legacyBackdrop = if (useLegacyTopBarBackdrop) pageBackground?.let { backdrop } else null,
-            ) {
-                Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                    // Floating top capsule (r10 items 1+4): the bar is no longer an
+                    // edge-to-edge strip. The capsule takes the mini player's form —
+                    // PlayerNavigationGeometry side margins, full rounding — and its
+                    // glass verbatim (miniPlayerMaterial over the shared
+                    // NavigationMaterial chain, r9 item 17). It is pinned to the
+                    // collapsed-row zone; a large title stays below it, uncovered.
+                    Box(
+                        Modifier.align(Alignment.TopStart).fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(horizontal = com.sonara.app.ui.player.PlayerNavigationGeometry.outerInset)
+                            .height(TopAppBarDefaults.CollapsedHeight)
+                            .miniPlayerMaterial(backdrop, navigationStyle, RoundedCornerShape(50)),
+                    )
                     if (compactTopBar) {
-                        SmallTopAppBar(
-                            title = title,
-                            scrollBehavior = scroll,
-                            color = ComposeColor.Transparent,
-                            navigationIcon = {
-                                navigationIcon?.invoke() ?: onBack?.let { GlassBackButton(backdrop, 1f, it) }
-                            },
-                            actions = {
-                                actions()
-                            },
-                        )
+                        // Single row inside the capsule: leading icon, title at the
+                        // start (r10 item 1), actions at the end.
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                                .height(TopAppBarDefaults.CollapsedHeight)
+                                .padding(horizontal = com.sonara.app.ui.player.PlayerNavigationGeometry.outerInset),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            navigationIcon?.invoke() ?: onBack?.let { GlassBackButton(backdrop, 1f, it) }
+                            Text(
+                                text = title,
+                                style = MiuixTheme.textStyles.title3,
+                                color = if (isOne && onePalette != null) ComposeColor(onePalette.text) else ComposeColor.Unspecified,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                                    .padding(start = if (navigationIcon != null || onBack != null) 6.dp else 16.dp, end = 8.dp),
+                            )
+                            actions()
+                        }
                     } else {
                         Box(Modifier.fillMaxWidth()) {
                             TopAppBar(
@@ -186,8 +187,8 @@ internal fun AppPage(
                             }
                         }
                     }
-                    header()
                 }
+                header()
             }
             
         }
@@ -198,9 +199,7 @@ internal fun AppPage(
             if (useLegacyTopBarBackdrop && pageBackground != null) Modifier else Modifier.layerBackdrop(backdrop)
         )
         val contentModifier = if (couiBackdrop != null) baseContentModifier.couiBackdrop(couiBackdrop) else baseContentModifier
-        Box(
-            if (recordProgressiveBackdrop) contentModifier.miuixLayerBackdrop(progressiveBackdrop) else contentModifier
-        ) {
+        Box(contentModifier) {
             if (!useLegacyTopBarBackdrop) pageBackground?.invoke(this)
             CompositionLocalProvider(LocalPageScroll provides scroll) { content(padding, scroll) }
         }
@@ -211,162 +210,11 @@ internal fun AppPage(
     }
 }
 
-@Composable
-private fun ProgressiveTopBarMaterial(
-    backdrop: MiuixLayerBackdrop,
-    collapsedFraction: Float,
-    tint: ComposeColor,
-    progressiveBlurRadius: Float = PROGRESSIVE_TOP_BAR_BLUR_RADIUS,
-    legacyBlurRadius: Dp = LEGACY_PROGRESSIVE_TOP_BAR_BLUR,
-    legacyBackdrop: LayerBackdrop? = null,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    val density = LocalDensity.current
-    val advancedMaterial = LocalAdvancedMaterialEnabled.current
-    val minimumContentHeightPx = with(density) { PROGRESSIVE_TOP_BAR_MINIMUM_CONTENT_HEIGHT.dp.roundToPx() }
-    SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
-        val foreground = subcompose("progressive-top-bar-foreground") {
-            Box(Modifier.fillMaxWidth(), content = content)
-        }.map { measurable -> measurable.measure(constraints.copy(minHeight = 0)) }
-        val width = (foreground.maxOfOrNull { it.width } ?: constraints.minWidth)
-            .coerceIn(constraints.minWidth, constraints.maxWidth)
-        val height = (foreground.maxOfOrNull { it.height } ?: constraints.minHeight)
-            .coerceIn(constraints.minHeight, constraints.maxHeight)
-        // Extend only the Miuix material; keep the title-bar layout height unchanged.
-        val baseMaterialHeight = height.coerceAtLeast(minimumContentHeightPx)
-        val materialHeight = if (legacyBackdrop == null) {
-            val factor = if (advancedMaterial) PROGRESSIVE_TOP_BAR_HEIGHT_FACTOR else SOLID_TOP_BAR_HEIGHT_FACTOR
-            (baseMaterialHeight * factor).toInt()
-        } else {
-            baseMaterialHeight
-        }
-        val background = subcompose("progressive-top-bar-background") {
-            if (legacyBackdrop != null) {
-                LegacyProgressiveTopBarBackground(
-                    backdrop = legacyBackdrop,
-                    progress = collapsedFraction,
-                    tint = tint,
-                    blurRadius = legacyBlurRadius,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                ProgressiveTopBarBackground(
-                    backdrop = backdrop,
-                    progress = collapsedFraction,
-                    tint = tint,
-                    blurRadius = progressiveBlurRadius,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }.map { measurable -> measurable.measure(Constraints.fixed(width, materialHeight)) }
-        layout(width, height) {
-            background.forEach { it.placeRelative(0, 0) }
-            foreground.forEach { it.placeRelative(0, 0) }
-        }
-    }
-}
-
-@Composable
-private fun LegacyProgressiveTopBarBackground(
-    backdrop: LayerBackdrop,
-    progress: Float,
-    tint: ComposeColor,
-    blurRadius: Dp = LEGACY_PROGRESSIVE_TOP_BAR_BLUR,
-    modifier: Modifier = Modifier,
-) {
-    if (progress <= 0f) return
-    if (!LocalAdvancedMaterialEnabled.current) {
-        Box(modifier.graphicsLayer { alpha = progress }.background(tint))
-        return
-    }
-    Box(modifier.graphicsLayer { alpha = progress }) {
-        Box(
-            Modifier.matchParentSize()
-                .expandDrawHeight(TOP_BAR_MATERIAL_HEIGHT_FACTOR)
-                .drawPlainBackdrop(
-                    backdrop = backdrop,
-                    shape = { androidx.compose.ui.graphics.RectangleShape },
-                    effects = {
-                        blur(blurRadius.toPx())
-                        runtimeShaderEffect(
-                            key = "about-progressive-blur-alpha-mask",
-                            shaderString = PROGRESSIVE_BLUR_ALPHA_MASK_SHADER,
-                            uniformShaderName = "content",
-                        ) { setFloatUniform("size", size.width, size.height) }
-                    },
-                )
-        )
-    }
-}
-
-@Composable
-private fun ProgressiveTopBarBackground(
-    backdrop: MiuixLayerBackdrop,
-    progress: Float,
-    tint: ComposeColor,
-    blurRadius: Float = PROGRESSIVE_TOP_BAR_BLUR_RADIUS,
-    modifier: Modifier = Modifier,
-) {
-    if (progress <= 0f) return
-    if (!LocalAdvancedMaterialEnabled.current) {
-        Box(modifier.graphicsLayer { alpha = progress }.background(tint))
-        return
-    }
-    Box(modifier.graphicsLayer { alpha = progress }) {
-        Box(
-            Modifier.matchParentSize().progressiveTextureBlur(
-                backdrop = backdrop,
-                shape = androidx.compose.ui.graphics.RectangleShape,
-                blurRadius = blurRadius,
-                gradient = ProgressiveBlur.Top.copy(startFraction = PROGRESSIVE_TOP_BAR_BLUR_FADE_START),
-            )
-        )
-        Box(
-            Modifier.matchParentSize().background(
-                Brush.verticalGradient(
-                    0f to tint.copy(alpha = PROGRESSIVE_TOP_BAR_OVERLAY_ALPHA),
-                    0.18f to tint.copy(alpha = 0.84f),
-                    0.36f to tint.copy(alpha = 0.64f),
-                    0.54f to tint.copy(alpha = 0.40f),
-                    0.72f to tint.copy(alpha = 0.18f),
-                    0.86f to tint.copy(alpha = 0.05f),
-                    1f to tint.copy(alpha = 0f),
-                )
-            )
-        )
-    }
-}
-
-private const val PROGRESSIVE_TOP_BAR_BLUR_RADIUS = 3.6f
-private const val ONE_PROGRESSIVE_TOP_BAR_BLUR_RADIUS = 10f
-private val LEGACY_PROGRESSIVE_TOP_BAR_BLUR = 8.dp
-private val ONE_LEGACY_PROGRESSIVE_TOP_BAR_BLUR = 16.dp
-private const val PROGRESSIVE_TOP_BAR_BLUR_FADE_START = 0.48f
-private const val PROGRESSIVE_TOP_BAR_OVERLAY_ALPHA = 0.92f
-private const val PROGRESSIVE_TOP_BAR_MINIMUM_CONTENT_HEIGHT = 56f
-internal const val PROGRESSIVE_TOP_BAR_HEIGHT_FACTOR = 1.22f
-internal const val SOLID_TOP_BAR_HEIGHT_FACTOR = PROGRESSIVE_TOP_BAR_HEIGHT_FACTOR * 0.88f
-private const val TOP_BAR_MATERIAL_HEIGHT_FACTOR = 1.4926275f
 private const val TOOLBAR_GLASS_SURFACE_ALPHA = .80f
 internal val TOOLBAR_GLASS_BLUR_RADIUS = 2.dp
 private val ONE_TOOLBAR_GLASS_BLUR_RADIUS = 12.dp
 private val TOOLBAR_GLASS_LENS_HEIGHT = 16.dp
 private val TOOLBAR_GLASS_LENS_AMOUNT = 32.dp
-
-private const val PROGRESSIVE_BLUR_ALPHA_MASK_SHADER = """
-uniform shader content;
-uniform float2 size;
-half4 main(float2 coord) {
-    float blurAlpha = smoothstep(size.y, size.y * 0.5, coord.y);
-    return content.eval(coord) * blurAlpha;
-}
-"""
-
-private fun Modifier.expandDrawHeight(factor: Float) = layout { measurable, constraints ->
-    val expandedHeight = (constraints.maxHeight * factor).toInt()
-    val placeable = measurable.measure(constraints.copy(minHeight = expandedHeight, maxHeight = expandedHeight))
-    layout(constraints.maxWidth, constraints.maxHeight) { placeable.placeRelative(0, 0) }
-}
 
 internal fun BackdropEffectScope.toolbarGlassLens(progress: Float = 0f) {
     val clampedProgress = progress.coerceIn(0f, 1f)
