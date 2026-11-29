@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -59,8 +60,63 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Calendar
 
+/**
+ * Home shell (md3-style): a search bar opening the existing search overlay,
+ * then four tabs — 推荐 / 排行榜 / 电台 / 本地. The previous home page content
+ * lives on unchanged as the 本地 tab ([LocalHomePage]), which is also the
+ * default tab.
+ */
 @Composable
 fun HomePage(
+    model: AuraViewModel,
+    padding: PaddingValues,
+    requestPermission: () -> Unit,
+    immersiveTopPadding: Dp = 0.dp,
+    onSearch: () -> Unit = {},
+) {
+    var tab by rememberSaveable { mutableIntStateOf(3) }
+    val tabs = listOf(
+        tr("home_tab_recommend", "推荐"),
+        tr("home_tab_rank", "排行榜"),
+        tr("home_tab_radio", "电台"),
+        tr("home_tab_local", "本地"),
+    )
+    val bottomPad = padding.calculateBottomPadding()
+    Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+        SeamlessCard(
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+            onClick = onSearch,
+        ) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    MiuixIcons.Regular.Search,
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp),
+                    colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurfaceVariantSummary),
+                )
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    tr("home_search_hint", "搜索歌曲、歌手、歌单"),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        }
+        SoftGlassHeaderTabs(tabs, tab) { tab = it }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val inner = PaddingValues(bottom = bottomPad)
+            when (tab) {
+                0 -> HomeRecommendTab(model, inner)
+                1 -> HomeRankTab(model, inner)
+                2 -> HomeRadioTab(model, inner)
+                else -> LocalHomePage(model, inner, requestPermission, immersiveTopPadding)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalHomePage(
     model: AuraViewModel,
     padding: PaddingValues,
     requestPermission: () -> Unit,

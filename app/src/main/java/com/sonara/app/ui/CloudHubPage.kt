@@ -1,23 +1,37 @@
 package com.sonara.app.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sonara.app.AuraViewModel
+import com.sonara.app.data.MusicCollection
 import com.sonara.app.data.SearchCategory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.WindowDialog
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
+import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-internal fun CloudHubPage(model: AuraViewModel, padding: PaddingValues) {
+internal fun CloudHubPage(model: AuraViewModel, padding: PaddingValues, open: (String) -> Unit) {
     var showKugouLogin by remember { mutableStateOf(false) }
     val pullToRefreshState = rememberPullToRefreshState()
     var isRefreshing by remember { mutableStateOf(false) }
@@ -37,6 +51,7 @@ internal fun CloudHubPage(model: AuraViewModel, padding: PaddingValues) {
     }
 
     LaunchedEffect(Unit) { if (model.kugouRecommended.isEmpty() && model.kugouRanks.isEmpty()) model.refreshKugou() }
+    LaunchedEffect(Unit) { model.refreshDownloadedSongs() }
     PullToRefresh(
         isRefreshing = isRefreshing,
         onRefresh = { isRefreshing = true },
@@ -53,7 +68,7 @@ internal fun CloudHubPage(model: AuraViewModel, padding: PaddingValues) {
         ),
     ) {
         LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            kugouSection(model) { showKugouLogin = true }
+            kugouSection(model, open) { showKugouLogin = true }
         }
     }
     if (showKugouLogin) KugouLoginDialog(model) { showKugouLogin = false }
@@ -68,25 +83,23 @@ internal fun kugouCheckInStatusText(status: String): String = when {
     else -> status
 }
 
-/** Kugou section of the Cloud tab: account entry, recommended playlists, then charts. */
-private fun androidx.compose.foundation.lazy.LazyListScope.kugouSection(model: AuraViewModel, loginKugou: () -> Unit) {
+/** Cloud tab: profile header + shortcut grid, recommended playlists, charts, then the Kugou settings groups. */
+private fun androidx.compose.foundation.lazy.LazyListScope.kugouSection(model: AuraViewModel, open: (String) -> Unit, loginKugou: () -> Unit) {
     val kugouUser = model.kugouAccount
     item("kugou_account") {
-        SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
-            ArrowPreference(
-                title = kugouUser?.let { if (it.userId > 0L) "${it.nickname} · ${it.userId}" else it.nickname } ?: tr("kugou_music", "酷狗音乐"),
-                summary = when {
-                    kugouUser == null -> tr("kugou_login_hint", "扫码登录酷狗音乐")
-                    model.kugouCheckInStatus.isNotBlank() -> "${tr("kugou_last_checkin", "上次签到")}：${kugouCheckInStatusText(model.kugouCheckInStatus)}"
-                    else -> tr("account_manage", "管理账号与连接")
-                },
-                onClick = { if (kugouUser == null) loginKugou() },
-                startAction = { kugouUser?.avatar?.takeIf { it.isNotBlank() }?.let { Artwork(it, Modifier.padding(end = 12.dp).size(44.dp), true) } },
-            )
-            if (kugouUser != null) ArrowPreference(
-                title = tr("logout", "退出登录"),
-                onClick = { model.logoutKugou() },
-            )
+        if (kugouUser == null) {
+            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+                ArrowPreference(
+                    title = tr("kugou_music", "酷狗音乐"),
+                    summary = tr("kugou_login_hint", "扫码登录酷狗音乐"),
+                    onClick = loginKugou,
+                )
+            }
+        } else {
+            Column {
+                KugouProfileHeader(model)
+                KugouShortcutGrid(model, open)
+            }
         }
     }
     if (model.kugouRecommended.isNotEmpty()) item("kugou_recommended") {
@@ -113,6 +126,207 @@ private fun androidx.compose.foundation.lazy.LazyListScope.kugouSection(model: A
             else Preference(tr("kugou_login_required", "请先登录酷狗音乐"), onClick = loginKugou)
         }
     }
+    kugouSettingsItems(model)
+    cloudGeneralItems(model)
+}
+
+/** Profile header of the cloud tab: avatar, nickname, VIP badge and expiry; tapping it opens the account panel (logout lives there). */
+@Composable
+private fun KugouProfileHeader(model: AuraViewModel) {
+    val account = model.kugouAccount ?: return
+    val vip = model.kugouVip
+    var showMenu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable { showMenu = true }.padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Artwork(account.avatar, Modifier.size(64.dp), circular = true)
+        Column(Modifier.padding(start = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(account.nickname, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, maxLines = 1)
+                if (vip?.isVip == true) {
+                    Box(
+                        Modifier.padding(start = 10.dp).clip(RoundedCornerShape(50)).background(Color(0xFFF2CE7B))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(vip.productName, style = MiuixTheme.textStyles.body2, color = Color(0xFF7A5200), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            if (vip?.isVip == true && vip.endTime.isNotBlank()) {
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF34B36B)))
+                    Text(
+                        "${vip.productName} · ${vip.endTime} ${tr("vip_until", "到期")}",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+            } else if (account.userId > 0L) {
+                Text(
+                    "酷狗 ${account.userId}",
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
+    }
+    if (showMenu) {
+        WindowDialog(
+            show = true,
+            title = account.nickname,
+            summary = if (account.userId > 0L) "酷狗 ${account.userId}" else null,
+            onDismissRequest = { showMenu = false },
+        ) {
+            GlassDialogButton(
+                { showMenu = false; model.logoutKugou() },
+                Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColorsPrimary(),
+            ) { Text(tr("logout", "退出登录")) }
+            GlassDialogButton({ showMenu = false }, Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                Text(tr("cancel", "取消"))
+            }
+        }
+    }
+}
+
+/** 2×2 shortcut grid under the profile header: favorites / recent / local / downloaded. */
+@Composable
+private fun KugouShortcutGrid(model: AuraViewModel, open: (String) -> Unit) {
+    val revision = model.history.revision
+    val favoriteTracks = remember(revision, model.songs) { model.favoriteTracks() }
+    val recentTracks = remember(revision, model.songs) { model.recentTracks() }
+    val favoriteCount = model.history.favorites().size
+    val favoritesTitle = tr("favorites", "我的收藏")
+    val recentTitle = tr("history", "最近播放")
+    val localTitle = tr("local", "本地")
+    Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ShortcutCard(Modifier.weight(1f), Color(0xFFF5516C), MiuixIcons.Regular.FavoritesFill,
+                tr("grid_favorites", "收藏"), "$favoriteCount ${tr("song_count_unit", "首")}") {
+                model.openCollection(MusicCollection("favorites", favoritesTitle, "", favoriteTracks, favoriteTracks.firstOrNull()?.artwork.orEmpty()))
+            }
+            ShortcutCard(Modifier.weight(1f), Color(0xFF4A90E2), MiuixIcons.Regular.Recent,
+                tr("grid_recent", "最近"), tr("playback_history", "播放历史")) {
+                model.openCollection(MusicCollection("recent", recentTitle, "", recentTracks, recentTracks.firstOrNull()?.artwork.orEmpty()))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ShortcutCard(Modifier.weight(1f), Color(0xFF35BFA5), MiuixIcons.Regular.Music,
+                localTitle, "${model.songs.size} ${tr("song_count_unit", "首")}") {
+                model.openCollection(MusicCollection("local_all", localTitle, "", model.songs, model.songs.firstOrNull()?.artwork.orEmpty()))
+            }
+            ShortcutCard(Modifier.weight(1f), Color(0xFF5B8DEF), MiuixIcons.Regular.Download,
+                tr("grid_downloaded", "已下载"), "${model.downloadedSongs.size} ${tr("song_count_unit", "首")}") {
+                open("downloads")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortcutCard(
+    modifier: Modifier,
+    color: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    SeamlessCard(modifier, cornerRadius = 22.5.dp, insideMargin = PaddingValues(16.dp), onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(color), contentAlignment = Alignment.Center) {
+                Image(icon, null, Modifier.size(26.dp), colorFilter = ColorFilter.tint(Color.White))
+            }
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(title, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(subtitle, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Kugou settings groups at the bottom of the cloud tab (the former cloud-settings tab page). */
+private fun androidx.compose.foundation.lazy.LazyListScope.kugouSettingsItems(model: AuraViewModel) {
+    item(key = "kugou_checkin") {
+        Group(tr("kugou_checkin_group", "概念版签到")) {
+            SwitchPreference(
+                title = tr("kugou_auto_checkin", "自动签到"),
+                checked = model.settings.value.kugouAutoCheckIn,
+                onCheckedChange = { enabled -> model.updateSettings { it.copy(kugouAutoCheckIn = enabled) } },
+            )
+            val lastDate = model.app.kugou.lastCheckInDate()
+            val lastStatus = model.app.kugou.lastCheckInStatus()
+            Text(
+                text = if (lastDate.isBlank()) tr("kugou_checkin_never", "上次签到：暂无记录")
+                else "${tr("kugou_last_checkin", "上次签到")}：$lastDate · ${kugouCheckInStatusText(lastStatus)}",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            )
+        }
+    }
+    if (model.kugouMessage.isNotBlank()) item(key = "kugou_message") {
+        Text(model.kugouMessage, color = MiuixTheme.colorScheme.primary, modifier = Modifier.padding(16.dp))
+    }
+}
+
+/** The former "通用" tab items, moved into the cloud tab unchanged (same keys and behavior). */
+private fun androidx.compose.foundation.lazy.LazyListScope.cloudGeneralItems(model: AuraViewModel) {
+    item(key = "cloud_general_cache") {
+        Group(tr("cache_and_traffic", "流量与缓存")) {
+            val cellularOptions = listOf(
+                com.sonara.app.playback.StreamQuality.STANDARD,
+                com.sonara.app.playback.StreamQuality.HIGHER,
+                com.sonara.app.playback.StreamQuality.HIGH,
+                com.sonara.app.playback.StreamQuality.LOSSLESS,
+                null,
+            )
+            val cellularLabels = listOf(
+                tr("quality_standard", "标准"),
+                tr("quality_higher", "较高"),
+                tr("quality_high", "极高"),
+                tr("quality_lossless", "无损"),
+                tr("cellular_quality_follow", "跟随默认音质"),
+            )
+            val defaultQualityOptions = com.sonara.app.playback.StreamQuality.entries
+            GlassDropdownPreference(
+                title = tr("default_quality", "默认音质"),
+                items = defaultQualityOptions.map { com.sonara.app.ui.player.qualityName(it) },
+                selectedIndex = defaultQualityOptions.indexOf(model.cloudQuality).coerceAtLeast(0),
+                backdrop = LocalToolbarBackdrop.current,
+            ) { index ->
+                model.changeCloudQuality(defaultQualityOptions[index])
+            }
+            GlassDropdownPreference(
+                title = tr("cellular_quality", "移动网络音质"),
+                items = cellularLabels,
+                selectedIndex = cellularOptions.indexOf(model.cellularQuality).coerceAtLeast(0),
+                backdrop = LocalToolbarBackdrop.current,
+            ) { index ->
+                model.changeCellularQuality(cellularOptions[index])
+            }
+            SwitchPreference(
+                title = tr("wifi_only_motion_cover", "仅在 Wi-Fi 下加载动态封面"),
+                summary = tr("wifi_only_motion_cover_summary", "避免使用移动数据时下载大体积动态封面视频"),
+                checked = model.wifiOnlyMotionCover,
+                onCheckedChange = model::changeWifiOnlyMotionCover,
+            )
+            val cacheOptions = com.sonara.app.playback.PlaybackPreferences.AUDIO_CACHE_LIMIT_OPTIONS_MB
+            val cacheLabels = cacheOptions.map { mb -> if (mb >= 1024) "${mb / 1024} GB" else "$mb MB" }
+            GlassDropdownPreference(
+                title = tr("audio_cache_limit", "音频缓存上限"),
+                items = cacheLabels,
+                selectedIndex = cacheOptions.indexOf(model.audioCacheMaxMb).coerceAtLeast(2),
+                backdrop = LocalToolbarBackdrop.current,
+            ) { index ->
+                model.changeAudioCacheMaxMb(cacheOptions[index])
+            }
+            CloudCachePreference(model)
+        }
+    }
 }
 
 
@@ -131,7 +345,7 @@ internal fun searchCategoryLabel(category: SearchCategory): String = when (categ
 @Composable
 internal fun SearchFilters(model: AuraViewModel) {
     val types = if (!model.searchCloud) SearchCategory.entries.take(4)
-        else listOf(SearchCategory.ALL, SearchCategory.SONG)
+        else listOf(SearchCategory.ALL, SearchCategory.SONG, SearchCategory.ARTIST)
     val navigationStyle = model.settings.value.navigation
     val material = rememberModuleNavigationMaterial(navigationStyle)
     Column {

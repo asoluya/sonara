@@ -124,8 +124,11 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var cloudJob: Job? = null
     private var scanJob: Job? = null
-    var searchCloud by mutableStateOf(false); private set
-    var searchCategory by mutableStateOf(SearchCategory.ALL); private set
+    var searchCloud by mutableStateOf(settings.value.searchCloud); private set
+    var searchCategory by mutableStateOf(
+        (SearchCategory.entries.firstOrNull { it.name == settings.value.searchCategory } ?: SearchCategory.ALL)
+            .let { saved -> if (settings.value.searchCloud && saved !in listOf(SearchCategory.ALL, SearchCategory.SONG, SearchCategory.ARTIST)) SearchCategory.ALL else saved }
+    ); private set
     var searchHits by mutableStateOf<List<MusicSearchHit>>(emptyList()); private set
     private val queries = MutableStateFlow(MusicSearchRequest())
     private var searchRevision = 0
@@ -142,6 +145,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     var kugouFailed by mutableStateOf(false); private set
     var kugouMessage by mutableStateOf(""); private set
     var kugouCheckInStatus by mutableStateOf(""); private set
+    var kugouVip by mutableStateOf<KugouVipInfo?>(null); private set
     private var kugouJob: Job? = null
     private var kugouGeneration = 0
 
@@ -166,6 +170,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (app.kugou.hasSession()) {
                     runCatching { app.kugou.account() }.getOrNull()?.let { kugouAccount = it }
+                    kugouVip = runCatching { app.kugou.userVipDetail() }.getOrNull()
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (generation == kugouGeneration) kugouFailed = true }
@@ -173,22 +178,59 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Opens a Kugou chart as a one-shot collection (rank/audio, first page). */
+    /** Daily recommendations shown on the home 推荐 tab. */
+    var homeDaily by mutableStateOf<List<Song>>(emptyList()); private set
+    var homeHot by mutableStateOf<List<Song>>(emptyList()); private set
+    var kugouRadios by mutableStateOf<List<KugouRadio>>(emptyList()); private set
+    private var homeJob: Job? = null
+
+    /** Home tab data: daily recommendations, the hot song feed and radios. */
+    fun refreshHome() {
+        if (!cloudEnabled || homeJob?.isActive == true) return
+        homeJob = viewModelScope.launch {
+            val daily = async { runCatching { app.kugou.everydayRecommend() }.getOrNull() }
+            val hot = async { runCatching { app.kugou.recommendSongs() }.getOrNull() }
+            val radios = async { runCatching { app.kugou.fmRecommend() }.getOrNull() }
+            daily.await()?.let { homeDaily = it }
+            hot.await()?.let { homeHot = it }
+            radios.await()?.let { kugouRadios = it }
+        }
+    }
+
+    /** Opens a Kugou radio as a cloud collection filled via /fm/songs. */
+    fun openRadio(radio: KugouRadio) {
+        if (!cloudEnabled) return
+        val numericId = radio.id.toLongOrNull() ?: return
+        val content = CloudPlaylistContent(CloudPlaylist(numericId, radio.name, 0, radio.artwork), source = "radio")
+        pushCollection(MusicCollection("kugou:radio:$numericId", radio.name, "酷狗电台", content.songs, radio.artwork), content)
+        loadCloudSongs(content)
+    }
+
+    /**
+     * Opens a Kugou chart as a paged cloud collection. The page is pushed
+     * immediately (with loading/failed states) and filled by loadCloudSongs
+     * via rank/audio — the old fetch-first version silently did nothing
+     * whenever the fetch came back empty or failed.
+     */
     fun openKugouRank(rank: KugouRank) {
         if (!cloudEnabled) return
-        viewModelScope.launch {
-            val page = cloudSection { app.kugou.rankSongs(rank.id) } ?: return@launch
-            if (page.items.isNotEmpty()) {
-                knownSongs.putAll(page.items.associateBy { it.key })
-                openCollection(MusicCollection("kugou:rank:${rank.id}", rank.name, "酷狗音乐", page.items, rank.artwork))
-            }
-        }
+        val content = CloudPlaylistContent(CloudPlaylist(rank.id, rank.name, 0, rank.artwork), source = "rank")
+        pushCollection(MusicCollection("kugou:rank:${rank.id}", rank.name, "酷狗音乐", content.songs, rank.artwork), content)
+        loadCloudSongs(content)
+    }
+
+    /** Opens a Kugou artist's song list as a paged cloud collection (artist/audios). */
+    fun openKugouArtist(artistId: Long, name: String, artwork: String) {
+        if (!cloudEnabled || artistId <= 0L) return
+        val content = CloudPlaylistContent(CloudPlaylist(artistId, name, 0, artwork), source = "artist")
+        pushCollection(MusicCollection("kugou:artist:$artistId", name, "酷狗音乐", content.songs, artwork), content)
+        loadCloudSongs(content)
     }
 
     fun logoutKugou() {
         kugouGeneration++; kugouJob?.cancel(); kugouLoading = false
         app.kugou.clearSession()
-        kugouAccount = null; kugouMessage = ""
+        kugouAccount = null; kugouMessage = ""; kugouVip = null
         controller?.let { player ->
             if (player.currentMediaItem?.mediaId?.startsWith("cloud:kugou:") == true) player.pause()
             for (index in player.mediaItemCount - 1 downTo 0) {
@@ -715,13 +757,22 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                         codec = stream.codec, sampleRate = stream.sampleRate, bits = stream.bits, bitrate = stream.bitrate)))
                 }
             }.orEmpty()
-            // The Kugou server exposes no per-quality detail catalogue: every
-            // StreamQuality level can be requested and the resolver falls back
-            // when a level is unavailable. Offer the full ladder in the menu;
-            // only the live stream's level carries measured details.
+            // Only offer the qualities this song actually has: the /audio
+            // detail payload carries the song's hash family plus any special
+            // tiers (relate_goods) — see KugouApi.songQualities. When the
+            // lookup fails, fall back to the live stream's level only.
+            val detected = try {
+                app.kugou.songQualities(song.kugouHash())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                qualityError = true
+                emptyList()
+            }
             if (current?.key == song.key) {
-                availableQualities = com.sonara.app.playback.StreamQuality.entries
-                qualityDetails = availableQualities.map { level ->
+                val offered = detected.ifEmpty { streamFallback.map { it.quality } }
+                availableQualities = offered
+                qualityDetails = offered.map { level ->
                     streamFallback.firstOrNull { it.quality == level }
                         ?: com.sonara.app.playback.CloudQuality(level, com.sonara.app.playback.AudioDetails())
                 }
@@ -871,8 +922,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             val tracks = songs.filter { if (artist) if (id > 0) it.artistId == id else it.creditedArtists().any { credit -> credit.name.equals(title, true) }
                 else if (id > 0) it.albumId == id else it.album == title }
             pushCollection(MusicCollection(nextKey, title, song.artist, tracks, song.artwork), null)
+        } else if (artist) {
+            // Kugou artist pages are backed by /artist/audios; cloud album pages have no endpoint.
+            openKugouArtist(id, title, song.artwork)
         }
-        // Cloud (Kugou) songs have no album/artist catalogue pages in the local server API.
     }
     private fun pushCollection(value: MusicCollection, content: CloudPlaylistContent?) {
         val id = ++collectionSerial
@@ -930,7 +983,13 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         content.loading = true; content.failed = false
         content.job = viewModelScope.launch {
             try {
-                val page = app.kugou.playlistSongs(content.playlist.id, content.offset)
+                val page = when (content.source) {
+                    "rank" -> app.kugou.rankSongs(content.playlist.id, content.offset)
+                    "artist" -> app.kugou.artistSongs(content.playlist.id, content.offset)
+                    "radio" -> app.kugou.fmSongs(content.playlist.id.toString())
+                        .let { songs -> CloudPage(songs, content.offset + 1, false, songs.size) }
+                    else -> app.kugou.playlistSongs(content.playlist.id, content.offset)
+                }
                 ensureActive()
                 if (generation != cloudGeneration) return@launch
                 val existing = content.songs.mapTo(hashSetOf()) { it.key }
@@ -971,12 +1030,20 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     /** Cloud search uses its own provider preference, independent of the Cloud tab's display. */
-    /** Cloud search is Kugou-only now; it serves song results (ALL/SONG categories). */
+    /** Cloud search is Kugou-only now: songs for ALL/SONG, artists for ARTIST (/search/artist). */
     private suspend fun cloudSearch(query: String, category: SearchCategory, offset: Int): CloudPage<MusicSearchHit> {
         if (!cloudEnabled) return CloudPage(emptyList(), 0, false)
-        if (category != SearchCategory.ALL && category != SearchCategory.SONG) return CloudPage(emptyList(), 0, false)
-        return app.kugou.search(query, offset).let { page ->
-            CloudPage(page.items.map { MusicSearchHit(it.id, SearchCategory.SONG, it.title, it.artist, it.artwork, it) }, page.nextOffset, page.hasMore, page.total)
+        return when (category) {
+            SearchCategory.ALL, SearchCategory.SONG -> app.kugou.search(query, offset).let { page ->
+                CloudPage(page.items.map { MusicSearchHit(it.id, SearchCategory.SONG, it.title, it.artist, it.artwork, it) }, page.nextOffset, page.hasMore, page.total)
+            }
+            SearchCategory.ARTIST -> app.kugou.searchArtists(query, offset).let { page ->
+                CloudPage(page.items.map { artist ->
+                    MusicSearchHit(artist.id, SearchCategory.ARTIST, artist.name,
+                        if (artist.songCount > 0) "${artist.songCount} 首" else "", artist.artwork, null, cloud = true)
+                }, page.nextOffset, page.hasMore, page.total)
+            }
+            else -> CloudPage(emptyList(), 0, false)
         }
     }
     private suspend fun localSearch(request: MusicSearchRequest): CloudPage<MusicSearchHit> = withContext(Dispatchers.Default) {
@@ -986,11 +1053,16 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     fun search(query: String) { if (query != searchQuery) { searchQuery = query; submitSearch() } }
     fun changeSearchScope(cloud: Boolean) {
         searchCloud = cloud
-        if (cloud && searchCategory !in listOf(SearchCategory.ALL, SearchCategory.SONG)) searchCategory = SearchCategory.ALL
+        if (cloud && searchCategory !in listOf(SearchCategory.ALL, SearchCategory.SONG, SearchCategory.ARTIST)) searchCategory = SearchCategory.ALL
         if (!cloud && searchCategory.apiType > 100) searchCategory = SearchCategory.ALL
+        updateSettings { it.copy(searchCloud = searchCloud, searchCategory = searchCategory.name) }
         submitSearch()
     }
-    fun changeSearchCategory(category: SearchCategory) { searchCategory = category; submitSearch() }
+    fun changeSearchCategory(category: SearchCategory) {
+        searchCategory = category
+        updateSettings { it.copy(searchCategory = category.name) }
+        submitSearch()
+    }
     private fun submitSearch() {
         searchJob?.cancel(); searchHits = emptyList(); searchResults = emptyList(); searchHasMore = false
         searching = searchQuery.isNotBlank()
@@ -1071,6 +1143,18 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         })
     }
 
+
+    /** Favorites resolved to songs: the local library plus every cloud song seen this session. */
+    fun favoriteTracks(): List<Song> {
+        val favorites = history.favorites()
+        return (songs + knownSongs.values).distinctBy { it.key }.filter { it.key in favorites }
+    }
+
+    /** Recently played songs, newest first, resolved like [favoriteTracks]. */
+    fun recentTracks(): List<Song> =
+        (songs + knownSongs.values).distinctBy { it.key }
+            .filter { history.recent(it) > 0L }
+            .sortedByDescending { history.recent(it) }
 
     fun isFavorite(song: Song): Boolean = song.key in history.favorites()
     fun toggleFavorite(song: Song) { history.toggle(song) }

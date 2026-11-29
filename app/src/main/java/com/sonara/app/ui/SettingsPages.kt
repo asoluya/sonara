@@ -22,7 +22,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.sonara.app.AuraViewModel
-import com.sonara.app.data.CloudAccount
 import com.sonara.app.data.HomeBannerTarget
 import com.sonara.app.data.LibraryFilter
 import com.sonara.app.data.NAVIGATION_OFFSET_DP_RANGE
@@ -79,9 +78,6 @@ fun SettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) ->
                 SwitchPreference(tr("disable_cloud", "关闭所有云端功能"),
                     tr("disable_cloud_summary", "开启后隐藏并关闭酷狗音乐等所有云端功能，成为纯本地播放器"),
                     checked = value.cloudDisabled, onCheckedChange = { checked -> model.updateSettings { it.copy(cloudDisabled = checked) } })
-                BlurAnimatedVisibility(visible = !value.cloudDisabled, label = "cloud-settings-entry") {
-                    Preference(tr("cloud", "云端")) { open("cloud_settings") }
-                }
                 Preference(tr("local", "本地")) { open("local_settings") }
                 Preference(tr("artist_and_album", "艺术家与专辑")) { open("artist_album_settings") }
                 GlassDropdownPreference(tr("select_language", "选择语言"), listOf(tr("chinese", "简体中文"), tr("english", "English")),
@@ -95,28 +91,6 @@ fun SettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) ->
                         llmState.activeModel().ifBlank { tr("llm_translation_enabled_summary", "使用兼容大模型智能翻译歌词") }
                     } else null,
                 ) { open("llm_translation") }
-            }
-        }
-        item {
-            Group(tr("playback", "播放")) {
-                Preference(tr("audio_effects", "音效")) { open("audio_effects") }
-                Preference(tr("now_playing_page", "正在播放界面")) { open("now_playing_settings") }
-                Preference(tr("audio_settings", "音频")) { open("audio_settings") }
-                val cutoutRingState by model.app.cutoutRing.state.collectAsState()
-                Preference(
-                    title = tr("cutout_ring", "挖孔光环"),
-                    summary = if (cutoutRingState.enabled) {
-                        when (cutoutRingState.content) {
-                            com.sonara.app.data.CutoutRingContent.SONG_PROGRESS -> tr("cutout_ring_content_progress", "歌曲进度")
-                            com.sonara.app.data.CutoutRingContent.VOLUME -> tr("cutout_ring_content_volume", "媒体音量")
-                            com.sonara.app.data.CutoutRingContent.AUDIO_LEVEL -> tr("cutout_ring_content_audio_level", "音频律动")
-                            com.sonara.app.data.CutoutRingContent.SLEEP_TIMER -> tr("cutout_ring_content_sleep_timer", "睡眠定时")
-                        }
-                    } else null,
-                ) { open("cutout_ring") }
-                if (com.sonara.app.rear.RearScreenDevice.isSupported()) {
-                    Preference(tr("rear_screen", "背屏")) { open("rear_screen") }
-                }
             }
         }
         item {
@@ -268,125 +242,6 @@ fun ThemePage(model: AuraViewModel, padding: PaddingValues) {
 }
 
 
-
-
-
-/** 云端设置二级页面，按「通用 / 酷狗音乐」分页承载全部云端相关配置。 */
-@Composable
-fun CloudSettingsPage(
-    model: AuraViewModel,
-    padding: PaddingValues,
-    selectedTab: Int,
-    open: (String) -> Unit,
-) {
-    var showKugouLogin by remember { mutableStateOf(false) }
-    LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        when (selectedTab) {
-            0 -> cloudGeneralItems(model)
-            else -> kugouCloudItems(model) { showKugouLogin = true }
-        }
-    }
-    if (showKugouLogin) KugouLoginDialog(model) { showKugouLogin = false }
-}
-
-private fun LazyListScope.kugouCloudItems(model: AuraViewModel, loginKugou: () -> Unit) {
-    val kugouAccount = model.kugouAccount
-    if (kugouAccount == null) item(key = "kugou_login") {
-        SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
-            Preference(tr("kugou_qr_login", "酷狗音乐扫码登录"), tr("kugou_qr_login_summary", "使用酷狗音乐 App 扫码，无需配置服务器")) {
-                loginKugou()
-            }
-        }
-    }
-    if (kugouAccount != null) item(key = "kugou_account") {
-        Group(tr("account", "账号")) {
-            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Artwork(kugouAccount.avatar, Modifier.size(60.dp), circular = true)
-                Column(Modifier.padding(start = 16.dp)) {
-                    Text(kugouAccount.nickname)
-                    if (kugouAccount.userId > 0L) Text("酷狗 ${kugouAccount.userId}", style = MiuixTheme.textStyles.body2)
-                }
-            }
-            Preference(tr("logout", "退出登录")) { model.logoutKugou() }
-        }
-    }
-    item(key = "kugou_checkin") {
-        Group(tr("kugou_checkin_group", "概念版签到")) {
-            SwitchPreference(
-                title = tr("kugou_auto_checkin", "自动签到"),
-                checked = model.settings.value.kugouAutoCheckIn,
-                onCheckedChange = { enabled -> model.updateSettings { it.copy(kugouAutoCheckIn = enabled) } },
-            )
-            val lastDate = model.app.kugou.lastCheckInDate()
-            val lastStatus = model.app.kugou.lastCheckInStatus()
-            Text(
-                text = if (lastDate.isBlank()) tr("kugou_checkin_never", "上次签到：暂无记录")
-                else "${tr("kugou_last_checkin", "上次签到")}：$lastDate · ${kugouCheckInStatusText(lastStatus)}",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-            )
-        }
-    }
-    if (model.kugouMessage.isNotBlank()) item(key = "kugou_message") {
-        Text(model.kugouMessage, color = MiuixTheme.colorScheme.primary, modifier = Modifier.padding(16.dp))
-    }
-}
-
-private fun LazyListScope.cloudGeneralItems(model: AuraViewModel) {
-    item(key = "cloud_general_cache") {
-        Group(tr("cache_and_traffic", "流量与缓存")) {
-            val cellularOptions = listOf(
-                com.sonara.app.playback.StreamQuality.STANDARD,
-                com.sonara.app.playback.StreamQuality.HIGHER,
-                com.sonara.app.playback.StreamQuality.HIGH,
-                com.sonara.app.playback.StreamQuality.LOSSLESS,
-                null,
-            )
-            val cellularLabels = listOf(
-                tr("quality_standard", "标准"),
-                tr("quality_higher", "较高"),
-                tr("quality_high", "极高"),
-                tr("quality_lossless", "无损"),
-                tr("cellular_quality_follow", "跟随默认音质"),
-            )
-            val defaultQualityOptions = com.sonara.app.playback.StreamQuality.entries
-            GlassDropdownPreference(
-                title = tr("default_quality", "默认音质"),
-                items = defaultQualityOptions.map { com.sonara.app.ui.player.qualityName(it) },
-                selectedIndex = defaultQualityOptions.indexOf(model.cloudQuality).coerceAtLeast(0),
-                backdrop = LocalToolbarBackdrop.current,
-            ) { index ->
-                model.changeCloudQuality(defaultQualityOptions[index])
-            }
-            GlassDropdownPreference(
-                title = tr("cellular_quality", "移动网络音质"),
-                items = cellularLabels,
-                selectedIndex = cellularOptions.indexOf(model.cellularQuality).coerceAtLeast(0),
-                backdrop = LocalToolbarBackdrop.current,
-            ) { index ->
-                model.changeCellularQuality(cellularOptions[index])
-            }
-            SwitchPreference(
-                title = tr("wifi_only_motion_cover", "仅在 Wi-Fi 下加载动态封面"),
-                summary = tr("wifi_only_motion_cover_summary", "避免使用移动数据时下载大体积动态封面视频"),
-                checked = model.wifiOnlyMotionCover,
-                onCheckedChange = model::changeWifiOnlyMotionCover,
-            )
-            val cacheOptions = com.sonara.app.playback.PlaybackPreferences.AUDIO_CACHE_LIMIT_OPTIONS_MB
-            val cacheLabels = cacheOptions.map { mb -> if (mb >= 1024) "${mb / 1024} GB" else "$mb MB" }
-            GlassDropdownPreference(
-                title = tr("audio_cache_limit", "音频缓存上限"),
-                items = cacheLabels,
-                selectedIndex = cacheOptions.indexOf(model.audioCacheMaxMb).coerceAtLeast(2),
-                backdrop = LocalToolbarBackdrop.current,
-            ) { index ->
-                model.changeAudioCacheMaxMb(cacheOptions[index])
-            }
-            CloudCachePreference(model)
-        }
-    }
-}
 
 
 

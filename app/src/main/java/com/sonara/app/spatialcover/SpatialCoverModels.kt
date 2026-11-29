@@ -298,10 +298,8 @@ object SpatialModelStore {
 
     fun allDownloadableResources(): List<SpatialModelResource> =
         listOfNotNull(runtimeResource()) +
-            listOfNotNull(com.sonara.app.sing.AuraSingQualcommNpu.runtimeResource()) +
             SpatialDepthModel.entries.map { it.resource } +
-            SpatialMattingModel.downloadableEntries.mapNotNull { it.resource } +
-            com.sonara.app.sing.AuraSingModel.entries.map { it.resource }
+            SpatialMattingModel.downloadableEntries.mapNotNull { it.resource }
 
     suspend fun download(
         context: Context,

@@ -136,6 +136,10 @@ data class Appearance(
     val showVipBadge: Boolean = false,
     /** Kugou concept edition: silently claim the daily VIP at app start (default on). */
     val kugouAutoCheckIn: Boolean = true,
+    /** Search page source tab: cloud (Kugou) by default, then the last choice wins. */
+    val searchCloud: Boolean = true,
+    /** Search page category tab, persisted alongside [searchCloud] (SearchCategory name). */
+    val searchCategory: String = "ALL",
     val localAvatarPath: String = "",
     val localUserName: String = "",
     val localHomeSignature: String = "",
@@ -251,6 +255,8 @@ class AuraSettings(context: Context) {
             cloudDisabled = prefs.getBoolean("cloudDisabled", false),
             showVipBadge = prefs.getBoolean("showVipBadge", prefs.getBoolean("neteaseShowVipBadge", false)),
             kugouAutoCheckIn = prefs.getBoolean("kugouAutoCheckIn", true),
+            searchCloud = prefs.getBoolean("searchCloud", true),
+            searchCategory = prefs.getString("searchCategory", "ALL")!!,
             localAvatarPath = prefs.getString("localAvatarPath", "").orEmpty(),
             localUserName = prefs.getString("localUserName", "").orEmpty(),
             localHomeSignature = prefs.getString("localHomeSignature", "").orEmpty(),
@@ -301,6 +307,8 @@ class AuraSettings(context: Context) {
             .putBoolean("cloudDisabled", v.cloudDisabled)
             .putBoolean("showVipBadge", v.showVipBadge)
             .putBoolean("kugouAutoCheckIn", v.kugouAutoCheckIn)
+            .putBoolean("searchCloud", v.searchCloud)
+            .putString("searchCategory", v.searchCategory)
             .putString("localAvatarPath", v.localAvatarPath)
             .putString("localUserName", v.localUserName)
             .putString("localHomeSignature", v.localHomeSignature)

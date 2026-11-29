@@ -852,26 +852,6 @@ private fun OobeFeaturesPage(
     val isDark = MiuixTheme.colorScheme.surface.luminance() < .5f
     val features = listOf(
         OobeFeatureItem(
-            artwork = OobeFeatureArtwork.SPATIAL_COVER,
-            badge = tr("oobe_feat_spatial_badge", "沉浸视觉"),
-            title = tr("oobe_feat_spatial_title", "空间封面与动态视觉"),
-            description = tr(
-                "oobe_feat_spatial_desc",
-                "基于深度分层与陀螺仪视差呈现立体专辑封面，让播放界面随光影呼吸流转。",
-            ),
-            accent = if (isDark) Color(0xFFC97884) else Color(0xFFB86874),
-        ),
-        OobeFeatureItem(
-            artwork = OobeFeatureArtwork.AURA_SING,
-            badge = tr("oobe_feat_sing_badge", "端侧 AI"),
-            title = tr("oobe_feat_sing_title", "Aura Sing 人声伴奏分离"),
-            description = tr(
-                "oobe_feat_sing_desc",
-                "本地端侧模型实时分离人声与伴奏，无需上传云端，随时调节人声音量开启伴唱。",
-            ),
-            accent = if (isDark) Color(0xFF7096C6) else Color(0xFF567CB0),
-        ),
-        OobeFeatureItem(
             artwork = OobeFeatureArtwork.LIVE_LYRICS_AI,
             badge = tr("oobe_feat_lyrics_badge", "智能歌词"),
             title = tr("oobe_feat_lyrics_title", "逐字歌词与大模型翻译"),
@@ -880,16 +860,6 @@ private fun OobeFeaturesPage(
                 "丝滑的逐字高亮动效搭配兼容大模型智能翻译，精准传达外语歌词的语境与韵味。",
             ),
             accent = if (isDark) Color(0xFF8B88BD) else Color(0xFF736FA8),
-        ),
-        OobeFeatureItem(
-            artwork = OobeFeatureArtwork.PRO_DSP_USB,
-            badge = tr("oobe_feat_dsp_badge", "高解析音频"),
-            title = tr("oobe_feat_dsp_title", "专业 DSP 与独占 USB DAC"),
-            description = tr(
-                "oobe_feat_dsp_desc",
-                "内置高精度参量均衡器、丰富音效预设与 USB DAC 硬件独占输出，释放无损母带细节。",
-            ),
-            accent = if (isDark) Color(0xFF6EA386) else Color(0xFF568B6E),
         ),
         OobeFeatureItem(
             artwork = OobeFeatureArtwork.LOCAL_CLOUD,
@@ -910,16 +880,6 @@ private fun OobeFeaturesPage(
                 "自由切换 Hyper、Material 与 One UI 界面风格，支持液态玻璃导航栏与动态取色。",
             ),
             accent = if (isDark) Color(0xFF6B9FA6) else Color(0xFF52878E),
-        ),
-        OobeFeatureItem(
-            artwork = OobeFeatureArtwork.WIDGETS_REAR,
-            badge = tr("oobe_feat_widget_badge", "多端触达"),
-            title = tr("oobe_feat_widget_title", "背屏协同与桌面小组件"),
-            description = tr(
-                "oobe_feat_widget_desc",
-                "提供多尺寸桌面灵动小组件，并适配背屏沉浸播放控制，息屏或桌面均可随手切歌。",
-            ),
-            accent = if (isDark) Color(0xFF959DA8) else Color(0xFF6B727D),
         ),
         OobeFeatureItem(
             artwork = OobeFeatureArtwork.TAG_LYRIC_SHARE,

@@ -42,7 +42,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.sonara.app.AuraApplication
 import com.sonara.app.AuraViewModel
 import com.sonara.app.R
-import com.sonara.app.audio.usb.UsbExclusiveStatus
 import com.sonara.app.data.AppleMusicMotionCoverManager
 import com.sonara.app.lyrics.PlayerLyricView
 import com.sonara.app.lyrics.rememberSpatialGyroTilt
@@ -2430,22 +2429,6 @@ private fun FullPlayerMetadataAndActionsLayer(
                 .blur(((1f - m.p + 1f - m.controlsVisibility) * 14f).dp + m.shareChromeBlur),
             onLyricMenuExpanded,
         )
-        val singAnchorX = if (landscapeGeom != null) {
-            landscapeGeom.rightPaneX + landscapeGeom.rightPaneWidth - 44.dp
-        } else {
-            m.w - m.margin - 44.dp
-        }
-        AuraSingControl(
-            backdrop = miuixBackdrop,
-            monetTint = menuTint,
-            anchorX = singAnchorX,
-            anchorY = menuAnchorY,
-            topInset = menuMaxTop,
-            paneLeftX = menuAnchorX,
-            modifier = Modifier
-                .graphicsLayer { this.alpha = m.alpha * m.p * m.controlsVisibility * m.shareChromeAlpha }
-                .blur(((1f - m.p + 1f - m.controlsVisibility) * 14f).dp + m.shareChromeBlur),
-        )
     }
 }
 
@@ -2496,7 +2479,6 @@ internal fun PlayerProgressSection(
                     accentColor = glowAccent,
                     trackColor = glowTrack,
                     isLightSurface = isLightGlowSurface,
-                    waveform = model.app.effects.outputWaveform,
                     active = active && !queueOpen && controlsVisibility > .01f,
                     modifier = sliderMod,
                     onChange = { scrub = it },
@@ -2563,8 +2545,6 @@ internal fun PlayerProgressSection(
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
             val actualQuality = model.streamInfo?.level?.let { level -> StreamQuality.entries.firstOrNull { it.level == level } }
-            val usbStatus by model.app.effects.usbStatus.collectAsState()
-            val usbExclusivePrefix = if (usbStatus is UsbExclusiveStatus.Active) "${tr("player_usb_exclusive_badge", "USB 独占")} · " else ""
             if (appearance.showAudioInfo && song.cloud) {
                 val qualityItems = buildList {
                     if (model.qualityLoading) add(DropdownItem(tr("loading", "加载中…"), enabled = false))
@@ -2604,7 +2584,7 @@ internal fun PlayerProgressSection(
                                 .padding(horizontal = if (badgeBg != null) 11.dp else 7.dp, vertical = 2.dp),
                         ) {
                             Text(
-                                usbExclusivePrefix + qualityName(actualQuality ?: model.quality),
+                                qualityName(actualQuality ?: model.quality),
                                 color = badgeFg,
                                 fontSize = 11.sp,
                                 lineHeight = 13.sp,
@@ -2618,7 +2598,7 @@ internal fun PlayerProgressSection(
                 )
             } else if (appearance.showAudioInfo) {
                 Text(
-                    usbExclusivePrefix + localAudioText(model),
+                    localAudioText(model),
                     color = timeColor,
                     fontSize = 11.sp,
                     lineHeight = 13.sp,
@@ -3698,22 +3678,18 @@ internal fun stepMediaVolume(manager: AudioManager, max: Int, increase: Boolean)
 @Composable
 private fun VolumeControl(modifier: Modifier) {
     val context = LocalContext.current
-    val effects = remember(context) { (context.applicationContext as AuraApplication).effects }
-    val usbStatus by effects.usbStatus.collectAsState()
-    val effectsState by effects.state.collectAsState()
-    val usbActive = usbStatus is UsbExclusiveStatus.Active
     val manager = remember(context) { context.getSystemService(AudioManager::class.java) }
     val max = remember(manager) { manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
     var volume by remember { mutableFloatStateOf(manager.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()) }
     var adjusting by remember { mutableStateOf(false) }
-    LaunchedEffect(manager, usbActive) {
+    LaunchedEffect(manager) {
         while (true) {
-            if (!adjusting && !usbActive) volume = manager.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()
+            if (!adjusting) volume = manager.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()
             delay(300)
         }
     }
-    val displayedVolume = if (usbActive) (if (adjusting) volume else effectsState.usbVolume) else volume
-    val sliderEnabled = usbActive || !manager.isVolumeFixed
+    val displayedVolume = volume
+    val sliderEnabled = !manager.isVolumeFixed
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Speaker(
             loud = false,
@@ -3721,21 +3697,13 @@ private fun VolumeControl(modifier: Modifier) {
                 .size(40.dp)
                 .clip(CircleShape)
                 .clickable(enabled = sliderEnabled, role = Role.Button) {
-                    if (usbActive) {
-                        volume = effects.stepUsbVolume(increase = false, showHud = false)
-                    } else {
-                        volume = stepMediaVolume(manager, max, increase = false)
-                    }
+                    volume = stepMediaVolume(manager, max, increase = false)
                 },
         )
         PillSlider(displayedVolume, tr("media_volume", "媒体音量"), Modifier.weight(1f).height(44.dp), onChange = {
             adjusting = true
             volume = it
-            if (usbActive) {
-                effects.setUsbVolume(it, showHud = false)
-            } else {
-                manager.setStreamVolume(AudioManager.STREAM_MUSIC, (it * max).roundToInt(), 0)
-            }
+            manager.setStreamVolume(AudioManager.STREAM_MUSIC, (it * max).roundToInt(), 0)
         }, onFinished = { adjusting = false }, enabled = sliderEnabled)
         Speaker(
             loud = true,
@@ -3743,11 +3711,7 @@ private fun VolumeControl(modifier: Modifier) {
                 .size(40.dp)
                 .clip(CircleShape)
                 .clickable(enabled = sliderEnabled, role = Role.Button) {
-                    if (usbActive) {
-                        volume = effects.stepUsbVolume(increase = true, showHud = false)
-                    } else {
-                        volume = stepMediaVolume(manager, max, increase = true)
-                    }
+                    volume = stepMediaVolume(manager, max, increase = true)
                 },
         )
     }

@@ -411,10 +411,8 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
         Scaffold(containerColor = Color.Transparent) {
             val playerMorphVisible by remember { derivedStateOf { playerExpansion > .001f } }
             val bypassShellBackdropLayer = chromeHidden && searchProgress <= .001f && !playerMorphVisible
-            val usbHudBackdrop = rememberLayerBackdrop { drawRect(surface); drawContent() }
-            var usbHudMounted by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxSize().background(surface)) {
-                Box(Modifier.fillMaxSize().then(if (usbHudMounted) Modifier.layerBackdrop(usbHudBackdrop) else Modifier)) {
+                Box(Modifier.fillMaxSize()) {
                 // Record page content only; floating controls sample the currently visible page
                 // without recording themselves back into their own glass backgrounds.
                 // Pages that hide bottom chrome without active search/player blur bypass the extra
@@ -560,8 +558,9 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                             padding = homeContentPadding,
                                             requestPermission = requestPermission,
                                             immersiveTopPadding = immersiveTop,
+                                            onSearch = { if (searchAnchor.width > 0f) { searchVisible = true; searchOpen = true } },
                                         )
-                                        1 -> CloudHubPage(model, contentPadding)
+                                        1 -> CloudHubPage(model, contentPadding, open)
                                         2 -> SongsPage(
                                             model = model,
                                             padding = contentPadding,
@@ -658,7 +657,6 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                             enabled = true, onDismiss = { searchOpen = false }, onClosed = { searchVisible = false; searchProgress = 0f }, onProgress = { searchProgress = it })
                     }
                 }
-                PresetChangeGuard(model.app.effects)
                 UpdateAvailableDialog(
                     show = pendingUpdate != null,
                     currentVersion = BuildConfig.VERSION_NAME,
@@ -719,29 +717,6 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                     }
                 }
                 }
-                IosUsbVolumeHud(
-                    effects = model.app.effects,
-                    backdrop = usbHudBackdrop,
-                    navigationStylePreference = settings.navigation,
-                    onMountedChange = { usbHudMounted = it },
-                )
-                val activeThemePrimaryArgb = MiuixTheme.colorScheme.primary.toArgb()
-                LaunchedEffect(activeThemePrimaryArgb) {
-                    model.app.cutoutRingController.updateThemePrimaryColor(activeThemePrimaryArgb)
-                }
-                LaunchedEffect(model.current?.key, model.current?.artwork, model.playing, model.position, model.duration, model.playbackSpeed) {
-                    val song = model.current
-                    model.app.cutoutRingController.updateUiPlaybackFallback(
-                        if (song == null) null else CutoutRingPlaybackSnapshot(
-                            positionMs = model.position,
-                            durationMs = model.duration,
-                            isPlaying = model.playing,
-                            playbackSpeed = model.playbackSpeed,
-                            artworkUri = song.artwork,
-                        ),
-                    )
-                }
-                InAppCutoutRingOverlay()
             }
         }
     }
@@ -753,11 +728,9 @@ private fun auraContentPadding(padding: PaddingValues, bottom: Int) = PaddingVal
 
 @Composable
 private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, open: (String) -> Unit, isActive: Boolean, onEnterOobe: () -> Unit = {}) {
-    var presetTab by rememberSaveable { mutableIntStateOf(0) }
     var materialTab by rememberSaveable {
         mutableIntStateOf(NavigationMaterialSettings.styles.indexOf(NavigationStyle.fromPreference(model.settings.value.navigation)).coerceAtLeast(0))
     }
-    var cloudTab by rememberSaveable { mutableIntStateOf(0) }
     val tagEditorExitGuard = LocalTagEditorExitGuard.current
     val destination = route.takeIf { it.startsWith("collection:") }?.substringAfter(':')?.toLongOrNull()?.let(model::collectionDestination)
     val albumInfoDestination = route.takeIf { it.substringBefore(':') in setOf("albumInfo", "artistInfo", "artistSongs", "artistAlbums", "artistSingles") }?.substringAfter(':')?.toLongOrNull()?.let(model::collectionDestination)
@@ -765,7 +738,6 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         route.startsWith("tagEditor:") -> "tagEditor"
         route.startsWith("llm_translation_edit:") -> "llm_translation_edit"
         route.startsWith("collection:") -> "collection"
-        route.startsWith("spatial_cover_preview:") -> "spatial_cover_preview"
         route.substringBefore(':') in setOf("albumInfo", "artistInfo", "artistSongs", "artistAlbums", "artistSingles") -> route.substringBefore(':')
         else -> route
     }
@@ -816,16 +788,10 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
     val title = when (page) {
         "tagEditor" -> tr("tag_editor", "标签编辑器")
         "settings" -> tr("settings", "设置")
-        "cloud_settings" -> tr("cloud", "云端")
         "local_settings" -> tr("local", "本地")
         "theme" -> tr("theme_color", "主题与颜色")
         "navigation_material" -> tr("nav_material_title", "底部导航栏材质参数调整")
         "downloads" -> tr("downloaded_music", "已下载的音乐")
-        "audio_effects" -> tr("audio_effects", "音效")
-        "effect_library" -> tr("preset_library", "预设库")
-        "effect_custom" -> tr("custom", "自定义")
-        "effect_online" -> tr("online_presets", "在线预设库")
-        "audio_settings" -> tr("audio_settings", "音频")
         "blocked_songs" -> tr("blocked_songs", "已屏蔽的歌曲")
         "artist_album_settings" -> tr("artist_and_album", "艺术家与专辑")
         "llm_translation" -> tr("llm_translation", "大模型翻译")
@@ -833,14 +799,6 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "llm_raw_output_history" -> tr("llm_raw_history_title", "历史输出")
         "llm_translation_edit" -> tr("llm_edit_lines", "编辑译文")
         "llm_auto_language_rules" -> tr("llm_auto_rules_title", "自动翻译语言规则")
-        "now_playing_settings" -> tr("now_playing_page", "正在播放界面")
-        "aura_sing" -> tr("aura_sing_title", "Aura Sing")
-        "aura_sing_downloads" -> tr("spatial_model_downloads", "模型下载")
-        "aura_sing_cache" -> tr("aura_sing_cache_title", "伴奏与人声分离缓存")
-        "spatial_cover_downloads" -> tr("spatial_model_downloads", "模型下载")
-        "spatial_cover_cache" -> tr("spatial_cover_cache_title", "空间封面数据缓存")
-        "cutout_ring" -> tr("cutout_ring", "挖孔光环")
-        "rear_screen" -> tr("rear_screen", "背屏")
         "about" -> tr("about", "关于")
         "software_update" -> tr("software_update", "软件更新")
         "update_log" -> tr("update_log", "更新日志")
@@ -863,11 +821,6 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
     }
     if (page == "lyricShare") {
         LyricShareRoute(model, back, isActive)
-        return
-    }
-    if (page == "spatial_cover_preview") {
-        val key = route.substringAfter(':')
-        SpatialCoverPreviewPage(key, back)
         return
     }
     if (page == "llm_translation_cache") {
@@ -1041,12 +994,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         },
         header = {
             when (page) {
-                "effect_library" -> SoftGlassHeaderTabs(listOf(tr("builtin_presets", "内置预设"), tr("user_presets", "用户预设")), presetTab) { presetTab = it }
                 "navigation_material" -> SoftGlassHeaderTabs(listOf(tr("nav_material_hyper", "HyperOS"), tr("nav_material_harmony", "HarmonyOS"), tr("nav_material_liquid", "液态玻璃")), materialTab) { materialTab = it }
-                "cloud_settings" -> SoftGlassHeaderTabs(
-                    listOf(tr("cloud_tab_general", "通用"), tr("kugou_music", "酷狗音乐")),
-                    cloudTab,
-                ) { cloudTab = it }
                 "collection" -> if (playlistSearchSupported) {
                     Column(Modifier.fillMaxWidth()) {
                         PlaylistHeaderSearchBar(
@@ -1122,28 +1070,14 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         val contentPadding = auraContentPadding(padding, chromeSpace)
         when (page) {
             "settings" -> SettingsPage(model, contentPadding, open)
-            "cloud_settings" -> CloudSettingsPage(model, contentPadding, cloudTab, open)
             "local_settings" -> LocalSettingsPage(model, contentPadding)
             "theme" -> ThemePage(model, contentPadding)
             "navigation_material" -> NavigationMaterialPage(model, contentPadding, NavigationMaterialSettings.styles[materialTab])
             "downloads" -> DownloadedMusicPage(model, contentPadding)
-            "audio_effects" -> AudioEffectsPage(contentPadding, isActive, open)
-            "effect_library" -> PresetLibraryPage(contentPadding, presetTab, open)
-            "effect_custom" -> CustomEffectsPage(contentPadding)
-            "audio_settings" -> AudioPreferencesPage(model, contentPadding, open)
             "blocked_songs" -> BlockedSongsPage(model, contentPadding)
-            "aura_sing" -> AuraSingPage(contentPadding, isActive, open)
-            "aura_sing_downloads" -> AuraSingDownloadsPage(contentPadding)
-            "aura_sing_cache" -> AuraSingCachePage(contentPadding)
-            "effect_online" -> Box(Modifier.fillMaxSize().padding(contentPadding))
             "artist_album_settings" -> ArtistAlbumSettingsPage(contentPadding)
             "llm_translation" -> LlmTranslationSettingsPage(model, contentPadding, open)
             "llm_auto_language_rules" -> LlmAutoLanguageRulesPage(contentPadding)
-            "now_playing_settings" -> NowPlayingSettingsPage(contentPadding, open)
-            "spatial_cover_downloads" -> SpatialCoverDownloadsPage(contentPadding)
-            "spatial_cover_cache" -> SpatialCoverCachePage(contentPadding, open)
-            "cutout_ring" -> CutoutRingSettingsPage(contentPadding)
-            "rear_screen" -> RearScreenSettingsPage(contentPadding)
             "about" -> AboutPage(model, contentPadding, open, onEnterOobe)
             "software_update" -> SoftwareUpdatePage(contentPadding, open)
             "update_log" -> UpdateLogPage(contentPadding)
@@ -1227,7 +1161,7 @@ internal fun shouldHideStatusBar(
     com.sonara.app.playback.StatusBarHideMode.LANDSCAPE_ONLY -> isLandscape
 }
 
-private val CHROME_HIDDEN_ROUTES = setOf("navigation_material", "lyricShare", "about", "spatial_cover_preview")
+private val CHROME_HIDDEN_ROUTES = setOf("navigation_material", "lyricShare", "about")
 
 internal fun shouldHideBottomChrome(pages: List<String>, closingIndex: Int): Boolean {
     val topIndex = pages.lastIndex

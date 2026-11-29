@@ -4,15 +4,8 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.hardware.usb.UsbDevice
-import android.hardware.usb.UsbManager
-import android.media.AudioDeviceCallback
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.media3.common.AudioAttributes
@@ -65,9 +58,6 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var playerInstance: ExoPlayer? = null
     private var transportInstance: com.sonara.app.audio.FadingPlayer? = null
-    private var usbAudioSink: com.sonara.app.audio.usb.UsbExclusiveAudioSink? = null
-    private var usbReceiver: BroadcastReceiver? = null
-    private var audioDeviceCallback: AudioDeviceCallback? = null
     private val serviceScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private val state by lazy { getSharedPreferences("aura.playback.queue", MODE_PRIVATE) }
     private var auraMix: AuraMixManager? = null
@@ -148,50 +138,26 @@ class PlaybackService : MediaSessionService() {
             .setBufferDurationsMs(15_000, 30_000, 1_500, 3_000)
             .setBackBuffer(0, false)
             .build()
-        val renderersFactory = com.sonara.app.audio.EffectsRenderersFactory(
-            context = this,
-            store = app.effects,
-            auraSing = app.auraSing,
-            onUsbSinkCreated = { usbAudioSink = it },
-        )
+        val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(this).apply {
+            // Audio decoding is pinned to FFmpeg-first (extension renderers preferred).
+            setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        }
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .build().apply {
-            setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), !app.effects.state.value.alwaysPlay)
+            setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             setHandleAudioBecomingNoisy(true)
             repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
             setPlaybackSpeed(PlaybackPreferences(this@PlaybackService).speed)
         }
         restoreState(player)
-        app.effects.notifyTrackChanged(trackKey(player.currentMediaItem))
-        notifyAuraSingTrack(app, player)
-        player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
-            override fun onAudioSessionIdChanged(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, audioSessionId: Int) {
-                app.effects.audioSessionId = audioSessionId
-            }
-        })
         player.repeatMode = state.getInt("repeatMode", androidx.media3.common.Player.REPEAT_MODE_ALL)
             .coerceIn(androidx.media3.common.Player.REPEAT_MODE_OFF, androidx.media3.common.Player.REPEAT_MODE_ALL)
         player.shuffleModeEnabled = state.getBoolean("shuffle", false)
-        auraMix = AuraMixManager(this, player, mediaSourceFactory, app.effects, app.auraMix, serviceScope)
+        auraMix = AuraMixManager(this, player, mediaSourceFactory, app.auraMix, serviceScope)
         player.addListener(object : androidx.media3.common.Player.Listener {
-            override fun onPositionDiscontinuity(
-                oldPosition: androidx.media3.common.Player.PositionInfo,
-                newPosition: androidx.media3.common.Player.PositionInfo,
-                reason: Int,
-            ) {
-                if (reason != androidx.media3.common.Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
-                    app.auraSing.notifyPositionDiscontinuity(newPosition.positionMs.coerceAtLeast(0L))
-                }
-            }
-
             override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
-                if (events.contains(androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-                    app.effects.notifyTrackChanged(trackKey(player.currentMediaItem))
-                    notifyAuraSingTrack(app, player)
-                }
-                // Volume ramps must not serialize the entire queue on every animation frame.
                 if (events.containsAny(
                         androidx.media3.common.Player.EVENT_TIMELINE_CHANGED,
                         androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION,
@@ -204,7 +170,6 @@ class PlaybackService : MediaSessionService() {
                     )) {
                     saveState(player)
                     WidgetUpdateCoordinator.requestUpdate(this@PlaybackService)
-                    app.cutoutRingController.notifyPlaybackChanged()
                 }
             }
         })
@@ -212,7 +177,7 @@ class PlaybackService : MediaSessionService() {
             .setAction(MainActivity.ACTION_MEDIA_PLAYER)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val transport = com.sonara.app.audio.FadingPlayer(player, app.effects, serviceScope)
+        val transport = com.sonara.app.audio.FadingPlayer(player)
         playerInstance = player
         transportInstance = transport
         val bitmapLoader = CacheBitmapLoader(AuraMediaBitmapLoader(this, DataSourceBitmapLoader(this)))
@@ -221,95 +186,6 @@ class PlaybackService : MediaSessionService() {
             .setBitmapLoader(bitmapLoader)
             .build()
         WidgetUpdateCoordinator.requestUpdate(this)
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                when (intent.action) {
-                    UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
-                        if (app.effects.usbExclusiveEnabled) {
-                            val usbDev = com.sonara.app.audio.usb.UsbAudioDevice.getInstance(this@PlaybackService)
-                            val audioDev = usbDev.findUsbAudioDevice()
-                            if (audioDev != null && !usbDev.hasPermission(audioDev)) {
-                                usbDev.requestPermission(audioDev) {
-                                    usbAudioSink?.onUsbAttached() ?: app.effects.refreshUsbStatus()
-                                }
-                            } else {
-                                usbAudioSink?.onUsbAttached() ?: app.effects.refreshUsbStatus()
-                            }
-                        }
-                    }
-                    UsbManager.ACTION_USB_DEVICE_DETACHED -> {
-                        val detached = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-                        usbAudioSink?.onUsbDetached(detached) ?: app.effects.refreshUsbStatus()
-                    }
-                }
-            }
-        }
-        usbReceiver = receiver
-        registerReceiver(
-            receiver,
-            IntentFilter().apply {
-                addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
-                addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-            },
-            Context.RECEIVER_EXPORTED,
-        )
-        val audioManager = getSystemService(AudioManager::class.java)
-        val deviceCb = object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
-                val hasUsb = addedDevices.any {
-                    it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-                }
-                if (hasUsb && app.effects.usbExclusiveEnabled) {
-                    val usbDev = com.sonara.app.audio.usb.UsbAudioDevice.getInstance(this@PlaybackService)
-                    val audioDev = usbDev.findUsbAudioDevice()
-                    if (audioDev != null && !usbDev.hasPermission(audioDev)) {
-                        usbDev.requestPermission(audioDev) {
-                            usbAudioSink?.onUsbAttached() ?: app.effects.refreshUsbStatus()
-                        }
-                    } else {
-                        usbAudioSink?.onUsbAttached() ?: app.effects.refreshUsbStatus()
-                    }
-                }
-            }
-
-            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
-                val hasUsb = removedDevices.any {
-                    it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-                }
-                if (hasUsb && com.sonara.app.audio.usb.UsbAudioDevice.getInstance(this@PlaybackService).findUsbAudioDevice() == null) {
-                    // Only treat as physical removal when UsbManager also reports no USB audio device.
-                    usbAudioSink?.onUsbDetached(null) ?: app.effects.refreshUsbStatus()
-                }
-            }
-        }
-        audioDeviceCallback = deviceCb
-        audioManager?.registerAudioDeviceCallback(deviceCb, android.os.Handler(android.os.Looper.getMainLooper()))
-        serviceScope.launch {
-            var previousAlways = app.effects.state.value.alwaysPlay
-            var previousUsbExclusive = app.effects.state.value.usbExclusive
-            var previousUsbBufferMs = app.effects.state.value.usbBufferMs
-            var previousUsbLockFixed = app.effects.state.value.usbLockFixedFormat
-            var previousUsbVolume = app.effects.state.value.usbVolume
-            app.effects.state.collect { settings ->
-                if (settings.alwaysPlay != previousAlways) {
-                    previousAlways = settings.alwaysPlay
-                    player.setAudioAttributes(player.audioAttributes, !settings.alwaysPlay)
-                }
-                if (settings.usbExclusive != previousUsbExclusive) {
-                    previousUsbExclusive = settings.usbExclusive
-                    usbAudioSink?.onExclusiveToggled(settings.usbExclusive)
-                }
-                if (settings.usbBufferMs != previousUsbBufferMs || settings.usbLockFixedFormat != previousUsbLockFixed) {
-                    previousUsbBufferMs = settings.usbBufferMs
-                    previousUsbLockFixed = settings.usbLockFixedFormat
-                    usbAudioSink?.onUsbTuningChanged()
-                }
-                if (settings.usbVolume != previousUsbVolume) {
-                    previousUsbVolume = settings.usbVolume
-                    usbAudioSink?.onUsbVolumeChanged(settings.usbVolume)
-                }
-            }
-        }
         serviceScope.launch {
             val prefs = PlaybackPreferences(this@PlaybackService)
             var lastSavedPosition = -1L
@@ -350,19 +226,6 @@ class PlaybackService : MediaSessionService() {
         val player = playerInstance ?: return null
         val playRequested = transportInstance?.isPlayRequested ?: player.playWhenReady
         return WidgetPlaybackState.fromLivePlayer(player, playRequested)
-    }
-
-    internal fun currentCutoutRingPlayback(): com.sonara.app.ui.CutoutRingPlaybackSnapshot? {
-        val player = playerInstance ?: return null
-        val item = player.currentMediaItem ?: return null
-        val playRequested = transportInstance?.isPlayRequested ?: player.playWhenReady
-        return com.sonara.app.ui.CutoutRingPlaybackSnapshot(
-            positionMs = player.currentPosition.coerceAtLeast(0L),
-            durationMs = player.duration.takeIf { it > 0L } ?: 0L,
-            isPlaying = player.isPlaying || (playRequested && player.playbackState == androidx.media3.common.Player.STATE_BUFFERING),
-            playbackSpeed = player.playbackParameters.speed,
-            artworkUri = item.mediaMetadata.artworkUri?.toString(),
-        )
     }
 
     internal fun handleWidgetAction(intent: Intent?, forcePlayOnColdStart: Boolean = false) {
@@ -435,41 +298,18 @@ class PlaybackService : MediaSessionService() {
     }
     override fun onDestroy() {
         if (activeInstance === this) activeInstance = null
-        usbReceiver?.let { runCatching { unregisterReceiver(it) } }
-        usbReceiver = null
-        audioDeviceCallback?.let { cb ->
-            runCatching { getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(cb) }
-        }
-        audioDeviceCallback = null
         serviceScope.cancel()
         auraMix?.close(); auraMix = null
-        (application as AuraApplication).effects.audioSessionId = 0
         playerInstance = null
         transportInstance = null
         session?.run { saveState(player); player.release(); release() }
         session = null
-        (application as AuraApplication).cutoutRingController.notifyPlaybackChanged()
         WidgetUpdateCoordinator.requestUpdate(this)
         super.onDestroy()
     }
 
     private fun trackKey(item: MediaItem?): String =
         item?.let { it.mediaId.ifBlank { it.localConfiguration?.uri?.toString().orEmpty() } }.orEmpty()
-
-    private fun notifyAuraSingTrack(app: AuraApplication, player: androidx.media3.common.Player) {
-        val item = player.currentMediaItem
-        val key = trackKey(item)
-        val uri = item?.localConfiguration?.uri?.toString().orEmpty()
-        val md = item?.mediaMetadata
-        app.auraSing.notifyTrackChanged(
-            songKey = key,
-            uriString = uri,
-            title = md?.title?.toString().orEmpty(),
-            artist = md?.artist?.toString().orEmpty(),
-            album = md?.albumTitle?.toString().orEmpty(),
-            positionMs = player.currentPosition.coerceAtLeast(0L),
-        )
-    }
 
     private fun restoreState(player: androidx.media3.exoplayer.ExoPlayer) {
         val count = state.getInt("count", 0)

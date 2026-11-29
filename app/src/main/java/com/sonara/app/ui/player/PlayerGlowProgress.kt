@@ -50,7 +50,6 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
-import com.sonara.app.audio.OutputWaveform
 import com.sonara.app.playback.GlowProgressStyle
 import com.materialkolor.palettes.CorePalette
 import kotlinx.coroutines.isActive
@@ -125,7 +124,6 @@ internal fun GlowProgressSlider(
     accentColor: Color,
     trackColor: Color,
     isLightSurface: Boolean,
-    waveform: OutputWaveform? = null,
     active: Boolean = true,
     modifier: Modifier = Modifier,
     onChange: (Float) -> Unit,
@@ -140,17 +138,12 @@ internal fun GlowProgressSlider(
     var dragFraction by remember { mutableFloatStateOf(0f) }
     var phasePrimary by remember { mutableFloatStateOf(0f) }
     var phaseSecondary by remember { mutableFloatStateOf(0f) }
-    val smoothedBands = remember { FloatArray(OutputWaveform.SPECTRUM_BANDS) }
+    val smoothedBands = remember { FloatArray(8) }
     var hasSpectrum by remember { mutableStateOf(false) }
     var avgEnergy by remember { mutableFloatStateOf(0f) }
 
-    DisposableEffect(waveform, style, active) {
-        waveform?.spectrumEnabled = (style == GlowProgressStyle.ONE && active)
-        onDispose { waveform?.spectrumEnabled = false }
-    }
-
     val animateWave = style == GlowProgressStyle.ONE && active && playing && !dragging && enabled
-    LaunchedEffect(style, active, playing, dragging, enabled, waveform) {
+    LaunchedEffect(style, active, playing, dragging, enabled) {
         if (style != GlowProgressStyle.ONE || !active) {
             smoothedBands.fill(0f)
             hasSpectrum = false
@@ -164,16 +157,12 @@ internal fun GlowProgressSlider(
             withFrameNanos { nanos ->
                 val dt = if (lastNanos != 0L) ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f) else 0f
                 lastNanos = nanos
-                val snapshot = waveform?.snapshot
-                val fresh = animateWave &&
-                    snapshot != null &&
-                    snapshot.spectrum.size == smoothedBands.size &&
-                    (System.nanoTime() - snapshot.updatedNanos) < 280_000_000L
-                hasSpectrum = fresh
+                val fresh = false
+                hasSpectrum = false
                 var sum = 0f
                 var maxBand = 0f
                 for (i in smoothedBands.indices) {
-                    val target = if (fresh) snapshot.spectrum[i] else 0f
+                    val target = 0f
                     val rate = if (target > smoothedBands[i]) 0.30f else 0.12f
                     smoothedBands[i] += (target - smoothedBands[i]) * rate
                     if (smoothedBands[i] < 0.001f && target == 0f) smoothedBands[i] = 0f

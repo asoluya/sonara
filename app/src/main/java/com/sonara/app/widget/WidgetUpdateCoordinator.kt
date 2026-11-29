@@ -20,7 +20,6 @@ import com.sonara.app.AuraApplication
 import com.sonara.app.MainActivity
 import com.sonara.app.R
 import com.sonara.app.data.Appearance
-import com.sonara.app.playback.NowPlayingCodec
 import com.sonara.app.playback.NowPlayingConfig
 import com.sonara.app.playback.PlayerTheme
 import coil3.SingletonImageLoader
@@ -663,18 +662,7 @@ internal object WidgetUpdateCoordinator {
 
     private fun readNowPlayingConfig(context: Context): NowPlayingConfig {
         val app = context.applicationContext as? AuraApplication
-        if (app != null) {
-            return runCatching { app.nowPlaying.state.value }.getOrElse {
-                readNowPlayingFromPrefs(context)
-            }
-        }
-        return readNowPlayingFromPrefs(context)
-    }
-
-    private fun readNowPlayingFromPrefs(context: Context): NowPlayingConfig {
-        val raw = context.getSharedPreferences("aura.now-playing.v1", Context.MODE_PRIVATE)
-            .getString("config", "{}") ?: "{}"
-        return NowPlayingCodec.decode(raw)
+        return app?.let { runCatching { it.nowPlaying.state.value }.getOrNull() } ?: NowPlayingConfig()
     }
 
     private fun readAppearance(context: Context): Appearance {

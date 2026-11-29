@@ -395,10 +395,6 @@ internal fun OneUiPlayerVolumeSlider(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val effects = remember(context) { (context.applicationContext as com.sonara.app.AuraApplication).effects }
-    val usbStatus by effects.usbStatus.collectAsState()
-    val effectsState by effects.state.collectAsState()
-    val usbActive = usbStatus is com.sonara.app.audio.usb.UsbExclusiveStatus.Active
     val manager = remember(context) { context.getSystemService(AudioManager::class.java) }
     val max = remember(manager) { manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
     var value by remember {
@@ -406,14 +402,14 @@ internal fun OneUiPlayerVolumeSlider(
     }
     var dragging by remember { mutableStateOf(false) }
 
-    LaunchedEffect(manager, usbActive) {
+    LaunchedEffect(manager) {
         while (true) {
-            if (!dragging && !usbActive) value = manager.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()
+            if (!dragging) value = manager.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()
             delay(300)
         }
     }
-    val displayedValue = if (usbActive) (if (dragging) value else effectsState.usbVolume) else value
-    val sliderEnabled = usbActive || !manager.isVolumeFixed
+    val displayedValue = value
+    val sliderEnabled = !manager.isVolumeFixed
 
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(
@@ -422,8 +418,7 @@ internal fun OneUiPlayerVolumeSlider(
                 .clip(RoundedCornerShape(10.dp))
                 .background(colors.cardAlt)
                 .clickable(enabled = sliderEnabled, role = Role.Button) {
-                    value = if (usbActive) effects.stepUsbVolume(increase = false, showHud = false)
-                    else stepMediaVolume(manager, max, increase = false)
+                    value = stepMediaVolume(manager, max, increase = false)
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -443,11 +438,7 @@ internal fun OneUiPlayerVolumeSlider(
             onChange = { next ->
                 dragging = true
                 value = next
-                if (usbActive) {
-                    effects.setUsbVolume(next, showHud = false)
-                } else {
-                    manager.setStreamVolume(AudioManager.STREAM_MUSIC, (next * max).roundToInt(), 0)
-                }
+                manager.setStreamVolume(AudioManager.STREAM_MUSIC, (next * max).roundToInt(), 0)
             },
             onFinished = { dragging = false },
             enabled = sliderEnabled,
@@ -459,8 +450,7 @@ internal fun OneUiPlayerVolumeSlider(
                 .clip(RoundedCornerShape(10.dp))
                 .background(colors.cardAlt)
                 .clickable(enabled = sliderEnabled, role = Role.Button) {
-                    value = if (usbActive) effects.stepUsbVolume(increase = true, showHud = false)
-                    else stepMediaVolume(manager, max, increase = true)
+                    value = stepMediaVolume(manager, max, increase = true)
                 },
             contentAlignment = Alignment.Center,
         ) {

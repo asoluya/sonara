@@ -77,9 +77,21 @@ data class SpatialCoverCacheEntry(
 
 private class DepthRaw(val width: Int, val height: Int, val values: FloatArray)
 
+/** Plain ONNX session handle; the shared QNN accelerator bridge was removed with Aura Sing. */
+private class OrtSessionHandle(val session: ai.onnxruntime.OrtSession) : AutoCloseable {
+    override fun close() {
+        runCatching { session.close() }
+    }
+}
+
+private fun createPlainOrtSession(context: Context, modelPath: String): OrtSessionHandle {
+    SpatialRuntimeLoader.ensureLoaded(context.applicationContext)
+    return OrtSessionHandle(ai.onnxruntime.OrtEnvironment.getEnvironment().createSession(modelPath))
+}
+
 private class SpatialDepthEstimator {
     private val lock = Any()
-    private var handle: com.sonara.app.sing.AuraSingQualcommNpu.AcceleratedSessionHandle? = null
+    private var handle: OrtSessionHandle? = null
     private var loadedId: String? = null
     private var loadedModel: SpatialDepthModel? = null
     private var loadedHwAccel: Boolean? = null
@@ -91,15 +103,7 @@ private class SpatialDepthEstimator {
             if (loadedId == model.id && loadedHwAccel == hwAccel && handle != null) return
             val resource = model.resource
             if (!SpatialModelStore.isReady(context, resource)) error("Model is not downloaded")
-            val created = com.sonara.app.sing.AuraSingQualcommNpu.createAcceleratedSession(
-                context = context,
-                modelPath = SpatialModelStore.file(context, resource).absolutePath,
-                cacheTag = model.id,
-                isInt8Quantized = model == SpatialDepthModel.DEPTH_ANYTHING_V3_BASE,
-                preferQnn = hwAccel,
-                useXnnpack = hwAccel,
-                qnnCacheSubdir = "spatial_cover_qnn_cache",
-            )
+            val created = createPlainOrtSession(context, SpatialModelStore.file(context, resource).absolutePath)
             handle?.close()
             handle = created
             loadedId = model.id
@@ -197,7 +201,7 @@ private class SpatialDepthEstimator {
 
 private class SpatialMattingEstimator {
     private val lock = Any()
-    private var handle: com.sonara.app.sing.AuraSingQualcommNpu.AcceleratedSessionHandle? = null
+    private var handle: OrtSessionHandle? = null
     private var loadedModel: SpatialMattingModel? = null
     private var loadedHwAccel: Boolean? = null
 
@@ -209,15 +213,7 @@ private class SpatialMattingEstimator {
                 ?.nowPlaying?.state?.value?.spatialCoverHardwareAcceleration ?: true
             if (handle != null && loadedModel == model && loadedHwAccel == hwAccel) return
             close()
-            handle = com.sonara.app.sing.AuraSingQualcommNpu.createAcceleratedSession(
-                context = context,
-                modelPath = SpatialModelStore.file(context, resource).absolutePath,
-                cacheTag = model.id,
-                isInt8Quantized = model != SpatialMattingModel.U2NETP,
-                preferQnn = hwAccel,
-                useXnnpack = hwAccel,
-                qnnCacheSubdir = "spatial_cover_qnn_cache",
-            )
+            handle = createPlainOrtSession(context, SpatialModelStore.file(context, resource).absolutePath)
             loadedModel = model
             loadedHwAccel = hwAccel
         }

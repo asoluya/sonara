@@ -7,8 +7,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import com.sonara.app.audio.EffectsRenderersFactory
-import com.sonara.app.audio.EffectsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +26,6 @@ class AuraMixManager(
     private val context: Context,
     private val main: ExoPlayer,
     private val sourceFactory: DefaultMediaSourceFactory,
-    private val effects: EffectsStore,
     val settings: AuraMixSettings,
     private val scope: CoroutineScope,
 ) : Player.Listener {

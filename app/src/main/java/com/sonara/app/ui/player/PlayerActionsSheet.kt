@@ -37,8 +37,6 @@ internal fun PlayerActionsSheet(model: AuraViewModel, show: Boolean, menuBackdro
         LocalAuraExpressiveScheme.current?.toPlayerExpressiveColors()
     } else null
     val song = model.current ?: return
-    val effects = (LocalContext.current.applicationContext as AuraApplication).effects
-    val effectsState by effects.state.collectAsState()
     // Both menus include the actual stream when the catalogue has not arrived yet.
     val levels = model.qualityDetails.ifEmpty { streamQuality(model.streamInfo)?.let(::listOf).orEmpty() }
     var artists by remember(song.key) { mutableStateOf(song.creditedArtists()) }
@@ -122,8 +120,6 @@ internal fun PlayerActionsSheet(model: AuraViewModel, show: Boolean, menuBackdro
                             if (isEmpty()) add(DropdownItem(if (model.qualityLoading) tr("loading", "加载中…") else tr("quality_unavailable", "此歌曲暂无可用音质"), enabled = false))
                         }), expressive = effectiveExpressive, position = SheetItemPosition.TOP)
                 }
-                action(MiuixIcons.Regular.VolumeUp, tr("audio_effects", "音效"), presetName(effectsState.current),
-                    position = if (song.cloud) SheetItemPosition.BOTTOM else SheetItemPosition.SINGLE) { dismiss(); closePlayer(); openPage("audio_effects") }
             }
             fun openCollectionFromSheet(launch: () -> Unit) {
                 dismiss()

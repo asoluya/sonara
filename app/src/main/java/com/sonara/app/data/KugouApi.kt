@@ -29,6 +29,13 @@ fun Song.kugouHash(): String = sourceId.ifBlank {
 /** A Kugou chart from /rank/list. Rank ids are numeric strings upstream. */
 data class KugouRank(val id: Long, val name: String, val artwork: String)
 
+data class KugouArtist(val id: Long, val name: String, val artwork: String, val songCount: Int = 0)
+
+data class KugouRadio(val id: String, val name: String, val artwork: String, val description: String = "")
+
+/** Union VIP state from /user/vip/detail; [endTime] is the raw "yyyy-MM-dd HH:mm:ss" string. */
+data class KugouVipInfo(val isVip: Boolean, val productName: String, val endTime: String)
+
 /** Outcome of one automatic daily check-in attempt (see [KugouApi.autoCheckInIfNeeded]). */
 enum class KugouCheckInResult { SKIPPED_DISABLED, SKIPPED_NOT_LOGGED_IN, SKIPPED_ALREADY, SKIPPED_UNAVAILABLE, SUCCESS, ALREADY, FAILED }
 
@@ -464,6 +471,42 @@ class KugouApi(
         parsePlaylists(list)
     }
 
+    /** Daily recommended songs via /everyday/recommend (everyday_song_recommend). */
+    suspend fun everydayRecommend(pageSize: Int = 30): List<Song> = withContext(Dispatchers.IO) {
+        registerDevice()
+        val json = requestBlocking("everyday/recommend", mapOf("platform" to "ios"))
+        val data = json.optJSONObject("data") ?: json
+        val list = data.optJSONArray("song_list") ?: data.optJSONArray("list") ?: data.optJSONArray("songs")
+            ?: data.optJSONArray("info") ?: json.optJSONArray("data") ?: JSONArray()
+        parseSongs(list).distinctBy { it.key }.take(pageSize)
+    }
+
+    /** Recommended radios via /fm/recommend. */
+    suspend fun fmRecommend(): List<KugouRadio> = withContext(Dispatchers.IO) {
+        registerDevice()
+        val json = requestBlocking("fm/recommend")
+        val data = json.optJSONObject("data") ?: json
+        val list = data.optJSONArray("list") ?: data.optJSONArray("info") ?: data.optJSONArray("fms")
+            ?: json.optJSONArray("data") ?: JSONArray()
+        (0 until list.length()).mapNotNull { i ->
+            val o = list.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optString("fmid", o.optString("fm_id", o.optString("id")))
+            val name = o.optString("name", o.optString("fm_name"))
+            if (id.isBlank() || name.isBlank()) return@mapNotNull null
+            val artwork = o.optString("imgurl", o.optString("img", o.optString("cover"))).replace("{size}", "480")
+            KugouRadio(id, name, artwork, o.optString("desc", o.optString("description")))
+        }
+    }
+
+    /** Songs of one radio via /fm/songs (fmid, batch size 20 by default upstream). */
+    suspend fun fmSongs(radioId: String, size: Int = 20): List<Song> = withContext(Dispatchers.IO) {
+        val json = requestBlocking("fm/songs", mapOf("fmid" to radioId, "size" to "$size"))
+        val data = json.optJSONObject("data") ?: json
+        val list = data.optJSONArray("list") ?: data.optJSONArray("songs") ?: data.optJSONArray("info")
+            ?: json.optJSONArray("data") ?: JSONArray()
+        parseSongs(list).distinctBy { it.key }
+    }
+
     suspend fun recommendSongs(pageSize: Int = 30): List<Song> = withContext(Dispatchers.IO) {
         registerDevice()
         val json = requestBlocking("recommend/songs")
@@ -501,6 +544,90 @@ class KugouApi(
             ?: data.optJSONArray("info") ?: JSONArray()
         val songs = parseSongs(list).distinctBy { it.key }
         CloudPage(songs, page, songs.isNotEmpty() && songs.size >= pageSize, null)
+    }
+
+    /** Artist search via /search/artist (upstream /api/v3/search/singer). */
+    suspend fun searchArtists(query: String, offset: Int = 0, pageSize: Int = 30): CloudPage<KugouArtist> = withContext(Dispatchers.IO) {
+        registerDevice()
+        val page = offset + 1
+        val json = requestBlocking("search/artist", mapOf(
+            "keywords" to query, "page" to "$page", "pagesize" to "$pageSize"))
+        val data = json.optJSONObject("data") ?: json
+        val list = data.optJSONArray("info") ?: data.optJSONArray("list") ?: JSONArray()
+        val artists = (0 until list.length()).mapNotNull { i ->
+            val o = list.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optLong("singerid", o.optLong("singer_id", o.optLong("author_id", o.optLong("id", 0L))))
+            val name = o.optString("singername", o.optString("singer_name", o.optString("author_name", o.optString("name"))))
+            if (id <= 0L || name.isBlank()) return@mapNotNull null
+            val artwork = o.optString("imgurl", o.optString("pic", o.optString("avatar"))).replace("{size}", "480")
+            KugouArtist(id, name, artwork, o.optInt("songcount", o.optInt("song_count", 0)))
+        }
+        val total = data.optInt("total", 0)
+        CloudPage(artists, page, artists.isNotEmpty() && (total == 0 || page * pageSize < total), total.takeIf { it > 0 })
+    }
+
+    /** An artist's songs via /artist/audios (upstream kmr audio_group/author). */
+    suspend fun artistSongs(artistId: Long, offset: Int = 0, pageSize: Int = 100): CloudPage<Song> = withContext(Dispatchers.IO) {
+        val page = offset + 1
+        val json = requestBlocking("artist/audios", mapOf(
+            "id" to "$artistId", "page" to "$page", "pagesize" to "$pageSize", "sort" to "hot"))
+        val data = json.optJSONObject("data") ?: json
+        val list = data.optJSONArray("list") ?: data.optJSONArray("songs") ?: data.optJSONArray("info")
+            ?: data.optJSONArray("songlist") ?: JSONArray()
+        val songs = parseSongs(list).distinctBy { it.key }
+        val total = data.optInt("total", 0)
+        CloudPage(songs, page, songs.isNotEmpty() && (total == 0 || page * pageSize < total), total.takeIf { it > 0 })
+    }
+
+    /** Union VIP info via /user/vip/detail; the concept edition (product_type "svip") wins for display. */
+    suspend fun userVipDetail(): KugouVipInfo? = withContext(Dispatchers.IO) {
+        if (!hasSession()) return@withContext null
+        val json = runCatching { requestBlocking("user/vip/detail") }.getOrNull() ?: return@withContext null
+        val data = json.optJSONObject("data") ?: json
+        val busi = data.optJSONArray("busi_vip") ?: JSONArray()
+        var conceptEnd = ""
+        var latestEnd = ""
+        for (i in 0 until busi.length()) {
+            val entry = busi.optJSONObject(i) ?: continue
+            if (entry.optInt("is_vip", 0) != 1) continue
+            val end = entry.optString("vip_end_time")
+            if (end.isBlank()) continue
+            if (end > latestEnd) latestEnd = end
+            if (entry.optString("product_type") == "svip") conceptEnd = end
+        }
+        when {
+            conceptEnd.isNotBlank() -> KugouVipInfo(true, "概念版VIP", conceptEnd)
+            latestEnd.isNotBlank() -> KugouVipInfo(true, "VIP", latestEnd)
+            data.optInt("is_vip", 0) == 1 -> KugouVipInfo(true, "VIP", "")
+            else -> KugouVipInfo(false, "", "")
+        }
+    }
+
+    /**
+     * Qualities the song actually has, derived from the /audio detail payload:
+     * the hash family (hash_128 / hash_320 / hash_flac / hash_high) plus any
+     * special tiers listed in relate_goods (jyeffect / sky / dolby / vivid /
+     * jymaster). Levels absent from the payload are not offered.
+     */
+    suspend fun songQualities(hash: String): List<com.sonara.app.playback.StreamQuality> = withContext(Dispatchers.IO) {
+        val json = requestBlocking("audio", mapOf("hash" to hash.lowercase()))
+        val data = json.optJSONObject("data") ?: json
+        val o = flatten(data)
+        fun has(vararg keys: String): Boolean = keys.any { o.optString(it).isNotBlank() }
+        val found = mutableListOf<com.sonara.app.playback.StreamQuality>()
+        if (has("hash_128", "Hash128", "128Hash")) found += com.sonara.app.playback.StreamQuality.STANDARD
+        if (has("hash_320", "Hash320", "320Hash", "HQFileHash", "hq_hash")) {
+            found += com.sonara.app.playback.StreamQuality.HIGHER
+            found += com.sonara.app.playback.StreamQuality.HIGH
+        }
+        if (has("hash_flac", "SQFileHash", "sq_hash")) found += com.sonara.app.playback.StreamQuality.LOSSLESS
+        if (has("hash_high", "HashHigh", "high_hash")) found += com.sonara.app.playback.StreamQuality.HIRES
+        val goods = data.optJSONArray("relate_goods") ?: o.optJSONArray("relate_goods")
+        for (i in 0 until (goods?.length() ?: 0)) {
+            val q = goods?.optJSONObject(i)?.optString("quality").orEmpty()
+            com.sonara.app.playback.StreamQuality.entries.firstOrNull { it.level == q }?.let { if (it !in found) found += it }
+        }
+        com.sonara.app.playback.StreamQuality.entries.filter { it in found }
     }
 
     suspend fun songDetail(hash: String): Song? = withContext(Dispatchers.IO) {
@@ -704,7 +831,9 @@ class KugouApi(
         var title = o.str("songname", "SongName", "name", "ori_audio_name")
         var artist = singerNames(o)
         if (title.isBlank()) {
-            val fileName = o.str("FileName", "filename")
+            // kmr endpoints (e.g. /artist/audios) only carry base.audio_name in
+            // the merged "歌手 - 歌名" form; treat it like FileName as a last resort.
+            val fileName = o.str("FileName", "filename").ifBlank { o.str("audio_name") }
             val sep = fileName.indexOf(" - ")
             if (sep > 0) {
                 if (artist.isBlank()) artist = fileName.substring(0, sep).trim()
