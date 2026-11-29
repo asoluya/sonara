@@ -258,13 +258,16 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
      * so the button can never drift from the 我的-收藏歌单 list.
      */
     fun isPlaylistCollected(playlist: CloudPlaylist): Boolean =
-        playlist.gid.isNotBlank() && kugouCollectedPlaylists.any { it.gid == playlist.gid }
+        (playlist.gid.isNotBlank() && kugouCollectedPlaylists.any { it.gid == playlist.gid }) ||
+            (playlist.listId > 0L && kugouCollectedPlaylists.any { it.listId == playlist.listId })
 
     /**
-     * Whether the collect button applies to [playlist] at all: signed in,
-     * a public playlist (carries a gid), and reached by its public
-     * identity (no subscription listId — rows opened from 我的 already
-     * belong to the user and show no button).
+     * Whether the collect button's COLLECT direction applies to
+     * [playlist]: signed in, a public playlist (carries a gid), and
+     * reached by its public identity (no subscription listId). The
+     * uncollect direction has its own gate — see [togglePlaylistCollect]:
+     * a playlist already in the collected list can always be
+     * uncollected, including when opened from 我的 (r20).
      */
     fun canCollectPlaylist(playlist: CloudPlaylist): Boolean =
         app.kugou.hasSession() && playlist.gid.isNotBlank() && playlist.listId == 0L
@@ -274,8 +277,19 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     /** Collect / uncollect toggle for the playlist detail page (r18). */
     fun togglePlaylistCollect(content: CloudPlaylistContent) {
         val playlist = content.playlist
-        if (!canCollectPlaylist(playlist) || collectJob?.isActive == true) return
-        val collectedRow = kugouCollectedPlaylists.firstOrNull { it.gid == playlist.gid }
+        if (collectJob?.isActive == true) return
+        // The collected row itself is the delete handle: matched by gid
+        // (public identity) or by subscription listId (the identity a
+        // row opened from 我的 carries). r20: a collected row must be
+        // uncollectable even though canCollectPlaylist excludes it —
+        // before this, opening a collected playlist from 我的 showed
+        // no button at all and the list row had no menu either, so a
+        // collected playlist could never be uncollected in-app.
+        val collectedRow = kugouCollectedPlaylists.firstOrNull {
+            (playlist.gid.isNotBlank() && it.gid == playlist.gid) ||
+                (playlist.listId > 0L && it.listId == playlist.listId)
+        }
+        if (collectedRow == null && !canCollectPlaylist(playlist)) return
         collectJob = viewModelScope.launch {
             if (collectedRow != null) {
                 // /playlist/del wants the SUBSCRIPTION listid, which only
@@ -294,6 +308,24 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                         runCatching { app.kugou.addPlaylistTracks(newListId, content.songs) }
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Uncollects one row of the 我的-「我收藏的歌单」 list (r20). The
+     * delete is the same /playlist/del subscription form the detail
+     * page's toggle uses (type=0 — it removes only the collection
+     * relation, never the original playlist or its songs). On success
+     * the row leaves the local list at once and a reload re-syncs, so
+     * the detail page's derived collect state follows immediately.
+     */
+    fun uncollectCollectedPlaylist(playlist: CloudPlaylist) {
+        if (playlist.listId <= 0L || collectJob?.isActive == true) return
+        collectJob = viewModelScope.launch {
+            if (runCatching { app.kugou.uncollectPlaylist(playlist.listId) }.getOrDefault(false)) {
+                kugouCollectedPlaylists = kugouCollectedPlaylists.filterNot { it.listId == playlist.listId }
+                reloadUserPlaylists()
             }
         }
     }
@@ -532,21 +564,50 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Daily recommendations shown on the home 推荐 tab. */
     var homeDaily by mutableStateOf<List<Song>>(emptyList()); private set
-    var homeHot by mutableStateOf<List<Song>>(emptyList()); private set
+    /**
+     * The home 刷歌推荐 feed (r20, /home/discover). One accumulator for
+     * the section and its full page: [brushConsumed] is the upstream's
+     * only cursor (today's consumed count), advanced by every fetched
+     * batch's raw size; batches append deduped by song key. In-memory
+     * only — md3 persists its discover progress across restarts, this
+     * feed simply starts fresh each process.
+     */
+    var homeBrush by mutableStateOf<List<Song>>(emptyList()); private set
+    private var brushConsumed = 0
     var kugouRadios by mutableStateOf<List<KugouRadio>>(emptyList()); private set
     private var homeJob: Job? = null
 
-    /** Home tab data: daily recommendations, the hot song feed and radios. */
+    /** Home tab data: daily recommendations, the 刷歌 feed and radios. */
     fun refreshHome() {
         if (!cloudEnabled || homeJob?.isActive == true) return
         homeJob = viewModelScope.launch {
             val daily = async { runCatching { app.kugou.everydayRecommend() }.getOrNull() }
-            val hot = async { runCatching { app.kugou.recommendSongs() }.getOrNull() }
+            val brush = async {
+                if (homeBrush.size >= 120) null
+                else runCatching { app.kugou.homeDiscover(brushConsumed, 30) }.getOrNull()
+            }
             val radios = async { runCatching { app.kugou.fmRecommend() }.getOrNull() }
             daily.await()?.let { homeDaily = it }
-            hot.await()?.let { homeHot = it }
+            brush.await()?.let { batch ->
+                if (batch.isNotEmpty()) {
+                    brushConsumed += batch.size
+                    homeBrush = (homeBrush + batch).distinctBy { it.key }
+                }
+            }
             radios.await()?.let { kugouRadios = it }
         }
+    }
+
+    /** The 每日推荐 full page: the daily list on the shared collection skeleton. */
+    fun openHomeDaily() {
+        if (homeDaily.isEmpty()) return
+        pushCollection(MusicCollection("cloud:daily", tr("daily_recommend", "每日推荐"), "", homeDaily, homeDaily.firstOrNull()?.artwork.orEmpty()), null)
+    }
+
+    /** The 刷歌推荐 full page: everything the feed has accumulated so far. */
+    fun openHomeBrush() {
+        if (homeBrush.isEmpty()) return
+        pushCollection(MusicCollection("cloud:brush", tr("brush_recommend", "刷歌推荐"), "", homeBrush, homeBrush.firstOrNull()?.artwork.orEmpty()), null)
     }
 
     /** Opens a Kugou radio as a cloud collection filled via /fm/songs. */
@@ -576,6 +637,14 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         if (!cloudEnabled || artistId <= 0L) return
         val content = CloudPlaylistContent(CloudPlaylist(artistId, name, 0, artwork), source = "artist")
         pushCollection(MusicCollection("kugou:artist:$artistId", name, "酷狗音乐", content.songs, artwork), content)
+        loadCloudSongs(content)
+    }
+
+    /** Opens a Kugou album's song list as a paged cloud collection (album/songs, r20). */
+    fun openKugouAlbum(albumId: Long, name: String, artwork: String) {
+        if (!cloudEnabled || albumId <= 0L) return
+        val content = CloudPlaylistContent(CloudPlaylist(albumId, name, 0, artwork), source = "album")
+        pushCollection(MusicCollection("kugou:album:$albumId", name, "酷狗音乐", content.songs, artwork), content)
         loadCloudSongs(content)
     }
 
@@ -1250,18 +1319,24 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val nextKey = "${if (song.cloud) "cloud:" else ""}${if (artist) "artist" else "album"}:$id"
         if (collection?.key == nextKey) return
         // Cloud songs with no catalog id used to dead-end here (the action
-        // sheet's artist row was disabled on exactly this condition). An
-        // artist with a name can still be resolved through the Kugou
-        // channel; cloud albums have no such fallback and keep dead-ending.
-        if (song.cloud && id <= 0 && !(artist && title.isNotBlank())) return
+        // sheet's artist row was disabled on exactly this condition). A
+        // name can still be resolved through the Kugou search channels —
+        // /search/artist for singers, /search/album for albums (r20).
+        if (song.cloud && id <= 0 && title.isBlank()) return
         if (!song.cloud) {
             val tracks = songs.filter { if (artist) if (id > 0) it.artistId == id else it.creditedArtists().any { credit -> credit.name.equals(title, true) }
                 else if (id > 0) it.albumId == id else it.album == title }
             pushCollection(MusicCollection(nextKey, title, song.artist, tracks, song.artwork), null)
         } else if (artist) {
-            // Kugou artist pages are backed by /artist/audios; cloud album pages have no endpoint.
+            // Kugou artist pages are backed by /artist/audios.
             if (id > 0) openKugouArtist(id, title, song.artwork)
             else resolveKugouArtistByName(song, title)
+        } else {
+            // Kugou album pages are backed by /album/songs (r20 — this
+            // branch used to fall through and do nothing at all, which
+            // is why 查看专辑 looked dead for every cloud song).
+            if (id > 0) openKugouAlbum(id, title, song.artwork)
+            else resolveKugouAlbumByName(song, title)
         }
     }
 
@@ -1279,6 +1354,18 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             val match = artists.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: artists.firstOrNull()
             if (match != null && match.id > 0) {
                 openKugouArtist(match.id, match.name, match.artwork.ifBlank { song.artwork })
+            }
+        }
+    }
+
+    /** The album twin of [resolveKugouArtistByName] (r20), via /search/album. */
+    private fun resolveKugouAlbumByName(song: Song, name: String) {
+        if (!cloudEnabled) return
+        viewModelScope.launch {
+            val albums = runCatching { app.kugou.searchAlbums(name, 0, 10).items }.getOrNull().orEmpty()
+            val match = albums.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: albums.firstOrNull()
+            if (match != null && match.id > 0) {
+                openKugouAlbum(match.id, match.name, match.artwork.ifBlank { song.artwork })
             }
         }
     }
@@ -1337,6 +1424,53 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         collectionDestinations[activeCollectionId]?.cloud = content
         loadCloudSongs(content, refresh = true)
     }
+    /**
+     * One page of an artist collection (r20). md3's artist page never
+     * trusts /artist/audios alone: when the first page comes back empty
+     * (or the request fails), it supplements from song search, matched
+     * strictly by artist id or exact artist name (_searchArtistSongs).
+     * Sonara's artist pages used to settle into 加载失败 in exactly
+     * that situation — the r19-verdict failure on 五月天. The supplement
+     * only replaces an EMPTY first page; a healthy audios page is
+     * returned untouched, and if both channels yield nothing the
+     * original failure/empty page stands (retry stays possible).
+     */
+    private suspend fun loadArtistPage(content: CloudPlaylistContent): CloudPage<Song> {
+        val result = runCatching { app.kugou.artistSongs(content.playlist.id, content.offset) }
+        val page = result.getOrNull()
+        if (content.offset == 0 && (page == null || page.items.isEmpty())) {
+            val supplements = runCatching {
+                searchArtistSupplements(content.playlist.id, content.playlist.name)
+            }.getOrDefault(emptyList())
+            if (supplements.isNotEmpty()) return CloudPage(supplements, 1, false, supplements.size)
+        }
+        return page ?: throw result.exceptionOrNull() ?: IllegalStateException("artist audios failed")
+    }
+
+    /** md3's search supplement: song search by artist name, kept only on an id or exact-name match. */
+    private suspend fun searchArtistSupplements(artistId: Long, artistName: String): List<Song> {
+        if (artistName.isBlank()) return emptyList()
+        val matched = mutableListOf<Song>()
+        val seen = hashSetOf<String>()
+        for (pageIndex in 0 until 5) {
+            val result = app.kugou.search(artistName, pageIndex, 30)
+            if (result.items.isEmpty()) break
+            var foundAny = false
+            for (song in result.items) {
+                if (song.key in seen) continue
+                val idMatch = artistId > 0L && song.artistId == artistId
+                val nameMatch = song.artist.equals(artistName, ignoreCase = true) ||
+                    song.creditedArtists().any { it.name.equals(artistName, ignoreCase = true) }
+                if (idMatch || nameMatch) {
+                    matched += song; seen += song.key; foundAny = true
+                }
+            }
+            if (!foundAny && pageIndex > 0) break
+            if (result.items.size < 30) break
+        }
+        return matched
+    }
+
     private fun loadCloudSongs(content: CloudPlaylistContent, refresh: Boolean = false) {
         if (!cloudEnabled || content.loading || !content.hasMore) return
         val generation = cloudGeneration
@@ -1345,7 +1479,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val page = when (content.source) {
                     "rank" -> app.kugou.rankSongs(content.playlist.id, content.offset)
-                    "artist" -> app.kugou.artistSongs(content.playlist.id, content.offset)
+                    "artist" -> loadArtistPage(content)
+                    "album" -> app.kugou.albumSongs(content.playlist.id, content.offset)
                     "radio" -> app.kugou.fmSongs(content.playlist.id.toString())
                         .let { songs -> CloudPage(songs, content.offset + 1, false, songs.size) }
                     else -> app.kugou.playlistSongs(content.playlist, content.offset)

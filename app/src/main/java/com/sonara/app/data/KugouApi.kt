@@ -35,6 +35,9 @@ data class KugouHotBoard(val name: String, val keywords: List<String>)
 
 data class KugouArtist(val id: Long, val name: String, val artwork: String, val songCount: Int = 0)
 
+/** One /search/album hit (r20): the album name-resolution fallback's currency. */
+data class KugouAlbum(val id: Long, val name: String, val artist: String, val artwork: String)
+
 /** One /user/playlist row: the parsed playlist plus the fields md3 uses to
  * split created vs collected (see [KugouApi.userPlaylists]). */
 data class KugouUserPlaylist(val playlist: CloudPlaylist, val type: Int, val source: Int, val listCreateUserid: String, val isDef: Int = 0)
@@ -894,7 +897,7 @@ class KugouApi(
         val data = json.optJSONObject("data") ?: json
         val list = data.optJSONArray("song_list") ?: data.optJSONArray("list") ?: data.optJSONArray("songs")
             ?: data.optJSONArray("info") ?: json.optJSONArray("data") ?: JSONArray()
-        parseSongs(list).distinctBy { it.key }.take(pageSize)
+        completeCatalogIds(parseSongs(list).distinctBy { it.key }).take(pageSize)
     }
 
     /** Recommended radios via /fm/recommend. */
@@ -970,7 +973,31 @@ class KugouApi(
             json.optJSONArray("data") != null -> json.optJSONArray("data")
             else -> JSONArray()
         }
-        parseSongs(list ?: JSONArray()).take(pageSize)
+        completeCatalogIds(parseSongs(list ?: JSONArray())).take(pageSize)
+    }
+
+    /**
+     * The home 刷歌推荐 feed via /home/discover (r20, md3's
+     * getHomeDiscover caliber). The upstream has no page/offset: the
+     * only cursor is [todayPlayNum] — how many songs the client has
+     * already consumed today — which the caller owns and advances by
+     * each returned batch's size. The response's `data` is the song
+     * array itself (the same envelope md3's parseHomeDiscoverSongs
+     * reads defensively); the object-envelope keys are kept as a
+     * fallback chain. Ids are completed via [completeCatalogIds]
+     * because this feed, per md3, "只给歌手名".
+     */
+    suspend fun homeDiscover(todayPlayNum: Int, pageSize: Int = 30): List<Song> = withContext(Dispatchers.IO) {
+        registerDevice()
+        val json = requestBlocking("home/discover", mapOf(
+            "today_play_num" to "$todayPlayNum", "pagesize" to "$pageSize", "recall_type" to "song"))
+        val dataList = json.optJSONArray("data")
+        val list = dataList ?: run {
+            val data = json.optJSONObject("data") ?: json
+            data.optJSONArray("song_list") ?: data.optJSONArray("songs") ?: data.optJSONArray("list")
+                ?: data.optJSONArray("info") ?: data.optJSONArray("items") ?: JSONArray()
+        }
+        completeCatalogIds(parseSongs(list).distinctBy { it.key })
     }
 
     suspend fun ranks(): List<KugouRank> = withContext(Dispatchers.IO) {
@@ -1058,6 +1085,101 @@ class KugouApi(
         val songs = parseSongs(list).distinctBy { it.key }
         val total = data.optInt("total", 0)
         CloudPage(songs, page, songs.isNotEmpty() && (total == 0 || page * pageSize < total), total.takeIf { it > 0 })
+    }
+
+    /**
+     * An album's songs via /album/songs (r20). The server handler reshapes
+     * the upstream /v1/album_audio/lite response into flat rows under
+     * data.songs (hash / songname / singerinfo / album_id — the exact
+     * dialect [parseSongs] reads), so no client-side reshaping is needed.
+     * This is the channel md3's AlbumDetailPage loads through
+     * (getAlbumSongsAll); Sonara's cloud album pages had no channel at
+     * all before this — openSongCatalog's cloud album branch dead-ended.
+     */
+    suspend fun albumSongs(albumId: Long, offset: Int = 0, pageSize: Int = 30): CloudPage<Song> = withContext(Dispatchers.IO) {
+        val page = offset + 1
+        val json = requestBlocking("album/songs", mapOf(
+            "album_id" to "$albumId", "page" to "$page", "pagesize" to "$pageSize"))
+        val data = json.optJSONObject("data") ?: json
+        val list = data.optJSONArray("songs") ?: data.optJSONArray("list") ?: data.optJSONArray("info") ?: JSONArray()
+        val songs = parseSongs(list).distinctBy { it.key }
+        val total = data.optInt("total", data.optInt("count", 0))
+        CloudPage(songs, page, songs.isNotEmpty() && (total == 0 || page * pageSize < total), total.takeIf { it > 0 })
+    }
+
+    /**
+     * Album search via /search/album (r20): the name-resolution fallback
+     * for cloud songs whose payload carried an album name but no album
+     * id — the album twin of [searchArtists]. The msearch response wraps
+     * names in <em> highlight tags; they are stripped here.
+     */
+    suspend fun searchAlbums(query: String, offset: Int = 0, pageSize: Int = 20): CloudPage<KugouAlbum> = withContext(Dispatchers.IO) {
+        val page = offset + 1
+        val json = requestBlocking("search/album", mapOf(
+            "keyword" to query, "page" to "$page", "pagesize" to "$pageSize"))
+        val data = json.optJSONObject("data") ?: json
+        val list = data.optJSONArray("info") ?: data.optJSONArray("list") ?: data.optJSONArray("albums") ?: JSONArray()
+        fun clean(s: String) = s.replace("<em>", "").replace("</em>", "").trim()
+        val albums = (0 until list.length()).mapNotNull { i ->
+            val o = list.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optLong("albumid", o.optLong("album_id", o.optLong("AlbumID", o.optLong("id", 0L))))
+            val name = clean(o.optString("album_name", o.optString("AlbumName", o.optString("albumname", o.optString("name")))))
+            if (id <= 0L || name.isBlank()) return@mapNotNull null
+            KugouAlbum(id, name,
+                clean(o.optString("singername", o.optString("SingerName", o.optString("author_name")))),
+                o.optString("imgurl", o.optString("img", o.optString("sizable_cover"))).replace("{size}", "480"))
+        }
+        val total = data.optInt("total", 0)
+        CloudPage(albums, page, albums.isNotEmpty() && (total == 0 || page * pageSize < total), total.takeIf { it > 0 })
+    }
+
+    /**
+     * Backfills missing artist/album ids on recommend-family songs (r20),
+     * mirroring md3's _completeHomeDiscoverDetails: those payloads often
+     * carry only names ("刷歌推荐只给歌手名"), and an id-less song's
+     * 查看歌手 / 查看专辑 either dead-ends or falls back to a same-name
+     * search that can mis-match. The authoritative completion is a batch
+     * /krm/audio lookup keyed by album_audio_id (which [parseSongs]
+     * already stores as [Song.id]): one request per batch, only the
+     * songs missing an id, and only the missing fields are filled.
+     * Best-effort — any failure returns the songs untouched.
+     */
+    suspend fun completeCatalogIds(songs: List<Song>): List<Song> = withContext(Dispatchers.IO) {
+        val missing = songs.filter { (it.artistId <= 0L || it.albumId <= 0L) && it.id > 0L }
+        if (missing.isEmpty()) return@withContext songs
+        val ids = missing.map { it.id }.distinct().take(50)
+        val json = runCatching {
+            requestBlocking("krm/audio", mapOf(
+                "album_audio_id" to ids.joinToString(","), "fields" to "album_info,base,authors.base"))
+        }.getOrNull() ?: return@withContext songs
+        val data = json.optJSONArray("data") ?: json.optJSONObject("data")?.optJSONArray("list")
+            ?: return@withContext songs
+        // md3 unwraps each author's `base` object before parsing; the
+        // flattened entries then read like any other kmr song row.
+        val unwrapped = JSONArray()
+        for (i in 0 until data.length()) {
+            val entry = data.optJSONObject(i) ?: continue
+            val authors = entry.optJSONArray("authors")
+            if (authors != null) {
+                val flat = JSONArray()
+                for (j in 0 until authors.length()) {
+                    val author = authors.optJSONObject(j) ?: continue
+                    flat.put(author.optJSONObject("base") ?: author)
+                }
+                entry.put("authors", flat)
+            }
+            unwrapped.put(entry)
+        }
+        val details = parseSongs(unwrapped).associateBy { it.id }
+        if (details.isEmpty()) return@withContext songs
+        songs.map { song ->
+            val detail = details[song.id] ?: return@map song
+            song.copy(
+                artistId = if (song.artistId > 0L) song.artistId else detail.artistId,
+                albumId = if (song.albumId > 0L) song.albumId else detail.albumId,
+                artists = if (song.artists.isEmpty()) detail.artists else song.artists,
+            )
+        }
     }
 
     /** Union VIP info via /user/vip/detail; the concept edition (product_type "svip") wins for display. */

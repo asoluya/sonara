@@ -15,13 +15,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.sonara.app.AuraViewModel
+import com.sonara.app.data.CloudPlaylist
 import com.sonara.app.data.MusicCollection
 import com.sonara.app.data.SearchCategory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -254,6 +259,7 @@ private fun ShortcutCard(
 @Composable
 private fun MineCollectedPlaylistsGroup(model: AuraViewModel) {
     val collected = model.kugouCollectedPlaylists
+    var uncollectTarget by remember { mutableStateOf<CloudPlaylist?>(null) }
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
@@ -266,11 +272,38 @@ private fun MineCollectedPlaylistsGroup(model: AuraViewModel) {
                 Text(tr("mine_empty_content", "这里还没有内容"), Modifier.padding(20.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             } else {
                 collected.forEach { playlist ->
-                    ArrowPreference(title = playlist.name, summary = if (playlist.count > 0) "${playlist.count} ${tr("song_count", "首歌曲")}" else null,
-                        onClick = { model.openCloudPlaylist(playlist) },
-                        startAction = { Artwork(playlist.artwork, Modifier.padding(end = 12.dp).size(48.dp), cornerRadius = ListArtworkCornerRadius) })
+                    // r20: the row grew the trailing ⋯ menu the app's
+                    // other playlist rows carry (LocalPlaylistsPage) —
+                    // before this the row was click-only and a collected
+                    // playlist had no uncollect entry anywhere.
+                    Row(
+                        Modifier.fillMaxWidth().clickable { model.openCloudPlaylist(playlist) }
+                            .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Artwork(playlist.artwork, Modifier.size(48.dp), cornerRadius = ListArtworkCornerRadius)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(playlist.name, style = MiuixTheme.textStyles.body1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (playlist.count > 0) {
+                                Text("${playlist.count} ${tr("song_count", "首歌曲")}", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                            }
+                        }
+                        GlassIconDropdownMenu(DropdownEntry(listOf(
+                            DropdownItem(tr("uncollect_playlist", "取消收藏"), onClick = { uncollectTarget = playlist }),
+                        )), LocalToolbarBackdrop.current) { Text("···", fontSize = 24.sp) }
+                    }
                 }
             }
+        }
+    }
+    WindowDialog(uncollectTarget != null, title = tr("uncollect_playlist_title", "取消收藏？"),
+        summary = tr("uncollect_playlist_summary", "只取消收藏，不会删除歌单本身"), onDismissRequest = { uncollectTarget = null }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassDialogButton({ uncollectTarget = null }, Modifier.weight(1f)) { Text(tr("cancel", "取消")) }
+            GlassDialogButton({
+                uncollectTarget?.let { model.uncollectCollectedPlaylist(it) }
+                uncollectTarget = null
+            }, Modifier.weight(1f)) { Text(tr("uncollect_playlist", "取消收藏")) }
         }
     }
 }

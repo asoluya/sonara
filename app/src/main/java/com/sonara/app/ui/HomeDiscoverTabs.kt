@@ -2,6 +2,7 @@
 package com.sonara.app.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,12 +10,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -46,14 +45,30 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Discover tabs of the home page （推荐 / 排行 / 电台）, fed by the Kugou cloud endpoints. */
 
+/**
+ * A home section header (r20): the section title with md3's trailing
+ * ">" affordance that opens the section's full page. Type and color
+ * stay Sonara's own section-title caliber — only the layout (title +
+ * trailing chevron into a full page) follows md3.
+ */
 @Composable
-private fun DiscoverSectionTitle(title: String) {
-    Text(
-        title,
-        style = MiuixTheme.textStyles.title4,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(horizontal = 16.dp),
-    )
+private fun DiscoverSectionHeader(title: String, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onOpen() }.padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = MiuixTheme.textStyles.title4,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "›",
+            style = MiuixTheme.textStyles.title4,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+    }
 }
 
 @Composable
@@ -108,26 +123,26 @@ private fun DiscoverSongRow(song: Song, model: AuraViewModel, modifier: Modifier
 internal fun HomeRecommendTab(model: AuraViewModel, padding: PaddingValues) {
     LaunchedEffect(Unit) {
         model.refreshHome()
+        // kugouRecommended no longer renders on this tab (r20), but the
+        // search landing prefetch reads it — keep the channel warm.
         if (model.kugouRecommended.isEmpty()) model.refreshKugou()
     }
     val daily = model.homeDaily
-    val hot = model.homeHot
-    val playlists = model.kugouRecommended
+    val brush = model.homeBrush
     val listState = rememberLazyListState()
-    // r18: pin the opening view to the top while the tab's data is still
-    // landing. refreshHome and refreshKugou are separate channels and
-    // race: when the playlists wave lands first it composes alone at
-    // index 0, and the daily/hot wave then inserts its sections ABOVE
-    // it — LazyList preserves the anchored first visible item, so the
-    // page opened glued to the bottom （推荐歌单） section even though
-    // nothing ever scrolled. Re-pin to index 0 on every data change
-    // until the user's first scroll releases the pin for good.
+    // r18's top pin, unchanged in mechanism: the tab's data channels
+    // land in waves and a later wave can insert a section above the
+    // anchored first item, gluing the opening view to the bottom.
+    // Re-pin to index 0 on every data change until the user's first
+    // scroll releases the pin for good. With only two sections the
+    // race is narrower than r18's four, but daily and the 刷歌 feed
+    // still land independently, so the pin stays.
     var topPinReleased by remember { mutableStateOf(false) }
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) topPinReleased = true
     }
-    LaunchedEffect(daily.size, hot.size, playlists.size) {
-        if (!topPinReleased && (daily.isNotEmpty() || hot.isNotEmpty() || playlists.isNotEmpty())) {
+    LaunchedEffect(daily.size, brush.size) {
+        if (!topPinReleased && (daily.isNotEmpty() || brush.isNotEmpty())) {
             listState.scrollToItem(0)
         }
     }
@@ -137,82 +152,37 @@ internal fun HomeRecommendTab(model: AuraViewModel, padding: PaddingValues) {
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (daily.isEmpty() && hot.isEmpty() && playlists.isEmpty()) {
+        // r20: the tab is exactly md3's two discover sections — 每日推荐
+        // and 刷歌推荐 — each a header (title + ">" into the full page)
+        // over its first four songs in the app's existing card rows.
+        // The hero card, 大家都在听， 推荐歌曲 and 推荐歌单 sections
+        // left this tab; their data channels are untouched (the hot
+        // feed's channel stays in KugouApi, the playlist channel still
+        // feeds the search landing prefetch above).
+        if (daily.isEmpty() && brush.isEmpty()) {
             item("empty") {
                 Text(
-                    tr("home_discover_empty", "登录酷狗后，这里会显示每日推荐与热门歌曲"),
+                    tr("home_discover_empty", "登录酷狗后，这里会显示每日推荐与刷歌推荐"),
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
                 )
             }
         }
-        daily.firstOrNull()?.let { hero ->
-            item("hero") {
-                SeamlessCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), onClick = { model.play(daily, 0) }) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Artwork(hero.artwork, Modifier.size(84.dp), cornerRadius = 14.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                tr("home_daily_badge", "猜你喜欢 · 每日推荐"),
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(hero.title, style = MiuixTheme.textStyles.title4, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                hero.artist,
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
+        if (daily.isNotEmpty()) {
+            item("daily_title") {
+                DiscoverSectionHeader(tr("daily_recommend", "每日推荐")) { model.openHomeDaily() }
+            }
+            itemsIndexed(daily.take(4), key = { _, song -> "daily:${song.key}" }) { index, song ->
+                DiscoverSongRow(song, model, Modifier.padding(horizontal = 16.dp).fillMaxWidth()) { model.play(daily, index) }
             }
         }
-        if (hot.isNotEmpty()) {
-            item("hot_title") { DiscoverSectionTitle(tr("home_hot_title", "大家都在听")) }
-            item("hot_pages") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(hot.chunked(3), key = { it.firstOrNull()?.key ?: "empty" }) { page ->
-                        Column(Modifier.width(292.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            page.forEach { song ->
-                                DiscoverSongRow(song, model, Modifier.fillMaxWidth()) { model.play(hot, hot.indexOf(song)) }
-                            }
-                        }
-                    }
-                }
+        if (brush.isNotEmpty()) {
+            item("brush_title") {
+                DiscoverSectionHeader(tr("brush_recommend", "刷歌推荐")) { model.openHomeBrush() }
             }
-        }
-        if (daily.size > 1) {
-            item("daily_title") { DiscoverSectionTitle(tr("home_daily_title", "推荐歌曲")) }
-            itemsIndexed(daily.drop(1), key = { _, song -> song.key }) { index, song ->
-                DiscoverSongRow(song, model, Modifier.padding(horizontal = 16.dp).fillMaxWidth()) { model.play(daily, index + 1) }
-            }
-        }
-        if (playlists.isNotEmpty()) {
-            item("playlists_title") { DiscoverSectionTitle(tr("home_playlists_title", "推荐歌单")) }
-            item("playlists_row") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(playlists, key = { it.id }) { playlist ->
-                        SeamlessCard(Modifier.width(128.dp), onClick = { model.openCloudPlaylist(playlist) }) {
-                            Column(Modifier.padding(10.dp)) {
-                                Artwork(playlist.artwork, Modifier.size(108.dp), cornerRadius = 12.dp)
-                                Spacer(Modifier.height(8.dp))
-                                Text(playlist.name, style = MiuixTheme.textStyles.body2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
+            itemsIndexed(brush.take(4), key = { _, song -> "brush:${song.key}" }) { index, song ->
+                DiscoverSongRow(song, model, Modifier.padding(horizontal = 16.dp).fillMaxWidth()) { model.play(brush, index) }
             }
         }
     }

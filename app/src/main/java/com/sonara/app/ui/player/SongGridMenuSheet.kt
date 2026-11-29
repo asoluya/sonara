@@ -153,7 +153,7 @@ internal fun SongGridMenuSheet(
                 ) { model.openSongArtist(song); dismiss() }
                 cell(
                     MiuixIcons.Regular.Album, tr("view_album", "查看专辑"),
-                    enabled = song.albumId > 0 || !song.cloud,
+                    enabled = song.albumId > 0 || song.album.isNotBlank() || !song.cloud,
                 ) { model.openSongAlbum(song); dismiss() }
                 // Keep the navigation row's rhythm at four columns even
                 // though it holds two cells (md3 groups are rows of ≤4).

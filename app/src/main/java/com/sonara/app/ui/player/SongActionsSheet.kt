@@ -132,7 +132,7 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
             }
             divider()
             Column(groupModifier, verticalArrangement = Arrangement.spacedBy(if (expressive != null) 2.dp else 0.dp)) {
-                action(MiuixIcons.Regular.Album, tr("album", "专辑"), song.album, song.albumId > 0 || !song.cloud,
+                action(MiuixIcons.Regular.Album, tr("album", "专辑"), song.album, song.albumId > 0 || song.album.isNotBlank() || !song.cloud,
                     position = SheetItemPosition.TOP) { model.openSongAlbum(song); dismiss() }
                 val artistPosition = SheetItemPosition.MIDDLE
                 if (artists.size > 1) SheetDropdown(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), song.artist, request.backdrop,

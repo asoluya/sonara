@@ -1325,8 +1325,17 @@ internal fun CollectionPage(
                     playEnabled = displayTracks.isNotEmpty(),
                     onPlay = { model.playCollection(displayTracks, content = if (filtering) null else cloud) },
                     onShuffle = { model.playCollection(displayTracks, content = if (filtering) null else cloud, shuffle = true) },
-                    collectCollected = if (cloud != null && cloud.source == "playlist" && model.canCollectPlaylist(cloud.playlist)) {
-                        model.isPlaylistCollected(cloud.playlist)
+                    collectCollected = if (cloud != null && cloud.source == "playlist") {
+                        // r20: the button also shows for a playlist that
+                        // is already collected — including when opened
+                        // from 我的's collected list (its row carries a
+                        // subscription listId, which used to suppress
+                        // the button entirely and left no way back).
+                        when {
+                            model.isPlaylistCollected(cloud.playlist) -> true
+                            model.canCollectPlaylist(cloud.playlist) -> false
+                            else -> null
+                        }
                     } else null,
                     onToggleCollect = { cloud?.let { model.togglePlaylistCollect(it) } },
                 )
