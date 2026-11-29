@@ -30,7 +30,13 @@ val buildDate = LocalDate.now().toString().replace('-', '.')
 
 android {
     namespace = "com.sonara.app"
-    compileSdk = 37
+    // Miuix 0.9.5-rc02 / Compose 1.13 要求 compileSdk 37.2（minorApiLevel 2），
+    // 与 Mibo 同写法；targetSdk 不动。
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     localProps.getProperty("ndk.dir")?.takeIf { it.isNotBlank() }?.let { dir ->
         val srcProps = file("$dir/source.properties")
         if (srcProps.isFile) {
