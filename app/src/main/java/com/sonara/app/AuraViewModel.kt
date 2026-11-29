@@ -274,6 +274,18 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
 
     private var collectJob: Job? = null
 
+    /**
+     * One-shot outcome message for collect / uncollect (r21). Before
+     * this, both directions swallowed every failure in runCatching and
+     * reported success only implicitly through the derived list state —
+     * when that state was pinned by the server's apicache (see
+     * KugouApi.requestBlocking), a press produced no visible change at
+     * all and read as "no reaction". md3 toasts both outcomes; the root
+     * shell consumes this state into a Toast and clears it.
+     */
+    var actionMessage by mutableStateOf<String?>(null); private set
+    fun clearActionMessage() { actionMessage = null }
+
     /** Collect / uncollect toggle for the playlist detail page (r18). */
     fun togglePlaylistCollect(content: CloudPlaylistContent) {
         val playlist = content.playlist
@@ -295,11 +307,15 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 // /playlist/del wants the SUBSCRIPTION listid, which only
                 // the collected row carries.
                 if (runCatching { app.kugou.uncollectPlaylist(collectedRow.listId) }.getOrDefault(false)) {
+                    actionMessage = tr("uncollect_success", "已取消收藏")
                     reloadUserPlaylists()
+                } else {
+                    actionMessage = tr("uncollect_failed", "取消收藏失败，请重试")
                 }
             } else {
                 val newListId = runCatching { app.kugou.collectPlaylist(playlist) }.getOrNull()
                 if (newListId != null) {
+                    actionMessage = tr("collect_success", "收藏成功")
                     reloadUserPlaylists()
                     // md3's follow-up: copy the tracks over, else the new
                     // list is an empty shell server-side. Background and
@@ -307,6 +323,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                     if (newListId > 0 && content.songs.isNotEmpty()) {
                         runCatching { app.kugou.addPlaylistTracks(newListId, content.songs) }
                     }
+                } else {
+                    actionMessage = tr("collect_failed", "收藏失败，请重试")
                 }
             }
         }
@@ -324,8 +342,11 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         if (playlist.listId <= 0L || collectJob?.isActive == true) return
         collectJob = viewModelScope.launch {
             if (runCatching { app.kugou.uncollectPlaylist(playlist.listId) }.getOrDefault(false)) {
+                actionMessage = tr("uncollect_success", "已取消收藏")
                 kugouCollectedPlaylists = kugouCollectedPlaylists.filterNot { it.listId == playlist.listId }
                 reloadUserPlaylists()
+            } else {
+                actionMessage = tr("uncollect_failed", "取消收藏失败，请重试")
             }
         }
     }

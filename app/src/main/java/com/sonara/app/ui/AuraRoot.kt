@@ -274,6 +274,14 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
         }
     }
     LaunchedEffect(model.current) { if (model.current == null) playerOpen = false }
+    // r21: one-shot outcome messages from ViewModel actions (playlist
+    // collect/uncollect) surface as a Toast here — the single root
+    // consumer, so a message can never double-fire from stacked pages.
+    LaunchedEffect(model.actionMessage) {
+        val message = model.actionMessage ?: return@LaunchedEffect
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        model.clearActionMessage()
+    }
     // r18: warm the search landing's data once the shell has settled —
     // the hot-search boards were only fetched on the search page's own
     // first composition, so a cold start paid that request (plus the

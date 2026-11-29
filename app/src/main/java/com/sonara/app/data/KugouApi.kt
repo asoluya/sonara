@@ -177,6 +177,17 @@ class KugouApi(
         if (auth) cookieParam()?.let { builder.addQueryParameter("cookie", it) }
         val request = Request.Builder().url(builder.build()).header("Accept", "application/json")
         headers.forEach { (k, v) -> request.header(k, v) }
+        // r21: authenticated requests bypass the local server's apicache
+        // (md3's caliber — its client sets x-apicache-bypass on EVERY
+        // authed request). The cache key is host+url and any 200 response
+        // is stored for 120s, so without this the collect/uncollect loop
+        // read its own pre-change /user/playlist snapshot back: the
+        // server-side write succeeded, the reload re-served the stale
+        // list, and the UI state never moved — on device both directions
+        // looked completely dead. Write calls themselves (playlist/add,
+        // playlist/del, tracks/add) also re-dispatched instead of being
+        // replayed from cache on a retry.
+        if (auth && cookieParam() != null) request.header("x-apicache-bypass", "1")
         if (jsonBody != null) {
             request.post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
         }
@@ -1178,6 +1189,12 @@ class KugouApi(
                 artistId = if (song.artistId > 0L) song.artistId else detail.artistId,
                 albumId = if (song.albumId > 0L) song.albumId else detail.albumId,
                 artists = if (song.artists.isEmpty()) detail.artists else song.artists,
+                // r21: the krm detail rows carry the album cover
+                // (album_info.sizable_cover, surfaced by parseSongs) —
+                // fill a blank artwork from it so a rec item whose raw
+                // form has no cover key of its own still renders its
+                // album cover instead of the placeholder.
+                artwork = if (song.artwork.isNotBlank()) song.artwork else detail.artwork,
             )
         }
     }
@@ -1480,7 +1497,19 @@ class KugouApi(
             rawDuration < 20_000L -> rawDuration * 1000L
             else -> rawDuration
         }
-        val artwork = o.str("sizable_cover", "cover", "img", "Image", "album_img").replace("{size}", "480")
+        // Artwork candidate chain aligned to md3's KugouSongDetail.fromJson
+        // (r21). The old five-key chain missed the rec-family cover keys —
+        // above all union_cover / trans_param.union_cover, which is where
+        // /home/discover （刷歌推荐） items carry their cover: every brush
+        // row parsed with blank artwork and rendered the note placeholder
+        // on device, while /everyday/recommend items (sizable_cover
+        // family) were fine. Nested audio_info/img and album_info covers
+        // still arrive through flatten() under the plain key names.
+        val artwork = o.str("sizable_cover", "album_sizable_cover", "Image", "ImgUrl", "img", "pic", "cover",
+            "image", "cover_pic", "union_cover")
+            .ifBlank { raw.optJSONObject("trans_param")?.optString("union_cover").orEmpty() }
+            .ifBlank { o.str("album_img") }
+            .replace("{size}", "480")
         val vip = o.optInt("privilege", 0) >= 10 || o.optInt("is_vip", 0) == 1
         val numericId = o.str("album_audio_id", "AlbumAudioID", "audio_id").toLongOrNull()?.takeIf { it > 0L }
             ?: (hash.hashCode().toLong() and 0x7fffffffL)
