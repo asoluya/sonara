@@ -72,11 +72,11 @@ fun AboutPage(
             item { AboutAdvancedMaterialHeader({}, { taps++; if (taps >= 5) { taps = 0; confetti++ } }) }
             item {
                 SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, colors = aboutCardColors()) {
-                    Row(Modifier.fillMaxWidth().clickable { openUrl(context, "https://coldp.github.io/OfficialSite") }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Image(painterResource(R.drawable.btm_m_avatar), "btm_m", Modifier.size(52.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                    Row(Modifier.fillMaxWidth().clickable { openUrl(context, "https://github.com/asoluya") }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Image(painterResource(R.drawable.author_avatar), "asoluya", Modifier.size(52.dp).clip(CircleShape), contentScale = ContentScale.Crop)
                         Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                            Text("btm_m", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
-                            Text("coldp.github.io/OfficialSite", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(top = 3.dp))
+                            Text("asoluya", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
+                            Text("github.com/asoluya", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(top = 3.dp))
                         }
                         Image(MiuixIcons.Regular.ChevronForward, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurfaceVariantSummary))
                     }
@@ -107,7 +107,16 @@ fun AboutPage(
                     Preference(tr("enter_oobe", "进入 OOBE")) { onEnterOobe() }
                 }
             }
-            item { Text("© ${Year.now().value} btm_m", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = .56f), modifier = Modifier.padding(start = 12.dp)) }
+            item {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, colors = aboutCardColors()) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Text(tr("upstream_thanks", "鸣谢上游"), style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 2.dp))
+                        Preference("Aura Player", "ColdP · 应用框架") { openUrl(context, "https://github.com/ColdP/AuraPlayer") }
+                        Preference("md3Music", "zzyoxml · 酷狗概念版音源") { openUrl(context, "https://github.com/zzyoxml/md3Music") }
+                    }
+                }
+            }
+            item { Text("© ${Year.now().value} asoluya", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = .56f), modifier = Modifier.padding(start = 12.dp)) }
         }
         if (confetti > 0) CompletionConfetti(confetti, Modifier.fillMaxSize(), pieceCount = 200, restingCountRange = 3..7, durationMillis = 7000)
     }
