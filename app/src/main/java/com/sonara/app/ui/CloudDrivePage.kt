@@ -284,7 +284,7 @@ private fun CloudUploadMenuSheet(
                 title = tr("cloud_upload_match", "匹配官方曲库"),
                 summary = tr("cloud_upload_match_summary", "上传前按文件哈希匹配，命中后显示官方歌名、歌手与歌词"),
                 checked = model.cloudUploadMatchEnabled,
-                onCheckedChange = { model.setCloudUploadMatchEnabled(it) },
+                onCheckedChange = { model.updateCloudUploadMatchEnabled(it) },
                 titleColor = top.yukonga.miuix.kmp.basic.BasicComponentColors(foreground, foreground.copy(alpha = .35f)),
                 summaryColor = top.yukonga.miuix.kmp.basic.BasicComponentColors(foreground.copy(alpha = .68f), foreground.copy(alpha = .3f)),
             )
@@ -417,7 +417,7 @@ private fun CloudUploadQueueSheet(
                 title = tr("cloud_upload_match", "匹配官方曲库"),
                 summary = tr("cloud_upload_match_summary", "上传前按文件哈希匹配，命中后显示官方歌名、歌手与歌词"),
                 checked = model.cloudUploadMatchEnabled,
-                onCheckedChange = { model.setCloudUploadMatchEnabled(it) },
+                onCheckedChange = { model.updateCloudUploadMatchEnabled(it) },
                 titleColor = top.yukonga.miuix.kmp.basic.BasicComponentColors(foreground, foreground.copy(alpha = .35f)),
                 summaryColor = top.yukonga.miuix.kmp.basic.BasicComponentColors(foreground.copy(alpha = .68f), foreground.copy(alpha = .3f)),
             )

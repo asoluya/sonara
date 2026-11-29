@@ -368,7 +368,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     val cloudUploadCurrentTask: CloudUploadTask? get() = cloudUploadTasks.firstOrNull { it.status == CloudUploadStatus.UPLOADING }
 
     /** The match toggle applies live to tasks that have not started yet and persists (md3 semantics). */
-    fun setCloudUploadMatchEnabled(enabled: Boolean) {
+    fun updateCloudUploadMatchEnabled(enabled: Boolean) {
         cloudUploadMatchEnabled = enabled
         app.kugou.setCloudUploadMatchEnabled(enabled)
     }
