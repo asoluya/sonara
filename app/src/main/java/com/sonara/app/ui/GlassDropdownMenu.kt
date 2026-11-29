@@ -260,7 +260,7 @@ fun GlassDropdownMenu(
                 val alpha = if (available) 1f else .42f
                 val chevronRotation by animateFloatAsState(
                     targetValue = if (expanded.value) 180f else 0f,
-                    animationSpec = tween(180),
+                    animationSpec = SonaraMotion.smallSpring(),
                     label = "oneDropdownChevron",
                 )
                 Row(
@@ -442,18 +442,18 @@ internal fun GlassDropdownPopup(
             launch {
                 fraction.animateTo(
                     1f,
-                    spring(dampingRatio = .78f, stiffness = 232f, visibilityThreshold = .0001f),
+                    SonaraMotion.standardSpring(visibilityThreshold = .0001f),
                 )
             }
-            launch { alpha.animateTo(1f, tween(120)) }
+            launch { alpha.animateTo(1f, SonaraMotion.fadeTween(120)) }
         } else if (hostVisible) {
             launch {
                 fraction.animateTo(
                     0f,
-                    spring(dampingRatio = .78f, stiffness = 400f, visibilityThreshold = .0001f),
+                    SonaraMotion.standardSpring(visibilityThreshold = .0001f),
                 )
             }
-            alpha.animateTo(0f, tween(320))
+            alpha.animateTo(0f, SonaraMotion.fadeTween(320))
             fraction.snapTo(0f)
             hostVisible = false
             currentDismissFinished?.invoke()

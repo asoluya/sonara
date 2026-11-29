@@ -288,30 +288,30 @@ internal fun OobeFlow(
                         }
                         if (forward) {
                             (slideInHorizontally(
-                                animationSpec = tween(560, easing = FastOutSlowInEasing),
+                                animationSpec = SonaraMotion.pageSpring(),
                                 initialOffsetX = { it / 7 },
-                            ) + fadeIn(tween(420)) + scaleIn(
-                                animationSpec = tween(560, easing = FastOutSlowInEasing),
+                            ) + fadeIn(SonaraMotion.fadeTween(260)) + scaleIn(
+                                animationSpec = SonaraMotion.pageSpring(),
                                 initialScale = .985f,
                             )) togetherWith (slideOutHorizontally(
-                                animationSpec = tween(460, easing = FastOutSlowInEasing),
+                                animationSpec = SonaraMotion.pageSpring(),
                                 targetOffsetX = { -it / 3 },
-                            ) + fadeOut(tween(360)) + scaleOut(
-                                animationSpec = tween(460, easing = FastOutSlowInEasing),
+                            ) + fadeOut(SonaraMotion.fadeTween(220)) + scaleOut(
+                                animationSpec = SonaraMotion.pageSpring(),
                                 targetScale = .975f,
                             ))
                         } else {
                             (slideInHorizontally(
-                                animationSpec = tween(520, easing = FastOutSlowInEasing),
+                                animationSpec = SonaraMotion.pageSpring(),
                                 initialOffsetX = { -it / 3 },
-                            ) + fadeIn(tween(380)) + scaleIn(
-                                animationSpec = tween(520, easing = FastOutSlowInEasing),
+                            ) + fadeIn(SonaraMotion.fadeTween(260)) + scaleIn(
+                                animationSpec = SonaraMotion.pageSpring(),
                                 initialScale = .975f,
                             )) togetherWith (slideOutHorizontally(
-                                animationSpec = tween(420, easing = FastOutSlowInEasing),
+                                animationSpec = SonaraMotion.pageSpring(),
                                 targetOffsetX = { it / 7 },
-                            ) + fadeOut(tween(320)) + scaleOut(
-                                animationSpec = tween(420, easing = FastOutSlowInEasing),
+                            ) + fadeOut(SonaraMotion.fadeTween(220)) + scaleOut(
+                                animationSpec = SonaraMotion.pageSpring(),
                                 targetScale = .985f,
                             ))
                         }
@@ -321,7 +321,7 @@ internal fun OobeFlow(
                 modifier = Modifier.fillMaxSize().background(background),
             ) { destination ->
                 val navigationBlurRadius by transition.animateFloat(
-                    transitionSpec = { tween(520, easing = FastOutSlowInEasing) },
+                    transitionSpec = { SonaraMotion.pageSpring() },
                     label = "oobeNavigationBlur",
                 ) { state ->
                     if (!advancedMaterial) 0f
@@ -412,6 +412,8 @@ private fun OobeWelcomePage(next: () -> Unit) {
             onDrag = { size, amount ->
                 updateValue((targetValue + amount.x / size.width.coerceAtLeast(1)).coerceIn(-1f, 1f))
             },
+            valueDampingRatio = SonaraMotion.SMALL_DAMPING,
+            valueStiffness = SonaraMotion.SMALL_STIFFNESS,
         )
     }
     val highlight = remember(animationScope) {

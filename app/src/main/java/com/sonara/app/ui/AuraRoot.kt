@@ -107,18 +107,18 @@ fun AuraRoot(model: AuraViewModel) {
                 targetState = showOobe,
                 transitionSpec = {
                     if (targetState) {
-                        (slideInHorizontally(tween(520, easing = FastOutSlowInEasing)) { -it / 3 } + fadeIn(tween(380)) + scaleIn(tween(520), initialScale = .975f)) togetherWith
-                            (slideOutHorizontally(tween(420, easing = FastOutSlowInEasing)) { it / 7 } + fadeOut(tween(320)) + scaleOut(tween(420), targetScale = .985f))
+                        (slideInHorizontally(SonaraMotion.pageSpring()) { -it / 3 } + fadeIn(SonaraMotion.fadeTween(260)) + scaleIn(SonaraMotion.pageSpring(), initialScale = .975f)) togetherWith
+                            (slideOutHorizontally(SonaraMotion.pageSpring()) { it / 7 } + fadeOut(SonaraMotion.fadeTween(220)) + scaleOut(SonaraMotion.pageSpring(), targetScale = .985f))
                     } else {
-                        (slideInHorizontally(tween(560, easing = FastOutSlowInEasing)) { it / 7 } + fadeIn(tween(420)) + scaleIn(tween(560), initialScale = .985f)) togetherWith
-                            (slideOutHorizontally(tween(460, easing = FastOutSlowInEasing)) { -it / 3 } + fadeOut(tween(360)) + scaleOut(tween(460), targetScale = .975f))
+                        (slideInHorizontally(SonaraMotion.pageSpring()) { it / 7 } + fadeIn(SonaraMotion.fadeTween(260)) + scaleIn(SonaraMotion.pageSpring(), initialScale = .985f)) togetherWith
+                            (slideOutHorizontally(SonaraMotion.pageSpring()) { -it / 3 } + fadeOut(SonaraMotion.fadeTween(220)) + scaleOut(SonaraMotion.pageSpring(), targetScale = .975f))
                     }
                 },
                 label = "oobeRootTransition",
                 modifier = Modifier.fillMaxSize().background(surface),
             ) { oobeVisible ->
                 val rootBlurRadius by transition.animateFloat(
-                    transitionSpec = { tween(560, easing = FastOutSlowInEasing) },
+                    transitionSpec = { SonaraMotion.pageSpring() },
                     label = "oobeRootBlur",
                 ) { state ->
                     if (!advancedMaterial) 0f
@@ -188,19 +188,24 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refreshLibrary() }
     val selected = rememberSaveable { mutableIntStateOf(0) }
-    // Pure local mode has no Cloud tab; never stay on it.
+    // Pure local mode has no 我的 tab; never stay on it.
     if (!model.cloudEnabled && selected.intValue == 1) selected.intValue = 0
-    // Home sub-tab (推荐/电台), lifted out of HomePage in r11: the strip now
-    // renders in the root AppPage's header slot, so the shell holds its state.
+    // Home sub-tab (推荐/排行/电台), lifted out of HomePage in r11: the strip
+    // now renders in the root AppPage's header slot, so the shell holds its
+    // state. r12: 排行 joined as the middle tab — its content is the Kugou
+    // charts, whose only home this is now (the 我的 page's own charts
+    // section was deleted in the same round).
     var homeTab by rememberSaveable { mutableIntStateOf(0) }
     val homeTabs = listOf(
         tr("home_tab_recommend", "推荐"),
+        tr("home_tab_ranking", "排行"),
         tr("home_tab_radio", "电台"),
     )
-    // Persisted indices from older builds: 1 used to be 排行榜 (now 电台,
-    // harmless), 2 was 电台 and 3 the long-gone 本地 tab — both are out of
-    // range now: clamp to 推荐 and write back once, so the stored state
-    // converges instead of re-clamping on every recomposition.
+    // Persisted indices from older builds: 1 meant 电台 in r11 builds and
+    // 排行榜 in r9-era builds — it lands on 排行 now, harmless either way;
+    // 2 has meant 电台 since r9 and still does. Out-of-range values (3 was
+    // the long-gone 本地 sub-tab) clamp to 推荐 and write back once, so the
+    // stored state converges instead of re-clamping on every recomposition.
     val homeTabActive = if (homeTab in homeTabs.indices) homeTab else 0
     LaunchedEffect(homeTabActive) {
         if (homeTab != homeTabActive) homeTab = homeTabActive
@@ -306,22 +311,9 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (hideStatusBar) applySystemBars()
     }
-    var localSelectionMode by remember { mutableStateOf(false) }
-    var localSelectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var localConfirmDelete by remember { mutableStateOf(false) }
-    var localPlaylistSheetOpen by remember { mutableStateOf(false) }
-    var localPlaylistSheetMounted by remember { mutableStateOf(false) }
-    LaunchedEffect(selected.intValue) {
-        if (selected.intValue != 2 && localSelectionMode) {
-            localSelectionMode = false
-            localSelectedKeys = emptySet()
-        }
-    }
+    // r12: the local page's selection state moved into DetailPage with the
+    // page itself (stack route "local"); the shell no longer hosts it.
     val page = pages.lastOrNull()
-    BackHandler(enabled = page == null && selected.intValue == 2 && localSelectionMode && !playerOpen) {
-        localSelectionMode = false
-        localSelectedKeys = emptySet()
-    }
     val open: (String) -> Unit = { target ->
         if (!closing && pages.lastOrNull() != target) {
             seamless.open(pages.size, enabled = false)
@@ -405,18 +397,18 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
             else -> 1f
         },
         animationSpec = if (rootBackGesture) snap()
-            else tween(280, easing = FastOutSlowInEasing), label = "secondaryPlayerDock")
+            else SonaraMotion.standardSpring(), label = "secondaryPlayerDock")
     val chromeHidden = shouldHideBottomChrome(pages, closingIndex)
     val materialChromeExit by animateFloatAsState(
         if (chromeHidden) 1f else 0f,
-        if (lyricShareTransition.active && chromeHidden) snap() else tween(280, easing = FastOutSlowInEasing),
+        if (lyricShareTransition.active && chromeHidden) snap() else SonaraMotion.standardSpring(),
         label = "materialPreviewChromeExit",
     )
     val baseBlurState = animateFloatAsState(when {
         revealingBase -> 0f
         rootBackGesture || (topEntry != null && pages.size == 1) -> gestureBlur
         else -> 12f
-    }, animationSpec = if (!revealingBase && (rootBackGesture || (topEntry != null && pages.size == 1))) snap() else tween(252, easing = FastOutSlowInEasing))
+    }, animationSpec = if (!revealingBase && (rootBackGesture || (topEntry != null && pages.size == 1))) snap() else SonaraMotion.standardSpring())
     // r11 glass freeze: while any shell motion runs, surfaces sampling the
     // shell backdrop skip their lens refraction (see LocalGlassMotionActive).
     val glassMotionActive by remember {
@@ -425,7 +417,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                 backState.isSwiping || closingIndex != -1 || stackTopMotion || tabTransitionActive
         }
     }
-    val rootLabels = listOf(tr("home", "首页"), tr("cloud", "云端"), tr("local", "本地"))
+    val rootLabels = listOf(tr("home", "首页"), tr("mine", "我的"))
     val saveableTabs = rememberSaveableStateHolder()
     CompositionLocalProvider(LocalSeamlessNavigation provides seamless, LocalDialogBackdrop provides backdrop,
         LocalGlassMotionActive provides glassMotionActive,
@@ -480,8 +472,8 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                 }) {
                     AnimatedContent(targetState = selected.intValue, transitionSpec = {
                         val direction = if (targetState >= initialState) 1 else -1
-                        (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { direction * it / 7 } + fadeIn(tween(210)) + scaleIn(tween(280), initialScale = .985f)) togetherWith
-                            (slideOutHorizontally(tween(230, easing = FastOutSlowInEasing)) { -direction * it / 3 } + fadeOut(tween(180)) + scaleOut(tween(230), targetScale = .975f))
+                        (slideInHorizontally(SonaraMotion.pageSpring()) { direction * it / 7 } + fadeIn(SonaraMotion.fadeTween(180)) + scaleIn(SonaraMotion.pageSpring(), initialScale = .985f)) togetherWith
+                            (slideOutHorizontally(SonaraMotion.pageSpring()) { -direction * it / 3 } + fadeOut(SonaraMotion.fadeTween(150)) + scaleOut(SonaraMotion.pageSpring(), targetScale = .975f))
                     }, modifier = Modifier.fillMaxSize(), label = "mainTabNavigation") { tab ->
                         // Publish the transition's running state for the glass
                         // freeze (r11); both the entering and exiting lambdas
@@ -489,7 +481,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                         if (tabTransitionActive != transition.isRunning) {
                             tabTransitionActive = transition.isRunning
                         }
-                        val tabBlurState = transition.animateFloat(transitionSpec = { tween(280, easing = FastOutSlowInEasing) }) { state ->
+                        val tabBlurState = transition.animateFloat(transitionSpec = { SonaraMotion.standardSpring() }) { state ->
                             if (state == EnterExitState.Visible) 0f else 12f
                         }
                         saveableTabs.SaveableStateProvider(tab) {
@@ -506,19 +498,6 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                             } else {
                                 null
                             }
-                            val localSongs = model.sortedSongs
-                            val selectedLocalSongs = remember(localSongs, localSelectedKeys) {
-                                localSongs.filter { it.key in localSelectedKeys }
-                            }
-                            val localToolbarBottomPadding = settings.navigationOffsetDp.coerceAtLeast(0).dp +
-                                PlayerNavigationGeometry.barHeight +
-                                PlayerNavigationGeometry.bottomSpacing +
-                                12.dp +
-                                if (model.current != null) {
-                                    PlayerNavigationGeometry.miniHeight + PlayerNavigationGeometry.miniGap
-                                } else {
-                                    0.dp
-                                }
                             Box(Modifier.fillMaxSize().graphicsLayer {
                                 val radius = tabBlurState.value.dp.toPx()
                                 renderEffect = if (radius > .01f) BlurEffect(radius, radius, TileMode.Clamp) else null
@@ -550,52 +529,6 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                     },
                                     actions = {
                                         if (tab == 0) GlassToolbarIconButton(MiuixIcons.Regular.Settings, tr("settings", "设置")) { open("settings") }
-                                        else if (tab == 2) SongsToolbarMenu(model) {
-                                            localSelectionMode = true
-                                            localSelectedKeys = emptySet()
-                                        }
-                                    },
-                                    floatingToolbarPosition = ToolbarPosition.BottomCenter,
-                                    floatingToolbar = {
-                                        if (tab == 2) {
-                                            SongMultiSelectFloatingToolbar(
-                                                visible = localSelectionMode,
-                                                hasTracks = localSongs.isNotEmpty(),
-                                                selectedCount = selectedLocalSongs.size,
-                                                showDownload = false,
-                                                downloadEnabled = false,
-                                                showDelete = true,
-                                                deleteAsHide = true,
-                                                busy = false,
-                                                bottomPadding = localToolbarBottomPadding,
-                                                onSelectAll = {
-                                                    val allKeys = localSongs.mapTo(linkedSetOf()) { it.key }
-                                                    val allSelected = allKeys.isNotEmpty() && allKeys.all { it in localSelectedKeys }
-                                                    localSelectedKeys = if (allSelected) emptySet() else allKeys
-                                                },
-                                                onDownload = {},
-                                                onDelete = { localConfirmDelete = true },
-                                                onAddToQueue = {
-                                                    if (model.enqueueAll(selectedLocalSongs)) {
-                                                        Toast.makeText(
-                                                            context,
-                                                            tr("added_to_queue_count", "已添加 %d 首歌曲到播放队列").format(selectedLocalSongs.size),
-                                                            Toast.LENGTH_SHORT,
-                                                        ).show()
-                                                        localSelectionMode = false
-                                                        localSelectedKeys = emptySet()
-                                                    }
-                                                },
-                                                onAddToPlaylist = {
-                                                    localPlaylistSheetMounted = true
-                                                    localPlaylistSheetOpen = true
-                                                },
-                                                onClose = {
-                                                    localSelectionMode = false
-                                                    localSelectedKeys = emptySet()
-                                                },
-                                            )
-                                        }
                                     },
                                 ) { padding, _ ->
                                     val chromeSpace = if (model.current != null) 184 else 112
@@ -612,26 +545,6 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                             activeTab = homeTabActive,
                                         )
                                         1 -> CloudHubPage(model, contentPadding, open)
-                                        2 -> SongsPage(
-                                            model = model,
-                                            padding = contentPadding,
-                                            requestPermission = requestPermission,
-                                            selectionMode = localSelectionMode,
-                                            selectedKeys = localSelectedKeys,
-                                            onEnterSelection = { song ->
-                                                localSelectionMode = true
-                                                localSelectedKeys = localSelectedKeys + song.key
-                                            },
-                                            onToggleSelect = { song ->
-                                                localSelectedKeys = if (song.key in localSelectedKeys) {
-                                                    localSelectedKeys - song.key
-                                                } else {
-                                                    localSelectedKeys + song.key
-                                                }
-                                            },
-                                        ) { secondary ->
-                                            open(when (secondary) { 0 -> "albums"; 1 -> "artists"; else -> "localPlaylists" })
-                                        }
                                     }
                                 }
                             }
@@ -647,13 +560,13 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                             revealing -> 0f
                             index == pages.lastIndex - 1 && (backState.isSwiping || topEntry != null) -> gestureBlur
                             else -> 12f
-                        }, animationSpec = if (!revealing && index == pages.lastIndex - 1 && (backState.isSwiping || topEntry != null)) snap() else tween(252, easing = FastOutSlowInEasing))
+                        }, animationSpec = if (!revealing && index == pages.lastIndex - 1 && (backState.isSwiping || topEntry != null)) snap() else SonaraMotion.standardSpring())
                         val visible = remember { MutableTransitionState(false).apply { targetState = true } }
                         if (closingIndex == index) visible.targetState = false
                         val seamlessLyricEntry = stackPage == "lyricShare" && lyricShareTransition.active
                         AnimatedVisibility(visibleState = visible,
-                            enter = if (entry != null || seamlessLyricEntry) EnterTransition.None else slideInHorizontally(tween(252, easing = FastOutSlowInEasing)) { it / 7 } + fadeIn(tween(189)) + scaleIn(tween(252), initialScale = .985f),
-                            exit = if (entry != null) ExitTransition.None else slideOutHorizontally(tween(207, easing = FastOutSlowInEasing)) { exitDirection * it / 3 } + fadeOut(tween(162)) + scaleOut(tween(207), targetScale = .975f),
+                            enter = if (entry != null || seamlessLyricEntry) EnterTransition.None else slideInHorizontally(SonaraMotion.pageSpring()) { it / 7 } + fadeIn(SonaraMotion.fadeTween(160)) + scaleIn(SonaraMotion.pageSpring(), initialScale = .985f),
+                            exit = if (entry != null) ExitTransition.None else slideOutHorizontally(SonaraMotion.pageSpring()) { exitDirection * it / 3 } + fadeOut(SonaraMotion.fadeTween(140)) + scaleOut(SonaraMotion.pageSpring(), targetScale = .975f),
                             modifier = Modifier.fillMaxSize()) {
                             if (isTop) {
                                 // Publish this page's transition state for the r11
@@ -662,7 +575,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                 val motion = transition.isRunning || closingIndex == index || backState.isSwiping
                                 if (stackTopMotion != motion) stackTopMotion = motion
                             }
-                            val transitionBlurState = transition.animateFloat(transitionSpec = { tween(207, easing = FastOutSlowInEasing) }) { state ->
+                            val transitionBlurState = transition.animateFloat(transitionSpec = { SonaraMotion.standardSpring() }) { state ->
                                 if (entry != null || seamlessLyricEntry || state == EnterExitState.Visible) 0f else 12f
                             }
                             Box(Modifier.fillMaxSize().graphicsLayer {
@@ -686,7 +599,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                     ) drawContent()
                                 }) {
                                 SeamlessPageFrame(entry) {
-                                    DetailPage(stackPage, model, if (isTop) dismissPage else ({}), open, isActive = isTop && closingIndex != index, onEnterOobe = onEnterOobe)
+                                    DetailPage(stackPage, model, if (isTop) dismissPage else ({}), open, isActive = isTop && closingIndex != index, onEnterOobe = onEnterOobe, requestPermission = requestPermission)
                                 }
                             }
                         }
@@ -737,41 +650,6 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                             openPage = open)
                     }
                 } }
-                val activeLocalSelectedSongs = remember(model.sortedSongs, localSelectedKeys) {
-                    model.sortedSongs.filter { it.key in localSelectedKeys }
-                }
-                BatchDeleteConfirmDialog(
-                    show = localConfirmDelete && activeLocalSelectedSongs.isNotEmpty(),
-                    title = tr("batch_block_songs_title", "屏蔽选中的 %d 首歌曲？").format(activeLocalSelectedSongs.size),
-                    summary = tr(
-                        "batch_block_songs_summary",
-                        "屏蔽后这些歌曲将不会在本地音乐库中显示，你可以在“设置 - 音频 - 扫描 - 已屏蔽的歌曲”中随时取消屏蔽。",
-                    ),
-                    confirmLabel = tr("block_song_confirm_action", "屏蔽"),
-                    onDismiss = { localConfirmDelete = false },
-                    onConfirm = {
-                        model.blockSongs(activeLocalSelectedSongs)
-                        localConfirmDelete = false
-                        localSelectionMode = false
-                        localSelectedKeys = emptySet()
-                    },
-                )
-                if (localPlaylistSheetMounted) {
-                    CompositionLocalProvider(LocalDialogBackdrop provides backdrop) {
-                        BatchPlaylistPickerSheet(
-                            model = model,
-                            songs = activeLocalSelectedSongs,
-                            show = localPlaylistSheetOpen,
-                            backdrop = backdrop,
-                            dismiss = { localPlaylistSheetOpen = false },
-                            onDismissFinished = { if (!localPlaylistSheetOpen) localPlaylistSheetMounted = false },
-                            onCompleted = {
-                                localSelectionMode = false
-                                localSelectedKeys = emptySet()
-                            },
-                        )
-                    }
-                }
                 }
             }
         }
@@ -783,7 +661,7 @@ private fun auraContentPadding(padding: PaddingValues, bottom: Int) = PaddingVal
     padding.calculateTopPadding() + 4.dp, LocalAuraLayout.current.pageMargin, padding.calculateBottomPadding() + bottom.dp)
 
 @Composable
-private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, open: (String) -> Unit, isActive: Boolean, onEnterOobe: () -> Unit = {}) {
+private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, open: (String) -> Unit, isActive: Boolean, onEnterOobe: () -> Unit = {}, requestPermission: () -> Unit = {}) {
     val tagEditorExitGuard = LocalTagEditorExitGuard.current
     val destination = route.takeIf { it.startsWith("collection:") }?.substringAfter(':')?.toLongOrNull()?.let(model::collectionDestination)
     val albumInfoDestination = route.takeIf { it.substringBefore(':') in setOf("albumInfo", "artistInfo", "artistSongs", "artistAlbums", "artistSingles") }?.substringAfter(':')?.toLongOrNull()?.let(model::collectionDestination)
@@ -850,6 +728,8 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "update_log" -> tr("update_log", "更新日志")
         "donate" -> tr("donate", "捐赠")
         "localPlaylists" -> tr("playback_lists", "播放列表")
+        "local" -> tr("local", "本地")
+        "cloud_drive" -> tr("mine_cloud_drive", "我的云盘")
         "albums" -> tr("albums", "专辑")
         "artists" -> tr("artists", "艺术家")
         "collection" -> collection?.title.orEmpty()
@@ -951,6 +831,38 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         enabled = page == "search" && searchPageExpanded,
         onBack = { searchPageExpanded = false; keyboard?.hide() },
     )
+    // r12: the local library page (stack route "local", opened from the
+    // 我的 page's shortcut grid) keeps its selection state here, next to the
+    // playlist page's — it used to live in the shell, when 本地 was a root
+    // tab. The page body, toolbar menu, floating toolbar and batch dialogs
+    // below are the root tab's kit, moved unchanged.
+    var localSelectionMode by remember { mutableStateOf(false) }
+    var localSelectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var localConfirmDelete by remember { mutableStateOf(false) }
+    var localPlaylistSheetOpen by remember { mutableStateOf(false) }
+    var localPlaylistSheetMounted by remember { mutableStateOf(false) }
+    val localSongs = model.sortedSongs
+    val selectedLocalSongs = remember(localSongs, localSelectedKeys) {
+        localSongs.filter { it.key in localSelectedKeys }
+    }
+    val closeLocalSelection = {
+        localSelectionMode = false
+        localSelectedKeys = emptySet()
+        Unit
+    }
+    BackHandler(
+        enabled = page == "local" && isActive && localSelectionMode,
+        onBack = closeLocalSelection,
+    )
+    val localToolbarBottomPadding = model.settings.value.navigationOffsetDp.coerceAtLeast(0).dp +
+        PlayerNavigationGeometry.barHeight +
+        PlayerNavigationGeometry.bottomSpacing +
+        12.dp +
+        if (model.current != null) {
+            PlayerNavigationGeometry.miniHeight + PlayerNavigationGeometry.miniGap
+        } else {
+            0.dp
+        }
     val playlistToolbarBottomPadding = model.settings.value.navigationOffsetDp.coerceAtLeast(0).dp +
         if (model.current != null) {
             PlayerNavigationGeometry.miniHeight + PlayerNavigationGeometry.bottomSpacing + 14.dp
@@ -959,6 +871,12 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         }
     AppPage(title, back, showLargeTitle = page != "about" && page != "collection" && page != "search" && (!catalog || page in setOf("artistSongs", "artistAlbums", "artistSingles")),
         actions = {
+            if (page == "local") {
+                SongsToolbarMenu(model) {
+                    localSelectionMode = true
+                    localSelectedKeys = emptySet()
+                }
+            }
             if (playlistPage && effectiveCollection != null) {
                 PlaylistToolbarMenu(
                     model = model,
@@ -980,6 +898,41 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         },
         floatingToolbarPosition = ToolbarPosition.BottomCenter,
         floatingToolbar = {
+            if (page == "local") {
+                SongMultiSelectFloatingToolbar(
+                    visible = localSelectionMode,
+                    hasTracks = localSongs.isNotEmpty(),
+                    selectedCount = selectedLocalSongs.size,
+                    showDownload = false,
+                    downloadEnabled = false,
+                    showDelete = true,
+                    deleteAsHide = true,
+                    busy = false,
+                    bottomPadding = localToolbarBottomPadding,
+                    onSelectAll = {
+                        val allKeys = localSongs.mapTo(linkedSetOf()) { it.key }
+                        val allSelected = allKeys.isNotEmpty() && allKeys.all { it in localSelectedKeys }
+                        localSelectedKeys = if (allSelected) emptySet() else allKeys
+                    },
+                    onDownload = {},
+                    onDelete = { localConfirmDelete = true },
+                    onAddToQueue = {
+                        if (model.enqueueAll(selectedLocalSongs)) {
+                            Toast.makeText(
+                                detailContext,
+                                tr("added_to_queue_count", "已添加 %d 首歌曲到播放队列").format(selectedLocalSongs.size),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            closeLocalSelection()
+                        }
+                    },
+                    onAddToPlaylist = {
+                        localPlaylistSheetMounted = true
+                        localPlaylistSheetOpen = true
+                    },
+                    onClose = closeLocalSelection,
+                )
+            }
             if (playlistPage && effectiveCollection != null) {
                 val showDownload = false
                 val downloadEnabled = false
@@ -1049,6 +1002,35 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         useLegacyTopBarBackdrop = page == "about",
         topBarTint = catalogTopBarTint ?: playlistHeroTheme?.topBarTint,
         overlay = {
+            if (page == "local") {
+                val backdrop = LocalDialogBackdrop.current
+                BatchDeleteConfirmDialog(
+                    show = localConfirmDelete && selectedLocalSongs.isNotEmpty(),
+                    title = tr("batch_block_songs_title", "屏蔽选中的 %d 首歌曲？").format(selectedLocalSongs.size),
+                    summary = tr(
+                        "batch_block_songs_summary",
+                        "屏蔽后这些歌曲将不会在本地音乐库中显示，你可以在“设置 - 音频 - 扫描 - 已屏蔽的歌曲”中随时取消屏蔽。",
+                    ),
+                    confirmLabel = tr("block_song_confirm_action", "屏蔽"),
+                    onDismiss = { localConfirmDelete = false },
+                    onConfirm = {
+                        model.blockSongs(selectedLocalSongs)
+                        localConfirmDelete = false
+                        closeLocalSelection()
+                    },
+                )
+                if (localPlaylistSheetMounted) {
+                    BatchPlaylistPickerSheet(
+                        model = model,
+                        songs = selectedLocalSongs,
+                        show = localPlaylistSheetOpen,
+                        backdrop = backdrop,
+                        dismiss = { localPlaylistSheetOpen = false },
+                        onDismissFinished = { if (!localPlaylistSheetOpen) localPlaylistSheetMounted = false },
+                        onCompleted = closeLocalSelection,
+                    )
+                }
+            }
             if (playlistPage && effectiveCollection != null) {
                 val backdrop = LocalDialogBackdrop.current
                 BatchDeleteConfirmDialog(
@@ -1116,6 +1098,27 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             "update_log" -> UpdateLogPage(contentPadding)
             "donate" -> DonatePage(contentPadding)
             "localPlaylists" -> LocalPlaylistsPage(model, contentPadding)
+            "local" -> SongsPage(
+                model = model,
+                padding = contentPadding,
+                requestPermission = requestPermission,
+                selectionMode = localSelectionMode,
+                selectedKeys = localSelectedKeys,
+                onEnterSelection = { song ->
+                    localSelectionMode = true
+                    localSelectedKeys = localSelectedKeys + song.key
+                },
+                onToggleSelect = { song ->
+                    localSelectedKeys = if (song.key in localSelectedKeys) {
+                        localSelectedKeys - song.key
+                    } else {
+                        localSelectedKeys + song.key
+                    }
+                },
+            ) { secondary ->
+                open(when (secondary) { 0 -> "albums"; 1 -> "artists"; else -> "localPlaylists" })
+            }
+            "cloud_drive" -> CloudDrivePage(model, contentPadding)
             "albums" -> AlbumsArtistsPage(model, contentPadding, 0)
             "artists" -> AlbumsArtistsPage(model, contentPadding, 1)
             "collection" -> if (effectiveCollection != null && destination != null) {
@@ -1216,11 +1219,14 @@ internal fun AuraBottomBar(selected: MutableIntState, model: AuraViewModel, back
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val barHeight = com.sonara.app.ui.player.PlayerNavigationGeometry.barHeight
     val navExit = secondaryProgress
-    // Tab ids stay 0 = home, 1 = cloud, 2 = local; pure local mode simply omits the cloud tab.
-    // Id 3 is the search action tab: tapping it opens search instead of switching destination.
-    val tabIds = if (model.cloudEnabled) listOf(0, 1, 2, 3) else listOf(0, 2, 3)
-    val allLabels = listOf(tr("home", "首页"), tr("cloud", "云端"), tr("local", "本地"), tr("search", "搜索"))
-    val labels = tabIds.map { allLabels[it] }
+    // Tab ids stay 0 = home, 1 = mine （我的 — the former cloud hub), 3 = the
+    // search action tab: tapping it opens search instead of switching
+    // destination. Pure local mode omits the 我的 tab, leaving 首页 / 搜索.
+    // Id 2 was the local tab, removed in r12: the local page moved under
+    // 我的 (stack route "local"), so the bar is 首页 / 我的 / 搜索.
+    val tabIds = if (model.cloudEnabled) listOf(0, 1, 3) else listOf(0, 3)
+    val allLabels = mapOf(0 to tr("home", "首页"), 1 to tr("mine", "我的"), 3 to tr("search", "搜索"))
+    val labels = tabIds.map { allLabels.getValue(it) }
     val navSelected = remember { mutableIntStateOf(0) }
     navSelected.intValue = tabIds.indexOf(selected.intValue).coerceAtLeast(0)
     BoxWithConstraints(Modifier.offset(y = -settings.navigationOffsetDp.dp).then(modifier).fillMaxWidth().height(100.dp + navInset)) {
@@ -1232,7 +1238,7 @@ internal fun AuraBottomBar(selected: MutableIntState, model: AuraViewModel, back
         val heightFactor = barHeight.value / (72f * .82f)
         val dimensions = NavigationScaleSettings.Settings(widthEnabled = true, widthHundredths = ((widthFactor - 1f) * 10000f).roundToInt(),
             heightEnabled = true, heightHundredths = ((heightFactor - 1f) * 10000f).roundToInt())
-        val accent by animateColorAsState(MiuixTheme.colorScheme.primary, tween(420, easing = FastOutSlowInEasing))
+        val accent by animateColorAsState(MiuixTheme.colorScheme.primary, SonaraMotion.colorTween(420))
         Box(Modifier.fillMaxSize().graphicsLayer {
             translationY = navExit * (barHeight + navInset + 24.dp).toPx()
             alpha = 1f - navExit

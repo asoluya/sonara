@@ -138,10 +138,10 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
                     position = SheetItemPosition.TOP) { model.openSongAlbum(song); dismiss() }
                 val artistPosition = SheetItemPosition.MIDDLE
                 if (artists.size > 1) SheetDropdown(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), song.artist, request.backdrop,
-                    DropdownEntry(artists.map { artist -> DropdownItem(artist.name, enabled = !song.cloud || artist.id > 0,
+                    DropdownEntry(artists.map { artist -> DropdownItem(artist.name, enabled = !song.cloud || artist.id > 0 || artist.name.isNotBlank(),
                         icon = { Artwork(artist.artwork, it.size(30.dp), circular = true) },
                         onClick = { model.openSongArtist(song, artist); dismiss() }) }), expressive = expressive, position = artistPosition)
-                else action(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), song.artist, song.artistId > 0 || !song.cloud,
+                else action(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), song.artist, !song.cloud || song.artistId > 0 || song.artist.isNotBlank(),
                     position = artistPosition) { model.openSongArtist(song); dismiss() }
                 if (!song.cloud) {
                     action(MiuixIcons.Regular.File, tr("tag_editor", "标签编辑器"), position = SheetItemPosition.MIDDLE) { dismiss(); editTags(song) }

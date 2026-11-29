@@ -6,7 +6,6 @@ package com.sonara.app.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -43,7 +42,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 /**
- * Home shell (md3-style): two tabs — 推荐 / 电台; 推荐 is the default tab.
+ * Home shell (md3-style): three tabs — 推荐 / 排行 / 电台; 推荐 is the
+ * default tab.
  * (r9: the old in-page search bar is gone — the bottom bar's search button
  * opens the same overlay; the 排行榜 tab moved out, rankings live in the
  * cloud hub; the pre-r6 local home page was deleted along with this shell's
@@ -52,6 +52,10 @@ import kotlin.math.roundToInt
  * r11: the tab strip itself no longer lives in this body — AuraRoot renders
  * [HomeTopTabs] in the root AppPage's header slot and holds the tab state;
  * this body is pure content, switched by [activeTab].
+ *
+ * r12: 排行 is back as the middle tab (superseding the r9 move-out) and is
+ * now the rankings' only home — the hub's own charts section was deleted;
+ * see [HomeRankingTab].
  */
 @Composable
 fun HomePage(
@@ -64,7 +68,8 @@ fun HomePage(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val inner = PaddingValues(bottom = bottomPad)
             when (activeTab) {
-                1 -> HomeRadioTab(model, inner)
+                1 -> HomeRankingTab(model, inner)
+                2 -> HomeRadioTab(model, inner)
                 else -> HomeRecommendTab(model, inner)
             }
         }
@@ -103,9 +108,14 @@ internal fun HomeTopTabs(
  * label room (total width capped at screen width − 64.dp, shrinking
  * evenly). The selection indicator is a sliding pill driven by a spring
  * (dampingRatio 0.7, stiffness 380) that stretches with animation velocity
- * (×0.12, capped at 0.6 segment widths), filled primary α0.15 and outlined
- * 1.5.dp primary α0.55. Labels are 14.sp Medium; the selected label is
- * primary, the rest onSurface.
+ * (×0.12, capped at 0.6 segment widths). Labels are 14.sp Medium.
+ *
+ * r12: the pill's selected recipe matches the bottom bar
+ * (HyperFloatingNavigationBar) instead of Mibo's primary-tinted one — a
+ * neutral translucent fill (white α0.18 in dark, black α0.08 in light,
+ * scaled by the shared material's selectionOpacity), no coloured outline,
+ * and the selected label in plain content colour (white in dark, black in
+ * light); unselected labels stay onSurface.
  *
  * r11: the capsule's fill is the bottom bar's glass — miniPlayerMaterial
  * over the shared NavigationMaterial chain (the same recipe and material
@@ -131,9 +141,13 @@ private fun MiboStyleSegmentedTabs(
     val density = LocalDensity.current
     val shape = RoundedCornerShape(50)
     val backdrop = LocalToolbarBackdrop.current
+    val material = rememberModuleNavigationMaterial(navigationStyle)
+    val dark = scheme.surface.luminance() < .5f
+    val selectedSurface = if (dark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
+    val contentColor = if (dark) Color.White else Color.Black
     val position = remember { Animatable(selected.toFloat()) }
     LaunchedEffect(selected) {
-        position.animateTo(selected.toFloat(), spring(dampingRatio = 0.7f, stiffness = 380f))
+        position.animateTo(selected.toFloat(), SonaraMotion.smallSpring())
     }
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -163,8 +177,7 @@ private fun MiboStyleSegmentedTabs(
                     .width(segment * (end - start))
                     .height(35.dp)
                     .clip(shape)
-                    .background(scheme.primary.copy(alpha = 0.15f))
-                    .border(1.5.dp, scheme.primary.copy(alpha = 0.55f), shape),
+                    .background(selectedSurface.copy(alpha = (selectedSurface.alpha * material.selectionOpacity / 100f).coerceIn(0f, 1f))),
             )
             Row {
                 tabs.forEachIndexed { index, label ->
@@ -178,7 +191,7 @@ private fun MiboStyleSegmentedTabs(
                     ) {
                         Text(
                             label,
-                            color = if (index == selected) scheme.primary else scheme.onSurface,
+                            color = if (index == selected) contentColor else scheme.onSurface,
                             fontWeight = FontWeight.Medium,
                             fontSize = 14.sp,
                             maxLines = 1,

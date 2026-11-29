@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.sonara.app.ui.player
 
+import com.sonara.app.ui.SonaraMotion
+
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -572,7 +574,7 @@ internal fun PlayerTiledStage(
         if (!wallSettled) {
             progressiveBlurAlphaAnim.snapTo(0f)
         } else {
-            progressiveBlurAlphaAnim.animateTo(1f, tween(200))
+            progressiveBlurAlphaAnim.animateTo(1f, SonaraMotion.fadeTween(200))
         }
     }
     val captureBackdrop = advancedMaterial && dockChromeVisible && wallSettled
@@ -1066,8 +1068,8 @@ internal fun PlayerTiledStage(
         ) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = isDragging,
-                enter = fadeIn(tween(180)) + scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.92f),
-                exit = fadeOut(tween(220)) + scaleOut(tween(200), targetScale = 0.94f),
+                enter = fadeIn(SonaraMotion.fadeTween(180)) + scaleIn(SonaraMotion.smallSpring(), initialScale = 0.92f),
+                exit = fadeOut(SonaraMotion.fadeTween(220)) + scaleOut(SonaraMotion.smallSpring(), targetScale = 0.94f),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Canvas(
@@ -1136,8 +1138,8 @@ internal fun PlayerTiledStage(
         ) {
             AnimatedVisibility(
                 visible = isDragging,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(180)),
+                enter = fadeIn(SonaraMotion.fadeTween(180)),
+                exit = fadeOut(SonaraMotion.fadeTween(180)),
             ) {
                 TiledDwellHintPill(
                     armed = armedCell != null,

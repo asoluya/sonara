@@ -120,23 +120,23 @@ fun WindowDialog(
         if (show) {
             internalVisible.value = true
             if (enableWindowDim) {
-                launch { dimProgress.animateTo(1f, tween(340, easing = DecelerateEasing(1.5f))) }
+                launch { dimProgress.animateTo(1f, SonaraMotion.fadeTween(340)) }
             }
             animationProgress.animateTo(
                 1f,
                 if (isLargeScreen) {
-                    spring(dampingRatio = 0.9f, stiffness = 438.6f, visibilityThreshold = 0.0001f)
+                    SonaraMotion.standardSpring(visibilityThreshold = 0.0001f)
                 } else {
-                    spring(dampingRatio = 0.88f, stiffness = 450f, visibilityThreshold = 0.0001f)
+                    SonaraMotion.standardSpring(visibilityThreshold = 0.0001f)
                 },
             )
         } else {
             if (!internalVisible.value) return@LaunchedEffect
             if (imeInsets.getBottom(density) > 0) keyboardController?.hide()
             if (enableWindowDim) {
-                launch { dimProgress.animateTo(0f, tween(340, easing = DecelerateEasing(1.5f))) }
+                launch { dimProgress.animateTo(0f, SonaraMotion.fadeTween(340)) }
             }
-            animationProgress.animateTo(0f, tween(340, easing = DecelerateEasing(1.5f)))
+            animationProgress.animateTo(0f, SonaraMotion.fadeTween(340))
             dimProgress.snapTo(0f)
             internalVisible.value = false
             currentOnDismissFinished?.invoke()
@@ -159,8 +159,8 @@ fun WindowDialog(
     }
     val resetGesture: suspend () -> Unit = remember {
         {
-            backProgress.animateTo(0f, tween(150))
-            dimAlpha.animateTo(1f, tween(150))
+            backProgress.animateTo(0f, SonaraMotion.fadeTween(150))
+            dimAlpha.animateTo(1f, SonaraMotion.fadeTween(150))
         }
     }
 

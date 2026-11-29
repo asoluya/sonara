@@ -73,6 +73,7 @@ import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import com.sonara.app.ui.LocalGlassMotionActive
+import com.sonara.app.ui.SonaraMotion
 import com.sonara.app.ui.navigation.LabelMode
 import com.sonara.app.ui.navigation.NavigationStyle
 import com.sonara.app.ui.navigation.NavigationScaleSettings
@@ -255,7 +256,7 @@ private fun TrailingActionButton(
     val actionPressed by actionInteractionSource.collectIsPressedAsState()
     val actionPressProgress by animateFloatAsState(
         targetValue = if (actionPressed) 1f else 0f,
-        animationSpec = spring(stiffness = 700f, dampingRatio = 0.82f),
+        animationSpec = SonaraMotion.smallSpring(),
         label = "trailingActionPressProgress",
     )
     val surface = if (useEffects) {
@@ -495,8 +496,8 @@ private fun HyperFloatingNavigationBar(
             followFingerImmediately = true,
             // Mibo-aligned indicator motion: an underdamped spring glides the
             // selection capsule instead of the default critically damped snap.
-            valueDampingRatio = 0.7f,
-            valueStiffness = 380f,
+            valueDampingRatio = SonaraMotion.SMALL_DAMPING,
+            valueStiffness = SonaraMotion.SMALL_STIFFNESS,
             onDragStarted = { size, position ->
                 val slotWidth = size.width.toFloat() / tabCount
                 if (slotWidth > 0f) updateValue((position.x / slotWidth - .5f).fastCoerceIn(0f, (tabCount - 1).toFloat()))

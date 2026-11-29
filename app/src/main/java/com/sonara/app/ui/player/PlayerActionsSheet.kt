@@ -140,11 +140,11 @@ internal fun PlayerActionsSheet(model: AuraViewModel, show: Boolean, menuBackdro
                 if (artists.size > 1) {
                     SheetDropdown(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), song.artist, menuBackdrop,
                         DropdownEntry(artists.map { artist ->
-                            DropdownItem(artist.name, enabled = !song.cloud || artist.id > 0,
+                            DropdownItem(artist.name, enabled = !song.cloud || artist.id > 0 || artist.name.isNotBlank(),
                                 icon = { modifier -> Artwork(artist.artwork, modifier.size(30.dp), circular = true) },
                                 onClick = { openCollectionFromSheet { model.openSongArtist(song, artist) } })
                         }), expressive = effectiveExpressive, position = artistPos)
-                } else action(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), song.artist, !song.cloud || song.artistId > 0, position = artistPos) {
+                } else action(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), song.artist, !song.cloud || song.artistId > 0 || song.artist.isNotBlank(), position = artistPos) {
                     openCollectionFromSheet { model.openSongArtist(song) }
                 }
                 if (!song.cloud) {

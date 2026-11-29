@@ -98,7 +98,7 @@ internal fun SoftGlassHeaderTabs(
         onSurface = scheme.onSurface,
         selectionOpacity = material?.selectionOpacity ?: 100,
     )
-    val surfaceTint by animateColorAsState(colors.surfaceTint, tween(320, easing = FastOutSlowInEasing), label = "tabsSurfaceTint")
+    val surfaceTint by animateColorAsState(colors.surfaceTint, SonaraMotion.colorTween(320), label = "tabsSurfaceTint")
     val shape = remember { Capsule() }
     val advancedMaterial = LocalAdvancedMaterialEnabled.current
     val glass = if (advancedMaterial && backdrop != null && isRuntimeShaderSupported()) Modifier.drawBackdrop(
@@ -138,12 +138,12 @@ internal fun SoftGlassHeaderTabs(
                 val active = index == selected
                 val tabBackground by animateColorAsState(
                     if (active) colors.selectedContainer else Color.Transparent,
-                    tween(220, easing = FastOutSlowInEasing),
+                    SonaraMotion.colorTween(220),
                     label = "tabContainer$index",
                 )
                 val tabTextColor by animateColorAsState(
                     if (active) colors.selectedContent else colors.unselectedContent,
-                    tween(220, easing = FastOutSlowInEasing),
+                    SonaraMotion.colorTween(220),
                     label = "tabText$index",
                 )
                 Box(

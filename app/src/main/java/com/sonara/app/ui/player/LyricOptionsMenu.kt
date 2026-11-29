@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.sonara.app.ui.player
 
+import com.sonara.app.ui.SonaraMotion
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
@@ -40,11 +42,11 @@ internal fun LyricOptionsMenu(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val progress = remember { Animatable(0f) }
-    val tint by animateColorAsState(monetTint, tween(1000), label = "lyricMenuMonet")
+    val tint by animateColorAsState(monetTint, SonaraMotion.colorTween(1000), label = "lyricMenuMonet")
     LaunchedEffect(expanded) {
         onExpandedChange(expanded)
         progress.animateTo(if (expanded) 1f else 0f,
-            spring(.88f, if (expanded) 360f else 430f, visibilityThreshold = .0005f))
+            SonaraMotion.standardSpring(visibilityThreshold = .0005f))
     }
     DisposableEffect(Unit) { onDispose { onExpandedChange(false) } }
     BackHandler(expanded) { expanded = false }

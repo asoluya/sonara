@@ -134,12 +134,12 @@ internal fun SongsToolbarMenu(
                 AnimatedVisibility(
                     visible = sortExpanded,
                     modifier = Modifier.fillMaxWidth(),
-                    enter = expandVertically(tween(300, easing = FastOutSlowInEasing), expandFrom = Alignment.Top) +
-                        fadeIn(tween(240)) + scaleIn(tween(300), initialScale = .9f, transformOrigin = TransformOrigin(.5f, 0f)),
-                    exit = shrinkVertically(tween(260, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Top) +
-                        fadeOut(tween(200)) + scaleOut(tween(260), targetScale = .9f, transformOrigin = TransformOrigin(.5f, 0f)),
+                    enter = expandVertically(SonaraMotion.standardSpring(), expandFrom = Alignment.Top) +
+                        fadeIn(SonaraMotion.fadeTween(240)) + scaleIn(SonaraMotion.standardSpring(), initialScale = .9f, transformOrigin = TransformOrigin(.5f, 0f)),
+                    exit = shrinkVertically(SonaraMotion.standardSpring(), shrinkTowards = Alignment.Top) +
+                        fadeOut(SonaraMotion.fadeTween(200)) + scaleOut(SonaraMotion.standardSpring(), targetScale = .9f, transformOrigin = TransformOrigin(.5f, 0f)),
                 ) {
-                    val blur by transition.animateFloat(transitionSpec = { tween(240) }, label = "sortOptionsBlur") { state ->
+                    val blur by transition.animateFloat(transitionSpec = { SonaraMotion.fadeTween(240) }, label = "sortOptionsBlur") { state ->
                         if (state == EnterExitState.Visible) 0f else 10f
                     }
                     Column(Modifier.fillMaxWidth().graphicsLayer {

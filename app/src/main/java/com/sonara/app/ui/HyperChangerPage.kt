@@ -273,7 +273,7 @@ internal fun GlassToolbarIconButton(
     val isOne = uiStyle == AppUiStyle.ONE
     val onePalette = if (isOne) rememberActiveOneUiPalette() else null
     val iconColor = if (isOne && onePalette != null) ComposeColor(onePalette.text) else MiuixTheme.colorScheme.onSurface
-    val glassAlpha by animateFloatAsState(collapsedFraction, tween(180), label = "toolbarButtonGlassAlpha")
+    val glassAlpha by animateFloatAsState(collapsedFraction, SonaraMotion.fadeTween(180), label = "toolbarButtonGlassAlpha")
     val glassSurface = if (isOne && onePalette != null) ComposeColor(onePalette.background) else MiuixTheme.colorScheme.surface
     InteractiveToolbarGlass(
         modifier = Modifier.padding(containerPadding).size(buttonSize),

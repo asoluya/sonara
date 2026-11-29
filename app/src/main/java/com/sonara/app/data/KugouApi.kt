@@ -31,6 +31,10 @@ data class KugouRank(val id: Long, val name: String, val artwork: String)
 
 data class KugouArtist(val id: Long, val name: String, val artwork: String, val songCount: Int = 0)
 
+/** One /user/playlist row: the parsed playlist plus the fields md3 uses to
+ * split created vs collected (see [KugouApi.userPlaylists]). */
+data class KugouUserPlaylist(val playlist: CloudPlaylist, val type: Int, val source: Int, val listCreateUserid: String)
+
 data class KugouRadio(val id: String, val name: String, val artwork: String, val description: String = "")
 
 /** Union VIP state from /user/vip/detail; [endTime] is the raw "yyyy-MM-dd HH:mm:ss" string. */
@@ -471,6 +475,74 @@ class KugouApi(
         parsePlaylists(list)
     }
 
+    /**
+     * The signed-in user's own Kugou playlists from /user/playlist (md3's
+     * getUserPlaylist: page/pagesize/userid over the same session cookie),
+     * split into (created, collected) with md3's favorites-page rule: an
+     * explicit list_create_userid wins; else type==0 && source!=2 counts as
+     * created, as do the 我喜欢 / 默认收藏 lists; everything else is
+     * collected. Rows parse through [parsePlaylists] (id = listid, the id
+     * /playlist/track/all takes), so they open through the shared
+     * cloud-playlist page unchanged.
+     */
+    suspend fun userPlaylists(pageSize: Int = 30): Pair<List<CloudPlaylist>, List<CloudPlaylist>> = withContext(Dispatchers.IO) {
+        if (!hasSession()) return@withContext Pair(emptyList(), emptyList())
+        val uid = userId()
+        val rows = mutableListOf<KugouUserPlaylist>()
+        var page = 1
+        while (page <= 5) {
+            val json = requestBlocking("user/playlist", mapOf(
+                "page" to "$page", "pagesize" to "$pageSize", "userid" to uid))
+            val data = json.optJSONObject("data") ?: json
+            val list = data.optJSONArray("info") ?: data.optJSONArray("list") ?: JSONArray()
+            if (list.length() == 0) break
+            for (i in 0 until list.length()) {
+                val raw = list.optJSONObject(i) ?: continue
+                val parsed = parsePlaylists(JSONArray().put(raw)).firstOrNull() ?: continue
+                val flat = flatten(raw)
+                rows += KugouUserPlaylist(parsed, flat.optInt("type", 0), flat.optInt("source", 0), flat.str("list_create_userid"))
+            }
+            if (list.length() < pageSize) break
+            page++
+        }
+        fun isCreated(row: KugouUserPlaylist): Boolean = when {
+            row.listCreateUserid.isNotBlank() -> row.listCreateUserid == uid
+            row.type == 0 && row.source != 2 -> true
+            row.playlist.name == "我喜欢" || row.playlist.name == "默认收藏" -> true
+            else -> false
+        }
+        val created = rows.filter(::isCreated)
+        val createdIds = created.mapTo(HashSet()) { it.playlist.id }
+        Pair(created.map { it.playlist }, rows.filterNot { it.playlist.id in createdIds }.map { it.playlist })
+    }
+
+    /**
+     * Creates a Kugou playlist via /playlist/add (md3's createPlaylist with
+     * type=0: list_create_listid stays "0" so the server assigns the id —
+     * passing a gid-derived id would create a mis-referenced shell list).
+     */
+    suspend fun createUserPlaylist(name: String): Boolean = withContext(Dispatchers.IO) {
+        if (!hasSession() || name.isBlank()) return@withContext false
+        val json = request("playlist/add", mapOf(
+            "name" to name, "type" to "0", "source" to "1", "is_pri" to "0",
+            "list_create_userid" to userId(), "list_create_listid" to "0"))
+        json.optInt("status", 0) == 1 || json.optInt("error_code", -1) == 0
+    }
+
+    /**
+     * The user's Kugou cloud-drive songs from /user/cloud (md3's
+     * getUserCloud: page/pagesize over the same session). Cloud rows carry
+     * hash + songname/filename like catalog rows, so [parseSongs] handles
+     * them (its filename fallback covers the "歌手 - 歌名.ext" form).
+     */
+    suspend fun userCloudSongs(page: Int = 1, pageSize: Int = 30): List<Song> = withContext(Dispatchers.IO) {
+        if (!hasSession()) return@withContext emptyList()
+        val json = requestBlocking("user/cloud", mapOf("page" to "$page", "pagesize" to "$pageSize"))
+        val data = json.optJSONObject("data") ?: json
+        val list = data.optJSONArray("list") ?: data.optJSONArray("info") ?: data.optJSONArray("songs") ?: JSONArray()
+        parseSongs(list)
+    }
+
     /** Daily recommended songs via /everyday/recommend (everyday_song_recommend). */
     suspend fun everydayRecommend(pageSize: Int = 30): List<Song> = withContext(Dispatchers.IO) {
         registerDevice()
@@ -885,7 +957,14 @@ class KugouApi(
         if (title.isBlank()) return@mapNotNull null
         val album = o.str("album_name", "AlbumName", "albumname")
         val albumId = o.str("album_id", "AlbumID", "albumid").toLongOrNull() ?: 0L
-        val artistId = o.str("artist_id", "SingerId", "singerid", "AuthorID").toLongOrNull() ?: 0L
+        // Most list payloads carry the singer id only inside the
+        // singerinfo/authors arrays (the same arrays singerNames reads the
+        // display name from); the flat keys below miss on those payloads and
+        // used to leave artistId = 0, which disabled artist navigation for
+        // the song everywhere (player action sheet, player page).
+        val flatArtistId = o.str("artist_id", "SingerId", "singerid", "singer_id", "AuthorID").toLongOrNull() ?: 0L
+        val credits = singerCredits(o)
+        val artistId = if (flatArtistId > 0L) flatArtistId else credits.firstOrNull()?.id ?: 0L
         val rawDuration = o.optLong("duration", o.optLong("Duration", o.optLong("timeLength", o.optLong("duration_128", 0L))))
         val durationMs = when {
             rawDuration <= 0L -> 0L
@@ -910,7 +989,27 @@ class KugouApi(
             provider = PROVIDER_KUGOU,
             vip = vip,
             sourceId = hash,
+            artists = credits,
         )
+    }
+
+    /** Per-singer credits (id + name) from the singerinfo/authors arrays. */
+    private fun singerCredits(o: JSONObject): List<SongArtist> {
+        for (key in listOf("singerinfo", "authors", "singers", "Singers")) {
+            val arr = o.optJSONArray(key) ?: continue
+            val credits = (0 until arr.length()).mapNotNull { j ->
+                val entry = arr.optJSONObject(j) ?: return@mapNotNull null
+                val name = entry.optString("name").ifBlank { entry.optString("author_name") }
+                if (name.isBlank()) return@mapNotNull null
+                SongArtist(
+                    entry.optLong("id", entry.optLong("author_id", 0L)),
+                    name,
+                    entry.optString("imgurl", entry.optString("avatar")).replace("{size}", "480"),
+                )
+            }
+            if (credits.isNotEmpty()) return credits
+        }
+        return emptyList()
     }
 
     private fun singerNames(o: JSONObject): String {

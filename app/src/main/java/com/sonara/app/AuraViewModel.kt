@@ -136,6 +136,12 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     var kugouAccount by mutableStateOf<CloudAccount?>(null); private set
     var kugouRecommended by mutableStateOf<List<CloudPlaylist>>(emptyList()); private set
     var kugouRanks by mutableStateOf<List<KugouRank>>(emptyList()); private set
+    /** r12 （我的 page): the user's own Kugou playlists, split by /user/playlist. */
+    var kugouCreatedPlaylists by mutableStateOf<List<CloudPlaylist>>(emptyList()); private set
+    var kugouCollectedPlaylists by mutableStateOf<List<CloudPlaylist>>(emptyList()); private set
+    var kugouCloudSongs by mutableStateOf<List<Song>>(emptyList()); private set
+    var kugouCloudLoaded by mutableStateOf(false); private set
+    var kugouCloudLoading by mutableStateOf(false); private set
     var kugouLoading by mutableStateOf(false); private set
     var kugouFailed by mutableStateOf(false); private set
     var kugouMessage by mutableStateOf(""); private set
@@ -166,10 +172,43 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 if (app.kugou.hasSession()) {
                     runCatching { app.kugou.account() }.getOrNull()?.let { kugouAccount = it }
                     kugouVip = runCatching { app.kugou.userVipDetail() }.getOrNull()
+                    runCatching { app.kugou.userPlaylists() }.getOrNull()?.let { (created, collected) ->
+                        kugouCreatedPlaylists = created; kugouCollectedPlaylists = collected
+                    }
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (generation == kugouGeneration) kugouFailed = true }
             finally { if (generation == kugouGeneration) kugouLoading = false }
+        }
+    }
+
+    /** Creates a Kugou playlist （我的 page's + entry), then reloads the user's playlist lists. */
+    fun createKugouPlaylist(name: String) {
+        if (name.isBlank() || !app.kugou.hasSession()) return
+        viewModelScope.launch {
+            runCatching { app.kugou.createUserPlaylist(name) }
+            runCatching { app.kugou.userPlaylists() }.getOrNull()?.let { (created, collected) ->
+                kugouCreatedPlaylists = created; kugouCollectedPlaylists = collected
+            }
+        }
+    }
+
+    /** Loads the Kugou cloud-drive songs once per session （我的云盘 page). */
+    fun loadKugouCloud() {
+        if (kugouCloudLoaded || kugouCloudLoading || !app.kugou.hasSession()) return
+        kugouCloudLoading = true
+        viewModelScope.launch {
+            try {
+                val all = mutableListOf<Song>()
+                for (page in 1..5) {
+                    val songs = runCatching { app.kugou.userCloudSongs(page) }.getOrNull() ?: break
+                    if (songs.isEmpty()) break
+                    all += songs
+                    if (songs.size < 30) break
+                }
+                kugouCloudSongs = all
+                kugouCloudLoaded = true
+            } finally { kugouCloudLoading = false }
         }
     }
 
@@ -226,6 +265,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         kugouGeneration++; kugouJob?.cancel(); kugouLoading = false
         app.kugou.clearSession()
         kugouAccount = null; kugouMessage = ""; kugouVip = null
+        kugouCreatedPlaylists = emptyList(); kugouCollectedPlaylists = emptyList()
+        kugouCloudSongs = emptyList(); kugouCloudLoaded = false
         controller?.let { player ->
             if (player.currentMediaItem?.mediaId?.startsWith("cloud:kugou:") == true) player.pause()
             for (index in player.mediaItemCount - 1 downTo 0) {
@@ -271,6 +312,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
         resetCloudPaging()
         kugouRecommended = emptyList(); kugouRanks = emptyList(); cloudBusy = false
+        kugouCreatedPlaylists = emptyList(); kugouCollectedPlaylists = emptyList()
+        kugouCloudSongs = emptyList(); kugouCloudLoaded = false
     }
     private var controller: MediaController? = null
     private val knownSongs = mutableMapOf<String, Song>()
@@ -885,14 +928,38 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val id = if (artist) song.artistId else song.albumId
         val title = if (artist) song.artist else song.album
         val nextKey = "${if (song.cloud) "cloud:" else ""}${if (artist) "artist" else "album"}:$id"
-        if (collection?.key == nextKey || song.cloud && id <= 0) return
+        if (collection?.key == nextKey) return
+        // Cloud songs with no catalog id used to dead-end here (the action
+        // sheet's artist row was disabled on exactly this condition). An
+        // artist with a name can still be resolved through the Kugou
+        // channel; cloud albums have no such fallback and keep dead-ending.
+        if (song.cloud && id <= 0 && !(artist && title.isNotBlank())) return
         if (!song.cloud) {
             val tracks = songs.filter { if (artist) if (id > 0) it.artistId == id else it.creditedArtists().any { credit -> credit.name.equals(title, true) }
                 else if (id > 0) it.albumId == id else it.album == title }
             pushCollection(MusicCollection(nextKey, title, song.artist, tracks, song.artwork), null)
         } else if (artist) {
             // Kugou artist pages are backed by /artist/audios; cloud album pages have no endpoint.
-            openKugouArtist(id, title, song.artwork)
+            if (id > 0) openKugouArtist(id, title, song.artwork)
+            else resolveKugouArtistByName(song, title)
+        }
+    }
+
+    /**
+     * Name fallback for cloud songs whose payload carried no singer id:
+     * resolve the singer through the Kugou artist search (singer id first
+     * class, name as the lookup key) and open the same artist page. An
+     * exact name match wins; otherwise the first hit is used. The shell
+     * pushes the collection route itself when the page lands.
+     */
+    private fun resolveKugouArtistByName(song: Song, name: String) {
+        if (!cloudEnabled) return
+        viewModelScope.launch {
+            val artists = runCatching { app.kugou.searchArtists(name, 0, 10).items }.getOrNull().orEmpty()
+            val match = artists.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: artists.firstOrNull()
+            if (match != null && match.id > 0) {
+                openKugouArtist(match.id, match.name, match.artwork.ifBlank { song.artwork })
+            }
         }
     }
     private fun pushCollection(value: MusicCollection, content: CloudPlaylistContent?) {

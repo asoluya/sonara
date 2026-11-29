@@ -143,11 +143,11 @@ fun SwitchPreference(title: String, summary: String? = null, checked: Boolean, e
 @Composable
 fun BlurAnimatedVisibility(visible: Boolean, label: String, content: @Composable () -> Unit) {
     val transition = updateTransition(visible, label = label)
-    val blur by transition.animateFloat(transitionSpec = { tween(220) }, label = "blur") { if (it) 0f else 8f }
+    val blur by transition.animateFloat(transitionSpec = { SonaraMotion.fadeTween(220) }, label = "blur") { if (it) 0f else 8f }
     transition.AnimatedVisibility(
         visible = { it },
-        enter = fadeIn(tween(220)) + expandVertically(tween(220)),
-        exit = fadeOut(tween(220)) + shrinkVertically(tween(220)),
+        enter = fadeIn(SonaraMotion.fadeTween(220)) + expandVertically(SonaraMotion.standardSpring()),
+        exit = fadeOut(SonaraMotion.fadeTween(220)) + shrinkVertically(SonaraMotion.standardSpring()),
     ) {
         Box(Modifier.blur(blur.dp)) {
             content()

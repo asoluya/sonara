@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.sonara.app.ui.player
 
+import com.sonara.app.ui.SonaraMotion
+
 import android.graphics.Matrix
 import android.net.Uri
 import android.view.TextureView
@@ -109,7 +111,7 @@ internal fun AnimatedMotionCoverVideo(
 
     val videoAlpha by animateFloatAsState(
         targetValue = if (firstFrameRendered) 1f else 0f,
-        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        animationSpec = SonaraMotion.fadeTween(260),
         label = "motionCoverVideoAlpha",
     )
     val effectiveAlpha = (videoAlpha * visibleAlpha).coerceIn(0f, 1f)

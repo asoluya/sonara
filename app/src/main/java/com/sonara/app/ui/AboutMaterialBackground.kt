@@ -41,7 +41,7 @@ internal fun AboutMaterialBackground(modifier: Modifier = Modifier, monetEnabled
             lerp(scheme.surface, scheme.primary, if (dark) .40f else .22f),
         )
         val animated = targets.mapIndexed { index, target ->
-            animateColorAsState(target, tween(600), label = "aboutMonetColor$index").value
+            animateColorAsState(target, SonaraMotion.colorTween(600), label = "aboutMonetColor$index").value
         }
         remember(animated) {
             FloatArray(16).apply {

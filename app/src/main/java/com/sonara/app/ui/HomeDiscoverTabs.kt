@@ -2,6 +2,7 @@
 package com.sonara.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,9 +32,10 @@ import androidx.compose.ui.unit.dp
 import com.sonara.app.AuraViewModel
 import com.sonara.app.data.Song
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** Discover tabs of the home page （推荐 / 电台）, fed by the Kugou cloud endpoints. */
+/** Discover tabs of the home page （推荐 / 排行 / 电台）, fed by the Kugou cloud endpoints. */
 
 @Composable
 private fun DiscoverSectionTitle(title: String) {
@@ -154,6 +160,60 @@ internal fun HomeRecommendTab(model: AuraViewModel, padding: PaddingValues) {
             }
         }
     }
+}
+
+/**
+ * The Kugou charts group, held by the home 顶栏's 排行 tab (r12). The rows
+ * are the cloud hub's former charts rows verbatim — same model state, same
+ * take(12), rows open the same rank detail via
+ * [AuraViewModel.openKugouRank] — but rankings now have exactly one home:
+ * the hub's own charts section was deleted in the same round.
+ */
+@Composable
+internal fun KugouRanksGroup(model: AuraViewModel) {
+    Group(tr("kugou_charts", "酷狗排行榜")) {
+        model.kugouRanks.take(12).forEach { rank ->
+            ArrowPreference(title = rank.name, summary = tr("kugou_music", "酷狗音乐"),
+                onClick = { model.openKugouRank(rank) },
+                startAction = { Artwork(rank.artwork, Modifier.padding(end = 12.dp).size(48.dp), cornerRadius = ListArtworkCornerRadius) })
+        }
+    }
+}
+
+@Composable
+internal fun HomeRankingTab(model: AuraViewModel, padding: PaddingValues) {
+    var showKugouLogin by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (model.kugouRanks.isEmpty()) model.refreshKugou() }
+    LazyColumn(
+        Modifier.fillMaxWidth(),
+        contentPadding = padding,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (model.kugouRanks.isNotEmpty()) {
+            item("ranks") {
+                Box(Modifier.padding(horizontal = 16.dp)) { KugouRanksGroup(model) }
+            }
+        } else if (model.kugouAccount == null) {
+            item("ranks_empty") {
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    Group(tr("kugou_music", "酷狗音乐")) {
+                        if (model.kugouFailed) Text(model.kugouMessage.ifBlank { tr("kugou_request_failed", "酷狗请求失败，请检查网络") }, Modifier.padding(20.dp))
+                        else Preference(tr("kugou_login_required", "请先登录酷狗音乐")) { showKugouLogin = true }
+                    }
+                }
+            }
+        } else {
+            item("ranks_empty") {
+                Text(
+                    tr("home_ranks_empty", "暂无榜单数据"),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+                )
+            }
+        }
+    }
+    if (showKugouLogin) KugouLoginDialog(model) { showKugouLogin = false }
 }
 
 @Composable

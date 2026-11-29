@@ -755,7 +755,7 @@ internal fun OneUiSegmentedTabs(
                     val isSelected = index == currentIndex
                     val bg by animateColorAsState(
                         targetValue = if (isSelected) Color(palette.segmentThumb) else Color.Transparent,
-                        animationSpec = tween(180),
+                        animationSpec = SonaraMotion.colorTween(180),
                         label = "oneTabItemBg",
                     )
                     Box(
@@ -859,12 +859,12 @@ internal fun OneUiCheckbox(
     val haptics = LocalHapticFeedback.current
     val fill by animateColorAsState(
         targetValue = if (checked) Color(palette.accentDeep) else Color.Transparent,
-        animationSpec = tween(160),
+        animationSpec = SonaraMotion.colorTween(160),
         label = "oneCheckFill",
     )
     val border by animateColorAsState(
         targetValue = if (checked) Color(palette.accentDeep) else Color(palette.subText),
-        animationSpec = tween(160),
+        animationSpec = SonaraMotion.colorTween(160),
         label = "oneCheckBorder",
     )
     val scale by animateFloatAsState(
@@ -935,7 +935,7 @@ internal fun OneUiTextField(
     val shape = RoundedCornerShape(cornerRadius)
     val borderColor by animateColorAsState(
         targetValue = if (focused) Color(palette.accentDeep) else Color.Transparent,
-        animationSpec = tween(160),
+        animationSpec = SonaraMotion.colorTween(160),
         label = "oneFieldBorder",
     )
     val showTopLabel = label.isNotBlank() && (!useLabelAsPlaceholder || value.isNotEmpty() || focused)

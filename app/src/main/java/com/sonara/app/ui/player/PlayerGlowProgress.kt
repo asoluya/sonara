@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.sonara.app.ui.player
 
+import com.sonara.app.ui.SonaraMotion
+
 import android.graphics.BlurMaskFilter
 import android.graphics.LinearGradient
 import android.graphics.Shader
@@ -184,7 +186,7 @@ internal fun GlowProgressSlider(
 
     val oneWaveScale by animateFloatAsState(
         targetValue = if (style == GlowProgressStyle.ONE && playing && enabled) 1f else 0.14f,
-        animationSpec = tween(360, easing = FastOutSlowInEasing),
+        animationSpec = SonaraMotion.standardSpring(),
         label = "oneGlowWaveScale",
     )
     val hyperThickness by animateDpAsState(

@@ -222,7 +222,7 @@ fun LocalSettingsPage(model: AuraViewModel, padding: PaddingValues) {
     }
 }
 
-/** 首页横幅样式、图片、高度及液态玻璃材质参数设置项，本地与云端页面共用。 */
+/** 首页横幅样式、图片、高度及液态玻璃材质参数设置项，本地与我的页面共用。 */
 @Composable
 internal fun HomeBannerSettings(model: AuraViewModel, target: HomeBannerTarget) {
     val settings = model.settings.value

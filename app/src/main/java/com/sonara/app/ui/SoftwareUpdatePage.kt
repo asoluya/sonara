@@ -422,6 +422,8 @@ internal fun UpdateToolbarButton(
             onDrag = { size, amount ->
                 updateValue((targetValue + amount.x / size.width.coerceAtLeast(1)).coerceIn(-1f, 1f))
             },
+            valueDampingRatio = SonaraMotion.SMALL_DAMPING,
+            valueStiffness = SonaraMotion.SMALL_STIFFNESS,
         )
     }
     val highlight = remember(animationScope) {

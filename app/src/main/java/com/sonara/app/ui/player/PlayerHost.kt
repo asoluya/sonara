@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.sonara.app.ui.player
 
+import com.sonara.app.ui.SonaraMotion
+
 import com.sonara.app.ui.AuraMoreHorizontalIcon
 import android.media.AudioManager
 import androidx.activity.compose.BackHandler
@@ -165,7 +167,7 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
         if (!gesturing && !shareOpening) lyricProgress.animateTo(if (compactOpen) 1f else 0f, spring(.86f, 280f, visibilityThreshold = .0005f))
     }
     LaunchedEffect(queueOpen, lyricsOpen) {
-        queueBlend.animateTo(if (queueOpen) 1f else 0f, tween(280, easing = FastOutSlowInEasing))
+        queueBlend.animateTo(if (queueOpen) 1f else 0f, SonaraMotion.standardSpring())
     }
     LaunchedEffect(restoreLyricsRequest) {
         if (restoreLyricsRequest > 0) {
@@ -303,7 +305,7 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             prepareBackground = true
         }
     }
-    val hostAlpha by animateFloatAsState(if (miniVisible || open) 1f else 0f, tween(280, easing = FastOutSlowInEasing), label = "playerHostVisibility")
+    val hostAlpha by animateFloatAsState(if (miniVisible || open) 1f else 0f, SonaraMotion.fadeTween(280), label = "playerHostVisibility")
     val chromeExitDistance = PlayerNavigationGeometry.barHeight +
         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
     BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
@@ -410,7 +412,7 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
                                 miniSwipeOffset.snapTo(offset)
                                 miniDrag.reset()
                                 miniSwipeOffset.animateTo(if (changeTrack) direction * screenWidthPx else 0f,
-                                    tween(180, easing = FastOutSlowInEasing))
+                                    SonaraMotion.standardSpring())
                                 if (changeTrack) { if (direction > 0) model.next() else model.previous() }
                             } finally {
                                 miniDrag.reset()
@@ -631,7 +633,7 @@ private fun FullPlayer(model: AuraViewModel, progress: Float, expansion: State<F
         }
     }
     LaunchedEffect(lyricsOpen, active) { lastInteraction = if (lyricsOpen && active) 0L else android.os.SystemClock.uptimeMillis() }
-    val controlsVisibility by animateFloatAsState(if (immersive) 0f else 1f, tween(280, easing = FastOutSlowInEasing), label = "immersiveControls")
+    val controlsVisibility by animateFloatAsState(if (immersive) 0f else 1f, SonaraMotion.fadeTween(280), label = "immersiveControls")
     val shareActive = shareTransition?.active == true
     val shareP = if (shareActive) shareTransition.progress.coerceIn(0f, 1f) else 0f
     val shareChromeAlpha = if (shareActive) 1f - lyricShareSmoothStep(0f, .82f, shareP) else 1f
@@ -687,7 +689,7 @@ private fun FullPlayer(model: AuraViewModel, progress: Float, expansion: State<F
         LaunchedEffect(m.activeCoverTheme, active, tiledWallDragging, p < 0.05f) {
             if (m.activeCoverTheme != CoverTheme.TILED || !active) tiledWallDragging = false
             val target = if (m.activeCoverTheme == CoverTheme.TILED && active && tiledWallDragging && p < 0.05f) 0f else 1f
-            tiledChromeVis.animateTo(target, tween(180))
+            tiledChromeVis.animateTo(target, SonaraMotion.fadeTween(180))
         }
 
         if (m.glassCardRect != null && chromeVisible) {
@@ -791,6 +793,7 @@ private fun FullPlayer(model: AuraViewModel, progress: Float, expansion: State<F
             onTextHeightChange = { textHeight = it },
             queueBlend = queueBlend,
             onMore = onMore,
+            onOpenArtist = { model.openSongArtist(song); onOpenChange(false) },
             onLyricMenuExpanded = onLyricMenuExpanded,
         )
     }
@@ -1197,7 +1200,7 @@ private fun FullPlayerGlassCardLayer(
     val isLightGlass = !LocalPlayerSurfaceStyle.current.isDark
     val touchLight by animateFloatAsState(
         if (useFullscreenGlass && touchInside) .19f else 0f,
-        tween(if (touchInside) 100 else 320),
+        SonaraMotion.fadeTween(if (touchInside) 100 else 320),
         label = "playerCardTouchLight",
     )
     val cardMaterial = if (useFullscreenGlass) {
@@ -1955,6 +1958,7 @@ private fun FullPlayerMetadataAndActionsLayer(
     onTextHeightChange: (Int) -> Unit,
     queueBlend: Float,
     onMore: () -> Unit,
+    onOpenArtist: () -> Unit,
     onLyricMenuExpanded: (Boolean) -> Unit,
 ) {
     val landscapeGeom = m.landscapeGeom
@@ -2096,6 +2100,15 @@ private fun FullPlayerMetadataAndActionsLayer(
             }
             .blur(m.shareChromeBlur + if (landscapeGeom != null || m.usesStageDock) ((1f - landscapeMetaChrome) * (if (m.coverflowActive) 6f else 14f)).dp else 0.dp),
     ) {
+        // r12: the metadata block's tap layer is split into a title zone and
+        // an artist zone (weights follow the 25sp/21sp line heights). The
+        // artist zone opens the song's artist page when fully expanded —
+        // it used to share the block's expand/lyrics click, so tapping the
+        // singer's name never navigated anywhere. In the mini state both
+        // zones keep the shared expand click.
+        val metaClickEnabled = !m.shareActive && !tiledWallDragging && landscapeMetaChrome > 0.1f &&
+            (!m.usesStageDock || m.coverflowSharedVis > 0.5f)
+        val artistNavEnabled = metaClickEnabled && m.e > 0.5f && mixVisual == null && song.artist.isNotBlank()
         Column(
             Modifier
                 .fillMaxWidth()
@@ -2165,16 +2178,30 @@ private fun FullPlayerMetadataAndActionsLayer(
                 )
             }
         }
-        Box(
-            Modifier
-                .matchParentSize()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    enabled = !m.shareActive && !tiledWallDragging && landscapeMetaChrome > 0.1f && (!m.usesStageDock || m.coverflowSharedVis > 0.5f),
-                    onClick = m.sharedClick,
-                ),
-        )
+        Column(Modifier.matchParentSize()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(25f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        enabled = metaClickEnabled,
+                        onClick = m.sharedClick,
+                    ),
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(21f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        enabled = metaClickEnabled,
+                        onClick = { if (artistNavEnabled) onOpenArtist() else m.sharedClick() },
+                    ),
+            )
+        }
     }
 
     if (m.alpha > 0f) {
@@ -2976,9 +3003,9 @@ private fun QueueSwipeRow(
                         if (amount < 0f || offset.value < -1f) { change.consume(); scope.launch { offset.snapTo((offset.value + amount).coerceIn(-deleteWidth, 0f)) } }
                     },
                     onDragEnd = {
-                        scope.launch { if (offset.value <= -deleteWidth * .78f) { offset.animateTo(-deleteWidth, spring(.78f, 520f)); model.removeQueue(currentIndex) } else offset.animateTo(0f, spring(.82f, 380f)) }
+                        scope.launch { if (offset.value <= -deleteWidth * .78f) { offset.animateTo(-deleteWidth, SonaraMotion.standardSpring()); model.removeQueue(currentIndex) } else offset.animateTo(0f, SonaraMotion.standardSpring()) }
                     },
-                    onDragCancel = { scope.launch { offset.animateTo(0f, spring(.82f, 380f)) } },
+                    onDragCancel = { scope.launch { offset.animateTo(0f, SonaraMotion.standardSpring()) } },
                 )
             }.clickable(enabled = !dragging) { if (offset.value > -1f) model.queueTo(currentIndex) }
             .padding(vertical = 6.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -3107,7 +3134,7 @@ private fun PlayerQueue(
             settlingId = id
             scope.launch {
                 settlingOffset.snapTo(settledFrom)
-                settlingOffset.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 420f))
+                settlingOffset.animateTo(0f, SonaraMotion.standardSpring())
                 if (settlingId == id) settlingId = null
             }
         }
@@ -3142,24 +3169,21 @@ private fun PlayerQueue(
             }
             val dragScale by animateFloatAsState(
                 targetValue = if (isDragging) 1.02f else 1f,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
+                animationSpec = SonaraMotion.standardSpring(),
                 label = "queue_drag_scale_${item.id}",
             )
             val dragAlpha by animateFloatAsState(
                 targetValue = if (isDragging) 0.98f else 1f,
-                animationSpec = tween(150),
+                animationSpec = SonaraMotion.fadeTween(150),
                 label = "queue_drag_alpha_${item.id}",
             )
             val placementModifier = if (isDragging) {
                 Modifier
             } else {
                 Modifier.animateItem(
-                    fadeInSpec = tween(220),
-                    fadeOutSpec = tween(200),
-                    placementSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
+                    fadeInSpec = SonaraMotion.fadeTween(220),
+                    fadeOutSpec = SonaraMotion.fadeTween(200),
+                    placementSpec = SonaraMotion.placementSpring(),
                 )
             }
             val current = if (draggingId != null || pendingExpectedKeys != null) {
@@ -3270,7 +3294,7 @@ private fun Modifier.playerSurfaceClick(onClick: () -> Unit, shape: Shape = Rect
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
-    val feedback by animateFloatAsState(if (pressed) .14f else if (hovered) .07f else 0f, tween(120), label = "playerSurfaceFeedback")
+    val feedback by animateFloatAsState(if (pressed) .14f else if (hovered) .07f else 0f, SonaraMotion.fadeTween(120), label = "playerSurfaceFeedback")
     return clickable(interactionSource = interactions, indication = null, role = Role.Button, onClick = onClick)
         .drawWithContent {
             drawContent()

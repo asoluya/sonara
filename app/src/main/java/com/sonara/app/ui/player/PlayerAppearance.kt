@@ -1,5 +1,7 @@
 package com.sonara.app.ui.player
 
+import com.sonara.app.ui.SonaraMotion
+
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
@@ -137,7 +139,7 @@ internal fun PlayerThemeBackground(
                 loadedArtwork = artwork
                 if (backgroundVisible && previousBackground != null) {
                     artworkBlend.snapTo(0f)
-                    artworkBlend.animateTo(1f, tween(400))
+                    artworkBlend.animateTo(1f, SonaraMotion.fadeTween(400))
                 }
                 previousBackground = null
             }
@@ -164,7 +166,7 @@ internal fun PlayerThemeBackground(
             loadedArtwork = artwork
             if (backgroundVisible && previousBackground != null) {
                 artworkBlend.snapTo(0f)
-                artworkBlend.animateTo(1f, tween(400))
+                artworkBlend.animateTo(1f, SonaraMotion.fadeTween(400))
             }
             previousBackground = null
         }
@@ -196,7 +198,7 @@ internal fun PlayerThemeBackground(
     val oklabAmbient = remember(useOklab, effectiveSeed, isDark, oklabPaletteIndex) {
         if (useOklab) com.sonara.app.ui.OklabThemeEngine.generatePlayerAmbient(effectiveSeed, isDark, oklabPaletteIndex) else null
     }
-    val backgroundSpec: FiniteAnimationSpec<Float> = if (visible) tween(220) else snap()
+    val backgroundSpec: FiniteAnimationSpec<Float> = if (visible) SonaraMotion.fadeTween(220) else snap()
     val blur by animateFloatAsState(config.blurRadius, backgroundSpec, label = "playerBackgroundBlur")
     val materialMix by animateFloatAsState((config.materialColorMix / 100f).coerceIn(0f, 1f), backgroundSpec, label = "playerMaterialMix")
     val baseSpatialWeight = if (config.spatialLyrics) (compactProgress * (1f - queueBlend)).coerceIn(0f, 1f) else 0f
@@ -220,7 +222,7 @@ internal fun PlayerThemeBackground(
                     }
                 },
         ) {
-        Crossfade(config.theme to config.materialBackground, animationSpec = if (visible) tween(380) else snap(), label = "playerTheme") { (theme, materialBg) ->
+        Crossfade(config.theme to config.materialBackground, animationSpec = if (visible) SonaraMotion.fadeTween(380) else snap(), label = "playerTheme") { (theme, materialBg) ->
             val materialMode = theme == PlayerTheme.MATERIAL
             val oneUiMode = theme == PlayerTheme.ONE && oneUi != null
             val baseColor = when {

@@ -202,12 +202,12 @@ fun SongRow(
     fun SelectionLeading() {
         AnimatedVisibility(
             visible = selectionMode,
-            enter = expandHorizontally(tween(240, easing = FastOutSlowInEasing), expandFrom = Alignment.Start) +
-                fadeIn(tween(200)) +
-                scaleIn(tween(240), initialScale = 0.78f),
-            exit = shrinkHorizontally(tween(220, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Start) +
-                fadeOut(tween(160)) +
-                scaleOut(tween(220), targetScale = 0.78f),
+            enter = expandHorizontally(SonaraMotion.smallSpring(), expandFrom = Alignment.Start) +
+                fadeIn(SonaraMotion.fadeTween(200)) +
+                scaleIn(SonaraMotion.smallSpring(), initialScale = 0.78f),
+            exit = shrinkHorizontally(SonaraMotion.smallSpring(), shrinkTowards = Alignment.Start) +
+                fadeOut(SonaraMotion.fadeTween(160)) +
+                scaleOut(SonaraMotion.smallSpring(), targetScale = 0.78f),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AuraCheckbox(
@@ -224,12 +224,12 @@ fun SongRow(
     fun TrailingActions(buttonSize: Dp, iconSize: Dp, moreTint: Color, dragTint: Color) {
         AnimatedVisibility(
             visible = !selectionMode,
-            enter = expandHorizontally(tween(240, easing = FastOutSlowInEasing), expandFrom = Alignment.End) +
-                fadeIn(tween(200)) +
-                scaleIn(tween(240), initialScale = 0.8f),
-            exit = shrinkHorizontally(tween(200, easing = FastOutSlowInEasing), shrinkTowards = Alignment.End) +
-                fadeOut(tween(160)) +
-                scaleOut(tween(200), targetScale = 0.8f),
+            enter = expandHorizontally(SonaraMotion.smallSpring(), expandFrom = Alignment.End) +
+                fadeIn(SonaraMotion.fadeTween(200)) +
+                scaleIn(SonaraMotion.smallSpring(), initialScale = 0.8f),
+            exit = shrinkHorizontally(SonaraMotion.smallSpring(), shrinkTowards = Alignment.End) +
+                fadeOut(SonaraMotion.fadeTween(160)) +
+                scaleOut(SonaraMotion.smallSpring(), targetScale = 0.8f),
         ) {
             IconButton(onClick = { openActions(SongActionRequest(song, backdrop, onLongAction)) }, modifier = Modifier.size(buttonSize)) {
                 Image(AuraMoreHorizontalIcon, tr("more", "更多"), Modifier.size(iconSize), colorFilter = ColorFilter.tint(moreTint))
@@ -238,12 +238,12 @@ fun SongRow(
         if (showDragHandle) {
             AnimatedVisibility(
                 visible = selectionMode,
-                enter = expandHorizontally(tween(240, easing = FastOutSlowInEasing), expandFrom = Alignment.End) +
-                    fadeIn(tween(200)) +
-                    scaleIn(tween(240), initialScale = 0.8f),
-                exit = shrinkHorizontally(tween(200, easing = FastOutSlowInEasing), shrinkTowards = Alignment.End) +
-                    fadeOut(tween(160)) +
-                    scaleOut(tween(200), targetScale = 0.8f),
+                enter = expandHorizontally(SonaraMotion.smallSpring(), expandFrom = Alignment.End) +
+                    fadeIn(SonaraMotion.fadeTween(200)) +
+                    scaleIn(SonaraMotion.smallSpring(), initialScale = 0.8f),
+                exit = shrinkHorizontally(SonaraMotion.smallSpring(), shrinkTowards = Alignment.End) +
+                    fadeOut(SonaraMotion.fadeTween(160)) +
+                    scaleOut(SonaraMotion.smallSpring(), targetScale = 0.8f),
             ) {
                 Box(
                     modifier = Modifier
@@ -271,7 +271,7 @@ fun SongRow(
                 isCurrent -> Color(palette.chip).copy(alpha = 0.72f)
                 else -> Color.Transparent
             }
-            val rowBg by animateColorAsState(targetBg, tween(180), label = "oneRowBg")
+            val rowBg by animateColorAsState(targetBg, SonaraMotion.colorTween(180), label = "oneRowBg")
             val titleColor = if (isCurrent) Color(palette.accentDeep) else Color(palette.text)
             val subColor = Color(palette.subText)
             Row(
@@ -329,7 +329,7 @@ fun SongRow(
                 isCurrent -> scheme.secondaryContainer
                 else -> Color.Transparent
             }
-            val rowBg by animateColorAsState(targetBg, tween(180), label = "materialRowBg")
+            val rowBg by animateColorAsState(targetBg, SonaraMotion.colorTween(180), label = "materialRowBg")
             val titleColor = if (isCurrent) scheme.onSecondaryContainer else scheme.onSurface
             val subColor = if (isCurrent) scheme.onSecondaryContainer.copy(alpha = 0.78f) else scheme.onSurfaceVariant
             val vipTint = if (isCurrent) scheme.onSecondaryContainer else scheme.primary
@@ -388,7 +388,7 @@ fun SongRow(
     } else {
         Color.Transparent
     }
-    val hyperRowBg by animateColorAsState(hyperTargetBg, tween(180), label = "hyperRowBg")
+    val hyperRowBg by animateColorAsState(hyperTargetBg, SonaraMotion.colorTween(180), label = "hyperRowBg")
     Row(
         Modifier
             .fillMaxWidth()
@@ -986,8 +986,8 @@ internal fun PlaylistHeaderSearchBar(
         }
         AnimatedVisibility(
             visible = searchActive,
-            enter = fadeIn(tween(220)) + expandHorizontally(expandFrom = Alignment.End),
-            exit = fadeOut(tween(180)) + shrinkHorizontally(shrinkTowards = Alignment.End),
+            enter = fadeIn(SonaraMotion.fadeTween(220)) + expandHorizontally(expandFrom = Alignment.End),
+            exit = fadeOut(SonaraMotion.fadeTween(180)) + shrinkHorizontally(shrinkTowards = Alignment.End),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.width(CouiSearchBarDefaults.cancelGap))
@@ -1407,7 +1407,7 @@ internal fun CollectionPage(
             settlingKey = key
             scope.launch {
                 settlingOffset.snapTo(settledFrom)
-                settlingOffset.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 420f))
+                settlingOffset.animateTo(0f, SonaraMotion.standardSpring())
                 if (settlingKey == key) settlingKey = null
             }
         }
@@ -1514,12 +1514,9 @@ internal fun CollectionPage(
                         Modifier
                     } else {
                         Modifier.animateItem(
-                            fadeInSpec = tween(220),
-                            fadeOutSpec = tween(200),
-                            placementSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
+                            fadeInSpec = SonaraMotion.fadeTween(220),
+                            fadeOutSpec = SonaraMotion.fadeTween(200),
+                            placementSpec = SonaraMotion.placementSpring(),
                         )
                     }
                     var rowCoords by remember(song.key) { mutableStateOf<LayoutCoordinates?>(null) }
@@ -1705,12 +1702,12 @@ internal fun CollectionPage(
             val isDragging = draggingKey == activeSong.key
             val dragScale by animateFloatAsState(
                 targetValue = if (isDragging) 1.025f else 1f,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
+                animationSpec = SonaraMotion.standardSpring(),
                 label = "playlist_floating_scale",
             )
             val dragElevation by animateDpAsState(
                 targetValue = if (isDragging) 12.dp else 0.dp,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+                animationSpec = SonaraMotion.standardSpring(),
                 label = "playlist_floating_elevation",
             )
             val slotWidthDp = with(density) { activeSlotWidthPx.toDp() }
@@ -1775,7 +1772,7 @@ private fun RankSongRow(
     val haptics = LocalHapticFeedback.current
     val rowBg by animateColorAsState(
         targetValue = if (selectionMode && selected) MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.38f) else Color.Transparent,
-        animationSpec = tween(180),
+        animationSpec = SonaraMotion.colorTween(180),
         label = "rankRowBg",
     )
     val interactionModifier = if (onLongPress != null) {
@@ -1803,12 +1800,12 @@ private fun RankSongRow(
     ) {
         AnimatedVisibility(
             visible = selectionMode,
-            enter = expandHorizontally(tween(240, easing = FastOutSlowInEasing), expandFrom = Alignment.Start) +
-                fadeIn(tween(200)) +
-                scaleIn(tween(240), initialScale = 0.78f),
-            exit = shrinkHorizontally(tween(220, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Start) +
-                fadeOut(tween(160)) +
-                scaleOut(tween(220), targetScale = 0.78f),
+            enter = expandHorizontally(SonaraMotion.smallSpring(), expandFrom = Alignment.Start) +
+                fadeIn(SonaraMotion.fadeTween(200)) +
+                scaleIn(SonaraMotion.smallSpring(), initialScale = 0.78f),
+            exit = shrinkHorizontally(SonaraMotion.smallSpring(), shrinkTowards = Alignment.Start) +
+                fadeOut(SonaraMotion.fadeTween(160)) +
+                scaleOut(SonaraMotion.smallSpring(), targetScale = 0.78f),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AuraCheckbox(
@@ -1837,12 +1834,12 @@ private fun RankSongRow(
         Text("${song.playCount} ${tr("play_count", "次")}", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         AnimatedVisibility(
             visible = !selectionMode,
-            enter = expandHorizontally(tween(240, easing = FastOutSlowInEasing), expandFrom = Alignment.End) +
-                fadeIn(tween(200)) +
-                scaleIn(tween(240), initialScale = 0.8f),
-            exit = shrinkHorizontally(tween(200, easing = FastOutSlowInEasing), shrinkTowards = Alignment.End) +
-                fadeOut(tween(160)) +
-                scaleOut(tween(200), targetScale = 0.8f),
+            enter = expandHorizontally(SonaraMotion.smallSpring(), expandFrom = Alignment.End) +
+                fadeIn(SonaraMotion.fadeTween(200)) +
+                scaleIn(SonaraMotion.smallSpring(), initialScale = 0.8f),
+            exit = shrinkHorizontally(SonaraMotion.smallSpring(), shrinkTowards = Alignment.End) +
+                fadeOut(SonaraMotion.fadeTween(160)) +
+                scaleOut(SonaraMotion.smallSpring(), targetScale = 0.8f),
         ) {
             IconButton(onClick = { openActions(SongActionRequest(song, backdrop)) }, modifier = Modifier.size(44.dp)) {
                 Image(AuraMoreHorizontalIcon, tr("more", "更多"), Modifier.size(22.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary))

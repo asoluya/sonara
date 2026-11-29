@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.sonara.app.ui.player
 
+import com.sonara.app.ui.SonaraMotion
+
 import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
@@ -450,8 +452,8 @@ internal fun LyricShareRoute(model: AuraViewModel, onBack: () -> Unit, isActive:
         AnimatedContent(
             targetState = generated,
             transitionSpec = {
-                (fadeIn(tween(220, easing = FastOutSlowInEasing)) + scaleIn(tween(220), initialScale = .98f))
-                    .togetherWith(fadeOut(tween(170)))
+                (fadeIn(SonaraMotion.fadeTween(220)) + scaleIn(SonaraMotion.pageSpring(), initialScale = .98f))
+                    .togetherWith(fadeOut(SonaraMotion.fadeTween(170)))
             },
             modifier = Modifier.fillMaxSize(),
             label = "lyricShareSteps",
@@ -1093,10 +1095,10 @@ private fun SelectLyricsStep(
                                 val checked = index in selected
                                 val highlight by animateColorAsState(
                                     if (checked) MiuixTheme.colorScheme.primary.copy(alpha = .14f) else Color.Transparent,
-                                    tween(200),
+                                    SonaraMotion.colorTween(200),
                                     label = "lyricRowBg",
                                 )
-                                val checkScale by animateFloatAsState(if (checked) 1f else .85f, tween(200), label = "lyricRowCheck")
+                                val checkScale by animateFloatAsState(if (checked) 1f else .85f, SonaraMotion.smallSpring(), label = "lyricRowCheck")
                                 val rowTracker = if (index == initialIndex) {
                                     Modifier.onGloballyPositioned { coords ->
                                         if (transition?.active == true) transition.targetRowBounds = coords.boundsInWindow()
@@ -1275,9 +1277,9 @@ private fun SharePosterStep(
                     }
                     androidx.compose.animation.AnimatedVisibility(
                         visible = activeTemplate.lightPaper,
-                        enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-                            scaleIn(tween(240, easing = FastOutSlowInEasing), initialScale = 0.85f),
-                        exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.85f),
+                        enter = fadeIn(SonaraMotion.fadeTween(240)) +
+                            scaleIn(SonaraMotion.smallSpring(), initialScale = 0.85f),
+                        exit = fadeOut(SonaraMotion.fadeTween(180)) + scaleOut(SonaraMotion.smallSpring(), targetScale = 0.85f),
                         modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
                     ) {
                         InteractiveToolbarGlass(
@@ -1291,8 +1293,8 @@ private fun SharePosterStep(
                                 AnimatedContent(
                                     targetState = paperDarkMode,
                                     transitionSpec = {
-                                        (fadeIn(tween(220)) + scaleIn(tween(240, easing = FastOutSlowInEasing), initialScale = 0.78f))
-                                            .togetherWith(fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.78f))
+                                        (fadeIn(SonaraMotion.fadeTween(220)) + scaleIn(SonaraMotion.smallSpring(), initialScale = 0.78f))
+                                            .togetherWith(fadeOut(SonaraMotion.fadeTween(160)) + scaleOut(SonaraMotion.smallSpring(), targetScale = 0.78f))
                                     },
                                     label = "paperDarkModeIcon",
                                 ) { isDark ->

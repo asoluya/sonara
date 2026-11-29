@@ -172,8 +172,8 @@ fun ThemePage(model: AuraViewModel, padding: PaddingValues) {
                     model.updateSettings { it.copy(colorExtractionMode = nextMode) }
                 }
                 AnimatedVisibility(value.dynamicColorEnabled,
-                    enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = .96f),
-                    exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = .96f)) {
+                    enter = fadeIn(SonaraMotion.fadeTween(180)) + scaleIn(SonaraMotion.smallSpring(), initialScale = .96f),
+                    exit = fadeOut(SonaraMotion.fadeTween(140)) + scaleOut(SonaraMotion.smallSpring(), targetScale = .96f)) {
                     Column {
                         GlassDropdownPreference(tr("color_theme", "颜色主题"), colorNames, colorIds.indexOf(value.color).coerceAtLeast(0), backdrop = LocalToolbarBackdrop.current) { index ->
                             model.settings.previewColor = null
@@ -183,14 +183,14 @@ fun ThemePage(model: AuraViewModel, padding: PaddingValues) {
                             tr("palette_expressive", "丰富表现"), tr("palette_rainbow", "彩虹"), tr("palette_fruit", "水果沙拉"), tr("palette_mono", "单色"), tr("palette_fidelity", "保真"), tr("palette_content", "内容")),
                             value.palette.coerceIn(0, 8), backdrop = LocalToolbarBackdrop.current) { index -> model.updateSettings { it.copy(palette = index) } }
                         AnimatedVisibility(value.colorExtractionMode == com.sonara.app.data.ColorExtractionMode.MONET,
-                            enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = .96f),
-                            exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = .96f)) {
+                            enter = fadeIn(SonaraMotion.fadeTween(180)) + scaleIn(SonaraMotion.smallSpring(), initialScale = .96f),
+                            exit = fadeOut(SonaraMotion.fadeTween(140)) + scaleOut(SonaraMotion.smallSpring(), targetScale = .96f)) {
                             GlassDropdownPreference(tr("color_spec", "色彩规范"), listOf(tr("spec_2021", "经典（2021）"), tr("spec_2025", "丰富表现（2025）")),
                                 value.colorSpec.coerceIn(0, 1), backdrop = LocalToolbarBackdrop.current) { index -> model.updateSettings { it.copy(colorSpec = index) } }
                         }
                         AnimatedVisibility(value.color == "custom",
-                            enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = .96f),
-                            exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = .96f)) {
+                            enter = fadeIn(SonaraMotion.fadeTween(180)) + scaleIn(SonaraMotion.smallSpring(), initialScale = .96f),
+                            exit = fadeOut(SonaraMotion.fadeTween(140)) + scaleOut(SonaraMotion.smallSpring(), targetScale = .96f)) {
                             ThemeSeedColorPreference(tr("choose_color", "选择颜色"), model.settings.previewColor ?: value.customColor,
                                 onPreviewColor = { model.settings.previewColor = it },
                                 onDismissPreview = { model.settings.previewColor = null },

@@ -2,6 +2,8 @@
 // Monet extraction and ambient orbit adapted from HyperChanger ContributorsGallery.kt.
 package com.sonara.app.ui.player
 
+import com.sonara.app.ui.SonaraMotion
+
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.RuntimeShader
@@ -478,7 +480,7 @@ internal fun PlayerAmbientBackground(
     isDark: Boolean = true,
     oklabAmbient: com.sonara.app.ui.OklabPlayerAmbientPalette? = null,
 ) {
-    val colorSpec: FiniteAnimationSpec<Color> = if (visible) tween(1000) else snap()
+    val colorSpec: FiniteAnimationSpec<Color> = if (visible) SonaraMotion.colorTween(1000) else snap()
     val targetPrimary = oklabAmbient?.orbPrimary ?: Color(palette.a1.tone(if (isDark) 70 else 84))
     val targetSecondary = oklabAmbient?.orbSecondary ?: Color(palette.a2.tone(if (isDark) 70 else 86))
     val targetTertiary = oklabAmbient?.orbTertiary ?: Color(palette.a3.tone(if (isDark) 70 else 84))

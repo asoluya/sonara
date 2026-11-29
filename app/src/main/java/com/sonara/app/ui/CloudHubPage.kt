@@ -22,14 +22,20 @@ import com.sonara.app.data.SearchCategory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.PullToRefresh
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.Download
 import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
 import top.yukonga.miuix.kmp.icon.extended.Music
 import top.yukonga.miuix.kmp.icon.extended.Recent
+import top.yukonga.miuix.kmp.icon.extended.Sort
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -86,7 +92,7 @@ internal fun kugouCheckInStatusText(status: String): String = when {
     else -> status
 }
 
-/** Cloud tab: profile header + shortcut grid, recommended playlists, charts, then the Kugou settings groups. */
+/** 「我的」页 (the former cloud hub), md3 layout (r12): account header + shortcut grid, 我创建的歌单， 我收藏的歌单， 我的云盘 — data comes over md3's Kugou channels (/user/playlist, /user/cloud), the components are Sonara's own. The old hub groups the md3 layout has no place for （推荐歌单， 签到， 流量与缓存） are preserved at the page tail, untouched. (The charts group is gone — rankings live only in the home 顶栏's 排行 tab now.) */
 private fun androidx.compose.foundation.lazy.LazyListScope.kugouSection(model: AuraViewModel, open: (String) -> Unit, loginKugou: () -> Unit) {
     val kugouUser = model.kugouAccount
     item("kugou_account") {
@@ -105,21 +111,23 @@ private fun androidx.compose.foundation.lazy.LazyListScope.kugouSection(model: A
             }
         }
     }
+    if (kugouUser != null) item("kugou_created") { MineCreatedPlaylistsGroup(model) }
+    if (kugouUser != null) item("kugou_collected") { MineCollectedPlaylistsGroup(model) }
+    if (kugouUser != null) item("kugou_cloud_drive") {
+        Group(tr("mine_cloud_drive", "我的云盘")) {
+            ArrowPreference(
+                title = tr("cloud_drive_music", "云盘音乐"),
+                summary = tr("cloud_drive_music_summary", "随时随地，同步云端音乐资产"),
+                onClick = { open("cloud_drive") },
+            )
+        }
+    }
     if (model.kugouRecommended.isNotEmpty()) item("kugou_recommended") {
         Group(tr("recommended_playlists", "推荐歌单")) {
             model.kugouRecommended.take(12).forEach { playlist ->
                 ArrowPreference(title = playlist.name, summary = if (playlist.count > 0) "${playlist.count} ${tr("song_count", "首歌曲")}" else null,
                     onClick = { model.openCloudPlaylist(playlist) },
                     startAction = { Artwork(playlist.artwork, Modifier.padding(end = 12.dp).size(48.dp), cornerRadius = ListArtworkCornerRadius) })
-            }
-        }
-    }
-    if (model.kugouRanks.isNotEmpty()) item("kugou_ranks") {
-        Group(tr("kugou_charts", "酷狗排行榜")) {
-            model.kugouRanks.take(12).forEach { rank ->
-                ArrowPreference(title = rank.name, summary = tr("kugou_music", "酷狗音乐"),
-                    onClick = { model.openKugouRank(rank) },
-                    startAction = { Artwork(rank.artwork, Modifier.padding(end = 12.dp).size(48.dp), cornerRadius = ListArtworkCornerRadius) })
             }
         }
     }
@@ -219,7 +227,10 @@ private fun KugouShortcutGrid(model: AuraViewModel, open: (String) -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ShortcutCard(Modifier.weight(1f), Color(0xFF35BFA5), MiuixIcons.Regular.Music,
                 localTitle, "${model.songs.size} ${tr("song_count_unit", "首")}") {
-                model.openCollection(MusicCollection("local_all", localTitle, "", model.songs, model.songs.firstOrNull()?.artwork.orEmpty()))
+                // r12: opens the real local library page (stack route "local" —
+                // the former bottom-bar local tab, moved under this page); it
+                // used to open a plain "local_all" collection of every song.
+                open("local")
             }
             ShortcutCard(Modifier.weight(1f), Color(0xFF5B8DEF), MiuixIcons.Regular.Download,
                 tr("grid_downloaded", "已下载"), "${model.downloadedSongs.size} ${tr("song_count_unit", "首")}") {
@@ -246,6 +257,91 @@ private fun ShortcutCard(
             Column(Modifier.padding(start = 12.dp)) {
                 Text(title, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold, maxLines = 1)
                 Text(subtitle, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+            }
+        }
+    }
+}
+
+/**
+ * 「我创建的歌单」group （我的 page, md3 layout): the header carries the
+ * count, a create (+) entry and a sort entry; rows open the shared cloud
+ * playlist page. The sort entry only re-orders the display （默认顺序 /
+ * 名称升序 / 名称降序） — md3's drag-reorder mode with its /playlist/sort
+ * cloud sync was not ported. Creating goes through md3's data channel
+ * (/playlist/add) and reloads the lists.
+ */
+@Composable
+private fun MineCreatedPlaylistsGroup(model: AuraViewModel) {
+    var sortMode by remember { mutableIntStateOf(0) }
+    var creating by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    val created = model.kugouCreatedPlaylists
+    val shown = when (sortMode) {
+        1 -> created.sortedBy { it.name }
+        2 -> created.sortedByDescending { it.name }
+        else -> created
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                SmallTitle(tr("mine_created_playlists", "我创建的歌单"), insideMargin = PaddingValues(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 4.dp))
+            }
+            Text("${created.size}", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            IconButton(onClick = { newName = ""; creating = true }) {
+                Image(MiuixIcons.Regular.Add, tr("new_playlist", "新建歌单"), Modifier.size(20.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurface))
+            }
+            GlassIconDropdownMenu(
+                DropdownEntry(listOf(
+                    DropdownItem(tr("sort_default", "默认顺序"), onClick = { sortMode = 0 }),
+                    DropdownItem(tr("sort_name_asc", "名称升序"), onClick = { sortMode = 1 }),
+                    DropdownItem(tr("sort_name_desc", "名称降序"), onClick = { sortMode = 2 }),
+                )),
+                LocalToolbarBackdrop.current,
+            ) {
+                Image(MiuixIcons.Regular.Sort, tr("sort", "排序"), Modifier.size(20.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurface))
+            }
+        }
+        SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+            if (shown.isEmpty()) {
+                Text(tr("mine_empty_content", "这里还没有内容"), Modifier.padding(20.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            } else {
+                shown.forEach { playlist ->
+                    ArrowPreference(title = playlist.name, summary = if (playlist.count > 0) "${playlist.count} ${tr("song_count", "首歌曲")}" else null,
+                        onClick = { model.openCloudPlaylist(playlist) },
+                        startAction = { Artwork(playlist.artwork, Modifier.padding(end = 12.dp).size(48.dp), cornerRadius = ListArtworkCornerRadius) })
+                }
+            }
+        }
+    }
+    WindowDialog(creating, title = tr("new_playlist", "新建歌单"), onDismissRequest = { creating = false }) {
+        AuraTextField(newName, { newName = it }, label = tr("playlist_name", "歌单名称"), singleLine = true, modifier = Modifier.fillMaxWidth())
+        GlassDialogButton({
+            model.createKugouPlaylist(newName.trim())
+            creating = false
+        }, Modifier.fillMaxWidth().padding(top = 16.dp), enabled = newName.isNotBlank(), colors = ButtonDefaults.buttonColorsPrimary()) { Text(tr("create", "创建")) }
+    }
+}
+
+/** 「我收藏的歌单」group （我的 page, md3 layout): count in the header, the md3 empty text when there is nothing collected yet. */
+@Composable
+private fun MineCollectedPlaylistsGroup(model: AuraViewModel) {
+    val collected = model.kugouCollectedPlaylists
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                SmallTitle(tr("mine_collected_playlists", "我收藏的歌单"), insideMargin = PaddingValues(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 4.dp))
+            }
+            Text("${collected.size}", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(end = 12.dp))
+        }
+        SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+            if (collected.isEmpty()) {
+                Text(tr("mine_empty_content", "这里还没有内容"), Modifier.padding(20.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            } else {
+                collected.forEach { playlist ->
+                    ArrowPreference(title = playlist.name, summary = if (playlist.count > 0) "${playlist.count} ${tr("song_count", "首歌曲")}" else null,
+                        onClick = { model.openCloudPlaylist(playlist) },
+                        startAction = { Artwork(playlist.artwork, Modifier.padding(end = 12.dp).size(48.dp), cornerRadius = ListArtworkCornerRadius) })
+                }
             }
         }
     }

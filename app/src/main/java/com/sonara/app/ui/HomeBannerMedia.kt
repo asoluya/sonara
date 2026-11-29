@@ -244,7 +244,7 @@ private fun BannerExoMotionVideo(
 
     val visibleAlpha by animateFloatAsState(
         targetValue = if (firstFrameRendered && !(playMode == BannerMotionPlayMode.ONCE && finishedOnce)) 1f else 0f,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        animationSpec = SonaraMotion.fadeTween(280),
         label = "bannerMotionVideoAlpha",
     )
 
@@ -323,7 +323,7 @@ private fun BannerReverseFramePlayer(
 
     val frameAlpha by animateFloatAsState(
         targetValue = if (currentFrame != null) 1f else 0f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = SonaraMotion.fadeTween(220),
         label = "bannerReverseFrameAlpha",
     )
 
@@ -365,7 +365,7 @@ private fun BannerAnimatedRasterLayer(
 
     val visibleAlpha by animateFloatAsState(
         targetValue = if (drawable != null && !(playMode == BannerMotionPlayMode.ONCE && finishedOnce)) 1f else 0f,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        animationSpec = SonaraMotion.fadeTween(240),
         label = "bannerAnimatedRasterAlpha",
     )
 
