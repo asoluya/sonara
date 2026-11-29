@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,8 +77,27 @@ internal fun HomeRecommendTab(model: AuraViewModel, padding: PaddingValues) {
     val daily = model.homeDaily
     val hot = model.homeHot
     val playlists = model.kugouRecommended
+    val listState = rememberLazyListState()
+    // r18: pin the opening view to the top while the tab's data is still
+    // landing. refreshHome and refreshKugou are separate channels and
+    // race: when the playlists wave lands first it composes alone at
+    // index 0, and the daily/hot wave then inserts its sections ABOVE
+    // it — LazyList preserves the anchored first visible item, so the
+    // page opened glued to the bottom （推荐歌单） section even though
+    // nothing ever scrolled. Re-pin to index 0 on every data change
+    // until the user's first scroll releases the pin for good.
+    var topPinReleased by remember { mutableStateOf(false) }
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) topPinReleased = true
+    }
+    LaunchedEffect(daily.size, hot.size, playlists.size) {
+        if (!topPinReleased && (daily.isNotEmpty() || hot.isNotEmpty() || playlists.isNotEmpty())) {
+            listState.scrollToItem(0)
+        }
+    }
     LazyColumn(
         Modifier.fillMaxWidth(),
+        state = listState,
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

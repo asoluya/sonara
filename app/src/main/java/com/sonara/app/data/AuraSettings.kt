@@ -110,7 +110,6 @@ internal fun defaultLocalBannerStyleConfig(style: LocalBannerStyle): LocalBanner
 data class Appearance(
     val navigation: String = "hyper_os_floating",
     val navigationOffsetDp: Int = 0,
-    val labels: String = "icon_and_text",
     val predictive: Boolean = true,
     val maxBackProgress: Float = .9f,
     val theme: String = "system",
@@ -223,7 +222,6 @@ class AuraSettings(context: Context) {
         return Appearance(
             navigation = prefs.getString("navigation", "hyper_os_floating")!!,
             navigationOffsetDp = prefs.getInt("navigationOffsetDp", 0).coerceIn(NAVIGATION_OFFSET_DP_RANGE),
-            labels = prefs.getString("labels", "icon_only")!!,
             predictive = prefs.getBoolean("predictive", true),
             maxBackProgress = prefs.getFloat("backMaximum", .9f).coerceIn(.1f, 1f),
             theme = prefs.getString("theme", "system")!!,
@@ -281,7 +279,7 @@ class AuraSettings(context: Context) {
                 localBannerGlassCorner = it.localBannerGlassCorner.coerceIn(-64, 96),
                 localBannerStyleConfigs = it.localBannerStyleConfigs.mapValues { (_, cfg) -> cfg.normalized() })
         }
-        prefs.edit().putString("navigation", v.navigation).putString("labels", v.labels)
+        prefs.edit().putString("navigation", v.navigation)
             .putInt("navigationOffsetDp", v.navigationOffsetDp)
             .putBoolean("predictive", v.predictive).putFloat("backMaximum", v.maxBackProgress)
             .putString("theme", v.theme).putString("uiStyle", v.uiStyle)

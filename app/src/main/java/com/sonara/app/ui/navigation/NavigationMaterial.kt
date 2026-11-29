@@ -22,7 +22,7 @@ object NavigationMaterialSettings {
     fun defaults(style: NavigationStyle): NavigationMaterial = when (style) {
         NavigationStyle.HYPER_OS_FLOATING -> NavigationMaterial(
             blur = 244, opacity = 42, refraction = 0, thickness = 0,
-            highlight = 160, selectionOpacity = 169, dispersion = false,
+            highlight = 160, selectionOpacity = 45, dispersion = false,
         )
         else -> NavigationMaterial()
     }

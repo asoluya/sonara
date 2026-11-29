@@ -25,17 +25,3 @@ enum class AppColorMode(val preferenceValue: String, val displayName: String) {
             entries.firstOrNull { it.preferenceValue == value } ?: SYSTEM
     }
 }
-
-enum class LabelMode(val preferenceValue: String, val displayName: String) {
-    ICON_AND_TEXT("icon_and_text", "图标和文本"),
-    ICON_ONLY("icon_only", "仅图标"),
-    TEXT_ONLY("text_only", "仅文本");
-
-    companion object {
-        const val DEFAULT_VALUE = "icon_only"
-
-        @JvmStatic
-        fun fromPreference(value: String?): LabelMode =
-            entries.firstOrNull { it.preferenceValue == value } ?: ICON_ONLY
-    }
-}

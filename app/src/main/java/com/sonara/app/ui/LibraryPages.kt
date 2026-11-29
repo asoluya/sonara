@@ -927,6 +927,10 @@ private fun PlaylistHeroHeader(
     playEnabled: Boolean,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
+    // r18: collect toggle for public cloud playlists; null hides the
+    // button entirely (local lists, own lists, rank/artist/radio pages).
+    collectCollected: Boolean? = null,
+    onToggleCollect: (() -> Unit)? = null,
 ) {
     val layout = LocalAuraLayout.current
     val coverSize = if (layout.tablet) 132.dp else 116.dp
@@ -1029,6 +1033,28 @@ private fun PlaylistHeroHeader(
                             modifier = Modifier.size(20.dp),
                             colorFilter = ColorFilter.tint(titleColor),
                         )
+                    }
+                    if (collectCollected != null && onToggleCollect != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onToggleCollect)
+                                .background(shuffleBg),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(
+                                    if (collectCollected) R.drawable.ic_player_favorite_on else R.drawable.ic_player_favorite,
+                                ),
+                                contentDescription = tr(
+                                    if (collectCollected) "playlist_collected" else "playlist_collect",
+                                    if (collectCollected) "已收藏" else "收藏歌单",
+                                ),
+                                modifier = Modifier.size(20.dp),
+                                colorFilter = ColorFilter.tint(titleColor),
+                            )
+                        }
                     }
                 }
             }
@@ -1310,6 +1336,10 @@ internal fun CollectionPage(
                     playEnabled = displayTracks.isNotEmpty(),
                     onPlay = { model.playCollection(displayTracks, content = if (filtering) null else cloud) },
                     onShuffle = { model.playCollection(displayTracks, content = if (filtering) null else cloud, shuffle = true) },
+                    collectCollected = if (cloud != null && cloud.source == "playlist" && model.canCollectPlaylist(cloud.playlist)) {
+                        model.isPlaylistCollected(cloud.playlist)
+                    } else null,
+                    onToggleCollect = { cloud?.let { model.togglePlaylistCollect(it) } },
                 )
             }
             if (displayTracks.isEmpty() && (cloud == null || !cloud.loading && !cloud.failed && !cloud.hasMore)) item {

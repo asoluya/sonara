@@ -43,11 +43,6 @@ fun SettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) ->
                     defaultValue = 0f, centerValue = 0f) { offset ->
                     model.updateSettings { it.copy(navigationOffsetDp = offset.roundToInt()) }
                 }
-                GlassDropdownPreference(tr("navigation_labels", "底部导航栏标签显示方式"),
-                    listOf(tr("icons_and_text", "图标和文本"), tr("icons_only", "仅图标"), tr("text_only", "仅文本")),
-                    listOf("icon_and_text", "icon_only", "text_only").indexOf(value.labels).coerceAtLeast(0), backdrop = LocalToolbarBackdrop.current) { index ->
-                    model.updateSettings { it.copy(labels = listOf("icon_and_text", "icon_only", "text_only")[index]) }
-                }
                 SwitchPreference(tr("predictive_back", "预测性返回动画"), checked = value.predictive, onCheckedChange = { checked -> model.updateSettings { it.copy(predictive = checked) } })
                 SliderPreference(tr("back_maximum", "预测性返回动画最大进度"), value.maxBackProgress, .1f..1f,
                     "${(value.maxBackProgress * 100).roundToInt()}%", value.predictive, steps = 89, defaultValue = .9f) { progress -> model.updateSettings { it.copy(maxBackProgress = progress) } }

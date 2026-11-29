@@ -177,6 +177,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                     kugouMessage = tr("kugou_request_failed", "酷狗请求失败，请检查网络")
                 } else {
                     kugouRecommended = recList.orEmpty(); kugouRanks = rankList.orEmpty()
+                    warmSearchLandingArtwork()
                 }
                 if (app.kugou.hasSession()) {
                     runCatching { app.kugou.account() }.getOrNull()?.let { kugouAccount = it }
@@ -198,6 +199,95 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { app.kugou.createUserPlaylist(name) }
             runCatching { app.kugou.userPlaylists() }.getOrNull()?.let { (created, collected) ->
                 kugouCreatedPlaylists = created; kugouCollectedPlaylists = collected
+            }
+        }
+    }
+
+    /** Reloads the created/collected lists so 我的 and the detail page's collect state stay in sync. */
+    private fun reloadUserPlaylists() {
+        if (!app.kugou.hasSession()) return
+        viewModelScope.launch {
+            runCatching { app.kugou.userPlaylists() }.getOrNull()?.let { (created, collected) ->
+                kugouCreatedPlaylists = created; kugouCollectedPlaylists = collected
+            }
+        }
+    }
+
+    /**
+     * Whether [playlist] already sits in the user's collected list.
+     * Matching is by gid: a collected row's global_collection_id IS the
+     * original list's gid (the same field md3's _findCollectedListId
+     * matches on). State is derived from the r12 userPlaylists channel,
+     * so the button can never drift from the 我的-收藏歌单 list.
+     */
+    fun isPlaylistCollected(playlist: CloudPlaylist): Boolean =
+        playlist.gid.isNotBlank() && kugouCollectedPlaylists.any { it.gid == playlist.gid }
+
+    /**
+     * Whether the collect button applies to [playlist] at all: signed in,
+     * a public playlist (carries a gid), and reached by its public
+     * identity (no subscription listId — rows opened from 我的 already
+     * belong to the user and show no button).
+     */
+    fun canCollectPlaylist(playlist: CloudPlaylist): Boolean =
+        app.kugou.hasSession() && playlist.gid.isNotBlank() && playlist.listId == 0L
+
+    private var collectJob: Job? = null
+
+    /** Collect / uncollect toggle for the playlist detail page (r18). */
+    fun togglePlaylistCollect(content: CloudPlaylistContent) {
+        val playlist = content.playlist
+        if (!canCollectPlaylist(playlist) || collectJob?.isActive == true) return
+        val collectedRow = kugouCollectedPlaylists.firstOrNull { it.gid == playlist.gid }
+        collectJob = viewModelScope.launch {
+            if (collectedRow != null) {
+                // /playlist/del wants the SUBSCRIPTION listid, which only
+                // the collected row carries.
+                if (runCatching { app.kugou.uncollectPlaylist(collectedRow.listId) }.getOrDefault(false)) {
+                    reloadUserPlaylists()
+                }
+            } else {
+                val newListId = runCatching { app.kugou.collectPlaylist(playlist) }.getOrNull()
+                if (newListId != null) {
+                    reloadUserPlaylists()
+                    // md3's follow-up: copy the tracks over, else the new
+                    // list is an empty shell server-side. Background and
+                    // best-effort — the collect itself already stands.
+                    if (newListId > 0 && content.songs.isNotEmpty()) {
+                        runCatching { app.kugou.addPlaylistTracks(newListId, content.songs) }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Warms the search landing page while the home shell idles (r18).
+     * The landing's three data channels were previously fetched only when
+     * the search page first composed, so every cold start paid the
+     * requests, the landing's section-by-section recomposition and the
+     * first artwork decodes inside the page transition — one dropped
+     * frame burst per process, gone on the second entry because
+     * everything was cached by then. loadHotSearch is already
+     * once-per-process and anonymous; recommended/ranks normally ride
+     * the home page's own refreshKugou and are only kicked here when
+     * they have not started yet.
+     */
+    fun prefetchSearchLanding() {
+        if (!cloudEnabled) return
+        loadHotSearch()
+        if (kugouRecommended.isEmpty() || kugouRanks.isEmpty()) refreshKugou()
+    }
+
+    /** Enqueues the landing rows' artwork into Coil's cache ahead of the
+     * search page, so its first composition decodes from local cache. */
+    private fun warmSearchLandingArtwork() {
+        val urls = kugouRecommended.take(6).map { it.artwork } + kugouRanks.take(6).map { it.artwork }
+        if (urls.none { it.isNotBlank() }) return
+        runCatching {
+            val loader = SingletonImageLoader.get(app)
+            urls.filter { it.isNotBlank() }.distinct().forEach { url ->
+                loader.enqueue(ImageRequest.Builder(app).data(url).build())
             }
         }
     }
@@ -1032,7 +1122,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                     "artist" -> app.kugou.artistSongs(content.playlist.id, content.offset)
                     "radio" -> app.kugou.fmSongs(content.playlist.id.toString())
                         .let { songs -> CloudPage(songs, content.offset + 1, false, songs.size) }
-                    else -> app.kugou.playlistSongs(content.playlist.id, content.offset)
+                    else -> app.kugou.playlistSongs(content.playlist, content.offset)
                 }
                 ensureActive()
                 if (generation != cloudGeneration) return@launch

@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -64,17 +63,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import com.sonara.app.ui.LocalGlassMotionActive
 import com.sonara.app.ui.SonaraMotion
-import com.sonara.app.ui.navigation.LabelMode
 import com.sonara.app.ui.navigation.NavigationStyle
 import com.sonara.app.ui.navigation.NavigationScaleSettings
 import com.sonara.app.ui.navigation.NavigationCornerSettings
@@ -103,7 +97,6 @@ data class HostTab(
     val actionBackgroundColor: Color? = null,
     val actionIconColor: Color? = null,
     val actionFollowsNavigationBackground: Boolean = false,
-    val iconOnly: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -142,7 +135,6 @@ internal fun CustomNavigation(
     tabs: List<HostTab>,
     selectedIndex: MutableIntState,
     blurRadius: Int,
-    labelMode: String,
     navigationStyle: String,
     advancedMaterial: Boolean,
     colorMode: String,
@@ -189,8 +181,6 @@ internal fun CustomNavigation(
     if (tabs.isEmpty()) return@CompositionLocalProvider
     val style = NavigationStyle.fromPreference(navigationStyle)
     val scale = if (NavigationScaleSettings.supports(style)) dimensionScale else NavigationScaleSettings.Settings()
-    val requestedMode = LabelMode.fromPreference(labelMode)
-    val effectiveMode = requestedMode
     val systemIsDarkTheme = LocalConfiguration.current.uiMode and
         Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     val hostIsDarkTheme = when (AppColorMode.fromPreference(colorMode)) {
@@ -207,8 +197,6 @@ internal fun CustomNavigation(
             selectedIndex = selectedIndex,
             backdrop = backdrop,
             blurRadius = blurRadius,
-            showIcons = effectiveMode != LabelMode.TEXT_ONLY,
-            showLabels = effectiveMode != LabelMode.ICON_ONLY,
             advancedMaterial = advancedMaterial,
             hostIsDarkTheme = hostIsDarkTheme,
             accentColorOverride = if (hyperFloatingAccentEnabled) accentColorOverride else null,
@@ -335,8 +323,6 @@ private fun HyperNavigation(
     selectedIndex: MutableIntState,
     backdrop: Backdrop,
     blurRadius: Int,
-    showIcons: Boolean,
-    showLabels: Boolean,
     advancedMaterial: Boolean,
     hostIsDarkTheme: Boolean,
     accentColorOverride: Color? = null,
@@ -366,8 +352,6 @@ private fun HyperNavigation(
                 selectedIndex = selectedIndex,
                 backdrop = backdrop,
                 blurRadius = blurRadius.coerceIn(0, 40).toFloat(),
-                showIcons = showIcons,
-                showLabels = showLabels,
                 advancedMaterial = useAdvancedMaterial,
                 isDarkTheme = isDarkTheme,
                 accentColorOverride = accentColorOverride,
@@ -400,8 +384,6 @@ private fun HyperNavigation(
                     selectedIndex = selectedIndex,
                     backdrop = backdrop,
                     blurRadius = blurRadius.coerceIn(0, 40).toFloat(),
-                    showIcons = showIcons,
-                    showLabels = showLabels,
                     advancedMaterial = useAdvancedMaterial,
                     isDarkTheme = isDarkTheme,
                     accentColorOverride = accentColorOverride,
@@ -442,8 +424,6 @@ private fun HyperFloatingNavigationBar(
     selectedIndex: MutableIntState,
     backdrop: Backdrop,
     blurRadius: Float,
-    showIcons: Boolean,
-    showLabels: Boolean,
     advancedMaterial: Boolean,
     isDarkTheme: Boolean,
     accentColorOverride: Color?,
@@ -662,28 +642,14 @@ private fun HyperFloatingNavigationBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        if (showIcons || tab.iconOnly) {
-                            val icon = tab.icon ?: tabImageVector?.invoke(index) ?: hyperIcon(tab.label)
-                            if (tabIconContent != null) {
-                                Box {
-                                    tabIconContent(index, color)
-                                    if (tab.badge) BadgeDot(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-2).dp))
-                                }
-                            } else {
-                                Image(icon, null, Modifier.size(28.dp * floatingScale), colorFilter = ColorFilter.tint(color))
+                        val icon = tab.icon ?: tabImageVector?.invoke(index) ?: hyperIcon(tab.label)
+                        if (tabIconContent != null) {
+                            Box {
+                                tabIconContent(index, color)
+                                if (tab.badge) BadgeDot(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-2).dp))
                             }
-                        }
-                        if (showLabels && !tab.iconOnly && tab.label != "+") {
-                            BasicText(
-                                tab.label,
-                                style = TextStyle(
-                                    color = color,
-                                    fontSize = if (showIcons) 15.sp * floatingScale else 17.sp * floatingScale,
-                                    fontWeight = FontWeight.Medium,
-                                    textAlign = TextAlign.Center,
-                                ),
-                                modifier = if (showIcons) Modifier.padding(top = 2.dp * floatingScale) else Modifier,
-                            )
+                        } else {
+                            Image(icon, null, Modifier.size(28.dp * floatingScale), colorFilter = ColorFilter.tint(color))
                         }
                     }
                 }

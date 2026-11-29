@@ -269,6 +269,15 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
         }
     }
     LaunchedEffect(model.current) { if (model.current == null) playerOpen = false }
+    // r18: warm the search landing's data once the shell has settled —
+    // the hot-search boards were only fetched on the search page's own
+    // first composition, so a cold start paid that request (plus the
+    // landing's full recomposition and first artwork decodes) inside the
+    // page transition and dropped frames exactly once per process.
+    LaunchedEffect(Unit) {
+        delay(600)
+        model.prefetchSearchLanding()
+    }
     val playerDark = MiuixTheme.colorScheme.surface.luminance() < .5f
     val nowPlayingConfig by (context.applicationContext as com.sonara.app.AuraApplication).nowPlaying.state.collectAsState()
     val playerHasLightSurface = !nowPlayingConfig.resolveDarkTheme(appDark = playerDark)
@@ -1376,7 +1385,7 @@ internal fun AuraBottomBar(selected: MutableIntState, model: AuraViewModel, back
                     if (tabIds[index] == 3) { searchPicked = true; onSearch() }
                     else { searchPicked = false; selected.intValue = tabIds[index] }
                 }
-            } }, selectedIndex = navSelected, blurRadius = 18, labelMode = settings.labels,
+            } }, selectedIndex = navSelected, blurRadius = 18,
                 navigationStyle = navigationStyle, advancedMaterial = LocalAdvancedMaterialEnabled.current, colorMode = settings.theme,
                 accentColorOverride = accent, material = rememberModuleNavigationMaterial(navigationStyle), suppressFloatingShadow = true,
                 dimensionScale = dimensions, onHostPreDraw = {}, backdropOverride = backdrop,

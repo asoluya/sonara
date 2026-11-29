@@ -37,7 +37,11 @@ data class MusicCollection(val key: String, val title: String, val subtitle: Str
 data class LocalPlaylist(val id: String, val name: String, val songKeys: List<String>)
 data class MusicDirectory(val title: String, val collections: List<MusicCollection>, val artists: Boolean = false)
 
-data class CloudPlaylist(val id: Long, val name: String, val count: Int, val artwork: String, val specialType: Int = 0, val creatorId: Long = 0, val provider: String = "")
+data class CloudPlaylist(val id: Long, val name: String, val count: Int, val artwork: String, val specialType: Int = 0, val creatorId: Long = 0, val provider: String = "",
+    /** Kugou global_collection_id (r18): the only id /playlist/track/all accepts for public (special) playlists. */
+    val gid: String = "",
+    /** The user's own subscription listid from /user/playlist (r18): the id /playlist/track/all/new takes. 0 when the row carried none (public rows). */
+    val listId: Long = 0)
 data class CloudAccount(val userId: Long, val nickname: String, val avatar: String)
 
 internal val SCAN_MINIMUM_SECONDS_RANGE = 0..120

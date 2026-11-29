@@ -37,7 +37,7 @@ data class KugouArtist(val id: Long, val name: String, val artwork: String, val 
 
 /** One /user/playlist row: the parsed playlist plus the fields md3 uses to
  * split created vs collected (see [KugouApi.userPlaylists]). */
-data class KugouUserPlaylist(val playlist: CloudPlaylist, val type: Int, val source: Int, val listCreateUserid: String)
+data class KugouUserPlaylist(val playlist: CloudPlaylist, val type: Int, val source: Int, val listCreateUserid: String, val isDef: Int = 0)
 
 data class KugouRadio(val id: String, val name: String, val artwork: String, val description: String = "")
 
@@ -461,14 +461,31 @@ class KugouApi(
         CloudPage(items, page, items.isNotEmpty() && (total == 0 || page * pageSize < total), total.takeIf { it > 0 })
     }
 
-    suspend fun playlistSongs(id: Long, offset: Int = 0, pageSize: Int = 100): CloudPage<Song> = withContext(Dispatchers.IO) {
+    suspend fun playlistSongs(playlist: CloudPlaylist, offset: Int = 0, pageSize: Int = 100): CloudPage<Song> = withContext(Dispatchers.IO) {
         val page = offset + 1
-        val json = requestBlocking("playlist/track/all", mapOf(
-            "listid" to "$id", "page" to "$page", "pagesize" to "$pageSize"))
+        // Routed the way md3 routes playlist songs (r18): a row from the
+        // user's own list carries a subscription listId and goes to
+        // /playlist/track/all/new (the cloudlist channel — the only one
+        // that serves own/private lists); a public (special) row has no
+        // listId and goes to /playlist/track/all, whose server handler
+        // reads ONLY global_collection_id (or "id" as the same value). The
+        // old code sent the numeric id as "listid" to track/all — a
+        // parameter that handler never reads — so the gid went in empty
+        // and every special playlist opened with 0 songs.
+        val json = when {
+            hasSession() && playlist.listId > 0 -> requestBlocking("playlist/track/all/new", mapOf(
+                "listid" to "${playlist.listId}", "page" to "$page", "pagesize" to "$pageSize"))
+            playlist.gid.isNotBlank() -> requestBlocking("playlist/track/all", mapOf(
+                "global_collection_id" to playlist.gid, "page" to "$page", "pagesize" to "$pageSize"))
+            hasSession() && playlist.id > 0 -> requestBlocking("playlist/track/all/new", mapOf(
+                "listid" to "${playlist.id}", "page" to "$page", "pagesize" to "$pageSize"))
+            else -> requestBlocking("playlist/track/all", mapOf(
+                "id" to "${playlist.id}", "page" to "$page", "pagesize" to "$pageSize"))
+        }
         val data = json.optJSONObject("data") ?: json
-        val list = data.optJSONArray("list") ?: data.optJSONArray("songs") ?: data.optJSONArray("info") ?: JSONArray()
+        val list = data.optJSONArray("list") ?: data.optJSONArray("songs") ?: data.optJSONArray("info") ?: data.optJSONArray("tracks") ?: JSONArray()
         val songs = parseSongs(list).distinctBy { it.key }
-        val total = data.optInt("total", data.optInt("song_count", 0))
+        val total = data.optInt("total", data.optInt("total_count", data.optInt("song_count", 0)))
         CloudPage(songs, page, songs.isNotEmpty() && (total == 0 || page * pageSize < total), total.takeIf { it > 0 })
     }
 
@@ -494,9 +511,10 @@ class KugouApi(
      * split into (created, collected) with md3's favorites-page rule: an
      * explicit list_create_userid wins; else type==0 && source!=2 counts as
      * created, as do the 我喜欢 / 默认收藏 lists; everything else is
-     * collected. Rows parse through [parsePlaylists] (id = listid, the id
-     * /playlist/track/all takes), so they open through the shared
-     * cloud-playlist page unchanged.
+     * collected. Rows parse through [parsePlaylists]; the subscription
+     * listid each row carries is stamped on here (it is the id
+     * /playlist/track/all/new takes — public rows have none and open by
+     * gid instead, see [playlistSongs]).
      */
     suspend fun userPlaylists(pageSize: Int = 30): Pair<List<CloudPlaylist>, List<CloudPlaylist>> = withContext(Dispatchers.IO) {
         if (!hasSession()) return@withContext Pair(emptyList(), emptyList())
@@ -513,20 +531,30 @@ class KugouApi(
                 val raw = list.optJSONObject(i) ?: continue
                 val parsed = parsePlaylists(JSONArray().put(raw)).firstOrNull() ?: continue
                 val flat = flatten(raw)
-                rows += KugouUserPlaylist(parsed, flat.optInt("type", 0), flat.optInt("source", 0), flat.str("list_create_userid"))
+                val listId = flat.str("listid", "list_id").toLongOrNull() ?: 0L
+                rows += KugouUserPlaylist(parsed.copy(listId = listId), flat.optInt("type", 0), flat.optInt("source", 0), flat.str("list_create_userid"), flat.optInt("is_def", 0))
             }
             if (list.length() < pageSize) break
             page++
         }
+        // r18: the system 「我喜欢」 list duplicates the 我的 page's 收藏
+        // shortcut card — hide it from the created list. Its system marker
+        // is is_def == 2 (md3's mcp_library_source skips the same rows);
+        // the exact name is the fallback. Display-only: no server call,
+        // and the row joins NEITHER split (it is not a collected playlist
+        // either), so the group header count — created.size — follows the
+        // visible rows. 「默认收藏」 is a system list too but stays, per
+        // the user's word (only 「我喜欢」 was named).
+        val visible = rows.filterNot { it.isDef == 2 || it.playlist.name == "我喜欢" }
         fun isCreated(row: KugouUserPlaylist): Boolean = when {
             row.listCreateUserid.isNotBlank() -> row.listCreateUserid == uid
             row.type == 0 && row.source != 2 -> true
             row.playlist.name == "我喜欢" || row.playlist.name == "默认收藏" -> true
             else -> false
         }
-        val created = rows.filter(::isCreated)
+        val created = visible.filter(::isCreated)
         val createdIds = created.mapTo(HashSet()) { it.playlist.id }
-        Pair(created.map { it.playlist }, rows.filterNot { it.playlist.id in createdIds }.map { it.playlist })
+        Pair(created.map { it.playlist }, visible.filterNot { it.playlist.id in createdIds }.map { it.playlist })
     }
 
     /**
@@ -540,6 +568,68 @@ class KugouApi(
             "name" to name, "type" to "0", "source" to "1", "is_pri" to "0",
             "list_create_userid" to userId(), "list_create_listid" to "0"))
         json.optInt("status", 0) == 1 || json.optInt("error_code", -1) == 0
+    }
+
+    /**
+     * Collects a public playlist into the signed-in user's list via
+     * /playlist/add with type=1 (md3's createPlaylist collect form — a real
+     * server-side collect, not a local bookmark). The server wants the
+     * ORIGINAL list's list_create_userid / list_create_listid /
+     * list_create_gid; the gid itself embeds creator and list id in its
+     * 3rd/4th `_` segments (md3's parse), which win when they parse, with
+     * the row's own fields as the base values. Success is the status /
+     * error_code double check md3 uses (a business failure can still come
+     * back as HTTP 200 with status 0). Returns the new subscription
+     * listid, -1 when the collect succeeded but no id was parseable from
+     * the response, or null on failure.
+     */
+    suspend fun collectPlaylist(playlist: CloudPlaylist): Long? = withContext(Dispatchers.IO) {
+        if (!hasSession() || playlist.gid.isBlank()) return@withContext null
+        var createUserid = playlist.creatorId
+        var createListid = playlist.id
+        val parts = playlist.gid.split('_')
+        if (parts.size >= 4) {
+            parts[2].toLongOrNull()?.let { createUserid = it }
+            parts[3].toLongOrNull()?.let { createListid = it }
+        }
+        val json = request("playlist/add", mapOf(
+            "name" to playlist.name, "type" to "1", "source" to "1", "is_pri" to "0",
+            "list_create_userid" to "$createUserid", "list_create_listid" to "$createListid",
+            "list_create_gid" to playlist.gid))
+        if (json.optInt("status", 0) != 1 && json.optInt("error_code", -1) != 0) return@withContext null
+        val data = json.optJSONObject("data")
+        val newId = listOf(data?.opt("listid"), data?.opt("list_id"), data?.opt("id"),
+            json.opt("listid"), json.opt("list_id"), json.opt("id"))
+            .firstNotNullOfOrNull { it?.toString()?.toLongOrNull() }
+        newId ?: -1L
+    }
+
+    /** Removes a collected playlist via /playlist/del with type=0 (md3's uncollect form). */
+    suspend fun uncollectPlaylist(listId: Long): Boolean = withContext(Dispatchers.IO) {
+        if (!hasSession() || listId <= 0) return@withContext false
+        val json = request("playlist/del", mapOf("listid" to "$listId", "type" to "0"))
+        json.optInt("status", 0) == 1 || json.optInt("error_code", -1) == 0
+    }
+
+    /**
+     * Copies [songs] into a freshly collected playlist (md3's documented
+     * follow-up: without it the collected list exists server-side but is
+     * empty). Batches are submitted sequentially — add_song is a
+     * read-modify-write per list, so parallel batches would overwrite
+     * each other — and the copy stops at the first failed batch.
+     * Best effort: the collect itself already succeeded either way.
+     */
+    suspend fun addPlaylistTracks(listId: Long, songs: List<Song>): Boolean = withContext(Dispatchers.IO) {
+        if (!hasSession() || listId <= 0 || songs.isEmpty()) return@withContext false
+        fun clean(value: String): String = value.replace('|', ' ').replace(',', ' ')
+        for (batch in songs.chunked(20)) {
+            val data = batch.joinToString(",") { song ->
+                "${clean(song.title)}|${song.kugouHash()}|${song.albumId}|0"
+            }
+            val json = request("playlist/tracks/add", mapOf("listid" to "$listId", "data" to data))
+            if (json.optInt("status", 0) != 1 && json.optInt("error_code", -1) != 0) return@withContext false
+        }
+        true
     }
 
     /**
@@ -1074,6 +1164,12 @@ class KugouApi(
         if (name.isBlank()) return@mapNotNull null
         val count = o.optInt("song_count", o.optInt("songcount", o.optInt("count", 0)))
         val artwork = o.str("imgurl", "img", "pic", "cover", "sizable_cover").replace("{size}", "480")
-        CloudPlaylist(id, name, count, artwork, provider = PROVIDER_KUGOU)
+        // r18: keep the row's global_collection_id — for public playlists it
+        // is the ONLY id the songs endpoint accepts (see playlistSongs).
+        // The subscription listId is deliberately NOT filled here: only
+        // /user/playlist rows own one, and userPlaylists stamps it on.
+        val gid = o.str("global_collection_id", "gid")
+        val creatorId = o.str("list_create_userid", "list_create_user_id").toLongOrNull() ?: 0L
+        CloudPlaylist(id, name, count, artwork, creatorId = creatorId, provider = PROVIDER_KUGOU, gid = gid)
     }
 }
