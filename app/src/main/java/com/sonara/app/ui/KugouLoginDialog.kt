@@ -94,7 +94,7 @@ internal fun KugouLoginDialog(model: AuraViewModel, onDismiss: () -> Unit) {
                 KugouModeTab(tr("kugou_mode_qr", "扫码"), mode == KugouLoginMode.QR, Modifier.weight(1f)) {
                     mode = KugouLoginMode.QR
                 }
-                KugouModeTab(tr("kugou_mode_captcha", "验证码"), mode == KugouLoginMode.CAPTCHA, Modifier.weight(1f)) {
+                KugouModeTab(tr("kugou_mode_captcha", "短信"), mode == KugouLoginMode.CAPTCHA, Modifier.weight(1f)) {
                     mode = KugouLoginMode.CAPTCHA
                 }
                 KugouModeTab(tr("kugou_mode_qq", "QQ"), mode == KugouLoginMode.QQ, Modifier.weight(1f)) {

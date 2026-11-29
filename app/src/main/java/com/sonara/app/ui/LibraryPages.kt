@@ -643,7 +643,7 @@ internal fun DownloadedMusicPage(model: AuraViewModel, padding: PaddingValues) {
     val columns = LocalAuraLayout.current.listColumns
     LaunchedEffect(Unit) { model.refreshDownloadedSongs() }
     LazyColumn(pageContentModifier(), contentPadding = padding) {
-        if (songs.isEmpty()) item { EmptyState(tr("no_downloaded_music", "暂无已下载的音乐"), tr("downloaded_music_hint", "下载完成的网易云音乐会出现在这里")) }
+        if (songs.isEmpty()) item { EmptyState(tr("no_downloaded_music", "暂无已下载的音乐"), tr("downloaded_music_hint", "下载完成的酷狗音乐会出现在这里")) }
         songRows(songs, model, columns)
     }
 }
