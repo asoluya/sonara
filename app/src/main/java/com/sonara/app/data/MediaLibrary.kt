@@ -123,6 +123,22 @@ class MediaLibrary(private val context: Context) {
         )
     }
 
+    /**
+     * Enumerates the audio files under a SAF-picked folder for cloud
+     * upload (r19): the same SAF walk and tag extraction as [scanTree],
+     * but WITHOUT the library's filters (duration minimum, filename
+     * block rules, whitelist/blacklist) and without the MediaStore
+     * merge — an upload must offer every readable audio file in the
+     * folder, not only the ones the library would index.
+     */
+    suspend fun scanTreeForUpload(treeUri: Uri): List<Song> = withContext(Dispatchers.IO) {
+        val treeId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull().orEmpty()
+        if (treeId.isBlank()) return@withContext emptyList()
+        val nowSec = System.currentTimeMillis() / 1000L
+        collectSafAudioDocs(treeUri, treeId, "")
+            .mapNotNull { doc -> extractSafAudioSong(doc, LibraryFilter.normalize(doc.folderRelativePath), MediaStore.VOLUME_EXTERNAL_PRIMARY, nowSec) }
+    }
+
     private suspend fun queryMediaStore(
         settings: Appearance,
         filenameMatcher: FilenameBlockMatcher = settings.filenameBlockRules.compile(),

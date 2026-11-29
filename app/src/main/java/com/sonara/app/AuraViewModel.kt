@@ -145,8 +145,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     var kugouAccount by mutableStateOf<CloudAccount?>(null); private set
     var kugouRecommended by mutableStateOf<List<CloudPlaylist>>(emptyList()); private set
     var kugouRanks by mutableStateOf<List<KugouRank>>(emptyList()); private set
-    /** r12 （我的 page): the user's own Kugou playlists, split by /user/playlist. */
-    var kugouCreatedPlaylists by mutableStateOf<List<CloudPlaylist>>(emptyList()); private set
+    /** r12 （我的 page): the user's collected Kugou playlists from /user/playlist. (The created half of the same response lost its only consumer when r19 removed the 「我创建的歌单」 section; the channel still returns both.) */
     var kugouCollectedPlaylists by mutableStateOf<List<CloudPlaylist>>(emptyList()); private set
     var kugouCloudSongs by mutableStateOf<List<Song>>(emptyList()); private set
     var kugouCloudLoaded by mutableStateOf(false); private set
@@ -182,9 +181,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 if (app.kugou.hasSession()) {
                     runCatching { app.kugou.account() }.getOrNull()?.let { kugouAccount = it }
                     kugouVip = runCatching { app.kugou.userVipDetail() }.getOrNull()
-                    runCatching { app.kugou.userPlaylists() }.getOrNull()?.let { (created, collected) ->
-                        kugouCreatedPlaylists = created; kugouCollectedPlaylists = collected
+                    runCatching { app.kugou.userPlaylists() }.getOrNull()?.let { (_, collected) ->
+                        kugouCollectedPlaylists = collected
                     }
+                    refreshDislikeState()
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (generation == kugouGeneration) kugouFailed = true }
@@ -192,23 +192,60 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Creates a Kugou playlist （我的 page's + entry), then reloads the user's playlist lists. */
-    fun createKugouPlaylist(name: String) {
-        if (name.isBlank() || !app.kugou.hasSession()) return
+    // ---- 不感兴趣 (Kugou content blacklist, r19 item 4) ----
+    // md3's BlacklistProvider caliber: the song bucket is fetched whole
+    // (hashes only) and cached per login session; the grid menu's cell
+    // reads membership, the toggle goes through /blacklist and updates
+    // the set only on a business-ok response.
+
+    var kugouDislikedHashes by mutableStateOf<Set<String>>(emptySet()); private set
+    private var dislikeLoaded = false
+    private var dislikeLoading = false
+
+    fun isSongDisliked(song: Song): Boolean =
+        song.hash.isNotBlank() && song.hash.trim().lowercase() in kugouDislikedHashes
+
+    /** Lazy whole-bucket load; safe to call on every menu open. */
+    fun refreshDislikeState() {
+        if (!cloudEnabled || dislikeLoaded || dislikeLoading || !app.kugou.hasSession()) return
+        dislikeLoading = true
         viewModelScope.launch {
-            runCatching { app.kugou.createUserPlaylist(name) }
-            runCatching { app.kugou.userPlaylists() }.getOrNull()?.let { (created, collected) ->
-                kugouCreatedPlaylists = created; kugouCollectedPlaylists = collected
+            try {
+                val hashes = withContext(Dispatchers.IO) { app.kugou.blacklistSongHashesBlocking() }
+                kugouDislikedHashes = hashes
+                dislikeLoaded = true
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* unknown state reads as not-marked; a later open retries */ }
+            finally { dislikeLoading = false }
+        }
+    }
+
+    fun toggleSongDislike(song: Song) {
+        if (!app.kugou.hasSession() || song.hash.isBlank()) return
+        val hash = song.hash.trim().lowercase()
+        val delete = hash in kugouDislikedHashes
+        viewModelScope.launch {
+            // md3 marks only against a fully loaded bucket, so a stale
+            // "not present" can never double-mark.
+            if (!dislikeLoaded) {
+                runCatching {
+                    kugouDislikedHashes = withContext(Dispatchers.IO) { app.kugou.blacklistSongHashesBlocking() }
+                    dislikeLoaded = true
+                }
+            }
+            val ok = withContext(Dispatchers.IO) { app.kugou.editBlacklistSongBlocking(song, delete) }
+            if (ok) {
+                kugouDislikedHashes = if (delete) kugouDislikedHashes - hash else kugouDislikedHashes + hash
             }
         }
     }
 
-    /** Reloads the created/collected lists so 我的 and the detail page's collect state stay in sync. */
+    /** Reloads the collected list so 我的 and the detail page's collect state stay in sync. */
     private fun reloadUserPlaylists() {
         if (!app.kugou.hasSession()) return
         viewModelScope.launch {
-            runCatching { app.kugou.userPlaylists() }.getOrNull()?.let { (created, collected) ->
-                kugouCreatedPlaylists = created; kugouCollectedPlaylists = collected
+            runCatching { app.kugou.userPlaylists() }.getOrNull()?.let { (_, collected) ->
+                kugouCollectedPlaylists = collected
             }
         }
     }
@@ -292,9 +329,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Loads the Kugou cloud-drive songs once per session （我的云盘 page). */
-    fun loadKugouCloud() {
-        if (kugouCloudLoaded || kugouCloudLoading || !app.kugou.hasSession()) return
+    /** Loads the Kugou cloud-drive songs once per session （我的云盘 page); [force] re-fetches (upload completion refresh). */
+    fun loadKugouCloud(force: Boolean = false) {
+        if (kugouCloudLoading || !app.kugou.hasSession()) return
+        if (kugouCloudLoaded && !force) return
         kugouCloudLoading = true
         viewModelScope.launch {
             try {
@@ -309,6 +347,187 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 kugouCloudLoaded = true
             } finally { kugouCloudLoading = false }
         }
+    }
+
+    // ------------------------------------------------- cloud upload (r19)
+
+    /**
+     * The cloud-drive upload queue (md3's CloudUploadProvider, folded
+     * into the ViewModel so it outlives the cloud-drive page): strictly
+     * serial processing — the local server admits one upload at a time —
+     * with per-task byte progress and visible failures.
+     */
+    val cloudUploadTasks = mutableStateListOf<CloudUploadTask>()
+    var cloudUploadMatchEnabled by mutableStateOf(app.kugou.cloudUploadMatchEnabled()); private set
+    private var cloudUploadJob: Job? = null
+    private var cloudUploadSuccessSinceIdle = 0
+
+    val cloudUploadWaitingCount: Int get() = cloudUploadTasks.count { it.status == CloudUploadStatus.WAITING }
+    val cloudUploadSuccessCount: Int get() = cloudUploadTasks.count { it.status == CloudUploadStatus.SUCCESS }
+    val cloudUploadFailedCount: Int get() = cloudUploadTasks.count { it.status == CloudUploadStatus.FAILED }
+    val cloudUploadCurrentTask: CloudUploadTask? get() = cloudUploadTasks.firstOrNull { it.status == CloudUploadStatus.UPLOADING }
+
+    /** The match toggle applies live to tasks that have not started yet and persists (md3 semantics). */
+    fun setCloudUploadMatchEnabled(enabled: Boolean) {
+        cloudUploadMatchEnabled = enabled
+        app.kugou.setCloudUploadMatchEnabled(enabled)
+    }
+
+    /**
+     * Enqueues upload items, deduped by uri (a failed task re-selected
+     * resets to waiting in place). Returns how many were newly queued.
+     */
+    fun enqueueCloudUploads(items: List<CloudUploadItem>): Int {
+        var added = 0
+        for (item in items) {
+            if (item.uri.isBlank()) continue
+            val existing = cloudUploadTasks.firstOrNull { it.id == item.uri }
+            if (existing != null) {
+                if (existing.status == CloudUploadStatus.FAILED) {
+                    existing.resetForRetry()
+                    added++
+                }
+                continue
+            }
+            cloudUploadTasks += CloudUploadTask(item)
+            added++
+        }
+        if (added > 0) kickCloudUploadQueue()
+        return added
+    }
+
+    /** 「从音乐库选择」 entry: the scanned local library's songs. */
+    fun enqueueLocalSongsForCloudUpload(songs: List<Song>): Int =
+        enqueueCloudUploads(songs.filter { !it.cloud }.map { it.toCloudUploadItem() })
+
+    /** 「上传文件夹」 scan: every readable audio file under the picked tree (no library filters). */
+    suspend fun scanCloudUploadFolder(treeUri: android.net.Uri): List<Song> =
+        MediaLibrary(app).scanTreeForUpload(treeUri)
+
+    fun enqueueFolderSongsForCloudUpload(songs: List<Song>): Int =
+        enqueueCloudUploads(songs.map { it.toCloudUploadItem() })
+
+    private fun kickCloudUploadQueue() {
+        if (cloudUploadJob?.isActive == true) return
+        cloudUploadSuccessSinceIdle = 0
+        cloudUploadJob = viewModelScope.launch { processCloudUploadQueue() }
+    }
+
+    private suspend fun processCloudUploadQueue() {
+        try {
+            while (true) {
+                val task = cloudUploadTasks.firstOrNull { it.status == CloudUploadStatus.WAITING } ?: break
+                processCloudUploadTask(task)
+            }
+        } finally {
+            if (cloudUploadSuccessSinceIdle > 0) {
+                cloudUploadSuccessSinceIdle = 0
+                // md3: once the queue drains with new successes, the
+                // cloud list refreshes (debounced) so uploads show up.
+                delay(2000)
+                loadKugouCloud(force = true)
+            }
+        }
+    }
+
+    private suspend fun processCloudUploadTask(task: CloudUploadTask) {
+        task.status = CloudUploadStatus.UPLOADING
+        val bytes = readCloudUploadBytes(task.uri)
+        if (task.status != CloudUploadStatus.UPLOADING) return // reset while reading
+        if (bytes == null || bytes.isEmpty()) {
+            failCloudUpload(task, tr("cloud_upload_read_failed", "读取文件失败"))
+            return
+        }
+        task.total = bytes.size.toLong()
+        task.uploaded = 0L
+        if (!app.kugou.hasSession()) {
+            failCloudUpload(task, tr("cloud_upload_not_logged_in", "未登录"))
+            return
+        }
+        val outcome = withContext(Dispatchers.IO) {
+            app.kugou.uploadCloudSongBlocking(
+                bytes = bytes,
+                extendname = task.ext,
+                name = task.title,
+                authorName = task.artist,
+                timelenMs = task.durationMs,
+                match = cloudUploadMatchEnabled,
+                onProgress = { uploaded, total ->
+                    task.uploaded = uploaded
+                    if (total > 0) task.total = total
+                    task.matching = false
+                },
+                onStage = { stage ->
+                    when (stage) {
+                        "matching" -> task.matching = true
+                        "instant" -> task.instant = true
+                    }
+                },
+            )
+        }
+        when {
+            outcome.ok -> {
+                task.status = CloudUploadStatus.SUCCESS
+                task.uploaded = bytes.size.toLong()
+                task.matching = false
+                task.matched = outcome.matched
+                cloudUploadSuccessSinceIdle++
+            }
+            outcome.busy && task.busyAttempts < 3 -> {
+                // The server admits one upload at a time; wait and retry
+                // in place instead of failing (md3's upload_busy rule).
+                task.busyAttempts++
+                task.status = CloudUploadStatus.WAITING
+                task.matching = false
+                delay(1000)
+            }
+            outcome.busy -> failCloudUpload(task, tr("cloud_upload_busy", "服务器上传通道忙"))
+            else -> failCloudUpload(task, outcome.message.ifBlank { tr("cloud_upload_failed", "上传失败") })
+        }
+    }
+
+    private fun failCloudUpload(task: CloudUploadTask, message: String) {
+        task.status = CloudUploadStatus.FAILED
+        task.matching = false
+        task.error = message
+    }
+
+    /** Reads one queued file's bytes (content:// / file:// / plain path); 30s cap, like md3. */
+    private suspend fun readCloudUploadBytes(uriString: String): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            withTimeoutOrNull(30_000) {
+                when {
+                    uriString.startsWith("/") -> java.io.File(uriString).readBytes()
+                    else -> app.contentResolver.openInputStream(android.net.Uri.parse(uriString))?.use { it.readBytes() }
+                }
+            }
+        }.getOrNull()
+    }
+
+    fun retryCloudUpload(task: CloudUploadTask) {
+        if (task.status != CloudUploadStatus.FAILED) return
+        task.resetForRetry()
+        kickCloudUploadQueue()
+    }
+
+    fun retryFailedCloudUploads() {
+        var any = false
+        cloudUploadTasks.forEach {
+            if (it.status == CloudUploadStatus.FAILED) {
+                it.resetForRetry()
+                any = true
+            }
+        }
+        if (any) kickCloudUploadQueue()
+    }
+
+    /** Drops tasks that have not started; an in-flight upload cannot be interrupted (md3 parity). */
+    fun cancelWaitingCloudUploads() {
+        cloudUploadTasks.removeAll { it.status == CloudUploadStatus.WAITING }
+    }
+
+    fun clearFinishedCloudUploads() {
+        cloudUploadTasks.removeAll { it.status == CloudUploadStatus.SUCCESS || it.status == CloudUploadStatus.FAILED }
     }
 
     /** Daily recommendations shown on the home 推荐 tab. */
@@ -364,7 +583,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         kugouGeneration++; kugouJob?.cancel(); kugouLoading = false
         app.kugou.clearSession()
         kugouAccount = null; kugouMessage = ""; kugouVip = null
-        kugouCreatedPlaylists = emptyList(); kugouCollectedPlaylists = emptyList()
+        kugouCollectedPlaylists = emptyList()
+        kugouDislikedHashes = emptySet(); dislikeLoaded = false
         kugouCloudSongs = emptyList(); kugouCloudLoaded = false
         controller?.let { player ->
             if (player.currentMediaItem?.mediaId?.startsWith("cloud:kugou:") == true) player.pause()
@@ -411,7 +631,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
         resetCloudPaging()
         kugouRecommended = emptyList(); kugouRanks = emptyList(); cloudBusy = false
-        kugouCreatedPlaylists = emptyList(); kugouCollectedPlaylists = emptyList()
+        kugouCollectedPlaylists = emptyList()
+        kugouDislikedHashes = emptySet(); dislikeLoaded = false
         kugouCloudSongs = emptyList(); kugouCloudLoaded = false
     }
     private var controller: MediaController? = null
@@ -1084,7 +1305,12 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val contentKey = contentKey(playlist)
         cloudContents[contentKey]?.let { old ->
             if (!old.loading && (old.playlist.count != playlist.count ||
-                    old.loadedAt > 0 && System.currentTimeMillis() - old.loadedAt > CloudMetadataCache.FRESH_MS)) {
+                    old.loadedAt > 0 && System.currentTimeMillis() - old.loadedAt > CloudMetadataCache.FRESH_MS ||
+                    // r19 (item 10): never reuse a content that settled
+                    // empty against a counted playlist — drop it so the
+                    // reopen loads fresh instead of re-showing the
+                    // poisoned empty state.
+                    old.songs.isEmpty() && old.loadedAt > 0 && playlist.count > 0)) {
                 cloudContents.remove(contentKey)
             }
         }
@@ -1128,6 +1354,21 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 if (generation != cloudGeneration) return@launch
                 val existing = content.songs.mapTo(hashSetOf()) { it.key }
                 val newSongs = page.items.distinctBy { it.key }.filterNot { it.key in existing }
+                // r19 (item 10): a first page that comes back empty while
+                // the playlist's known count says it holds songs is a
+                // failed load, not an empty playlist. Settling it as a
+                // success used to poison the cached content — hasMore
+                // latched false and the offset advanced, so the detail
+                // page showed 没有找到歌曲 with no way to retry until
+                // the cache went stale. Mark it failed and leave
+                // offset/hasMore untouched, so the paging footer's
+                // retry refetches page one.
+                if (content.offset == 0 && content.songs.isEmpty() && newSongs.isEmpty() &&
+                    (page.total ?: content.playlist.count) > 0) {
+                    content.failed = true
+                    content.loadedAt = System.currentTimeMillis()
+                    return@launch
+                }
                 content.songs = content.songs + newSongs
                 content.offset = page.nextOffset
                 content.loadedAt = System.currentTimeMillis()

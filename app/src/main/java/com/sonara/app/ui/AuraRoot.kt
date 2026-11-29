@@ -49,6 +49,9 @@ import com.sonara.app.update.AppUpdateManager
 import com.sonara.app.update.UpdateInfo
 import com.sonara.app.ui.navigation.*
 import com.sonara.app.ui.player.LocalSongActions
+import com.sonara.app.ui.player.LocalSongGridMenu
+import com.sonara.app.ui.player.SongGridMenuRequest
+import com.sonara.app.ui.player.SongGridMenuSheet
 import com.sonara.app.ui.player.LocalOpenTagEditor
 import com.sonara.app.ui.player.PlayerNavigationGeometry
 import com.sonara.app.ui.player.SongActionRequest
@@ -244,6 +247,8 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     }
     var songActions by remember { mutableStateOf<SongActionRequest?>(null) }
     var songActionsOpen by remember { mutableStateOf(false) }
+    var songGridMenu by remember { mutableStateOf<SongGridMenuRequest?>(null) }
+    var songGridMenuOpen by remember { mutableStateOf(false) }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(AppUpdateManager.startupUpdatePending) }
     LaunchedEffect(Unit) {
         if (AppUpdateManager.startupUpdateChecked) {
@@ -457,7 +462,8 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
         LocalLyricShareTransition provides lyricShareTransition,
         LocalTagEditorExitGuard provides tagEditorExitGuard,
         LocalOpenTagEditor provides { song -> playerOpen = false; open(tagEditorRoute(song)) },
-        LocalSongActions provides { request -> songActions = request; songActionsOpen = true }) {
+        LocalSongActions provides { request -> songActions = request; songActionsOpen = true },
+        LocalSongGridMenu provides { request -> songGridMenu = request; songGridMenuOpen = true }) {
         // MIUIX PopupLayout(renderInRootScaffold=true) must be hosted outside recorded pages.
         Scaffold(containerColor = Color.Transparent) {
             val playerMorphVisible by remember { derivedStateOf { playerExpansion > .001f } }
@@ -751,6 +757,12 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                             openPage = open)
                     }
                 } }
+                songGridMenu?.let { request -> key(request.song.key) {
+                    CompositionLocalProvider(LocalDialogBackdrop provides (request.backdrop ?: backdrop)) {
+                        SongGridMenuSheet(model, request, songGridMenuOpen, dismiss = { songGridMenuOpen = false },
+                            onDismissFinished = { if (!songGridMenuOpen) songGridMenu = null })
+                    }
+                } }
                 }
             }
         }
@@ -822,14 +834,13 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "local_settings" -> tr("local", "本地")
         "theme" -> tr("theme_color", "主题与颜色")
         "navigation_material" -> tr("nav_material_title", "底部导航栏材质参数调整")
-        "downloads" -> tr("downloaded_music", "已下载的音乐")
         "blocked_songs" -> tr("blocked_songs", "已屏蔽的歌曲")
         "about" -> tr("about", "关于")
         "software_update" -> tr("software_update", "更新")
         "update_log" -> tr("update_log", "更新日志")
         "donate" -> tr("donate", "捐赠")
         "localPlaylists" -> tr("playback_lists", "播放列表")
-        "local" -> tr("local", "本地")
+        "local" -> tr("mine_music", "我的音乐")
         "cloud_drive" -> tr("mine_cloud_drive", "我的云盘")
         "albums" -> tr("albums", "专辑")
         "artists" -> tr("artists", "艺术家")
@@ -1215,7 +1226,6 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             "local_settings" -> LocalSettingsPage(model, contentPadding)
             "theme" -> ThemePage(model, contentPadding)
             "navigation_material" -> NavigationMaterialPage(model, contentPadding, NavigationStyle.HYPER_OS_FLOATING)
-            "downloads" -> DownloadedMusicPage(model, contentPadding)
             "blocked_songs" -> BlockedSongsPage(model, contentPadding)
             "about" -> AboutPage(model, contentPadding, open, onEnterOobe)
             "software_update" -> SoftwareUpdatePage(contentPadding, open)

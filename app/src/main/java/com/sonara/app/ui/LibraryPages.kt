@@ -531,17 +531,6 @@ fun SongsPage(
 }
 
 @Composable
-internal fun DownloadedMusicPage(model: AuraViewModel, padding: PaddingValues) {
-    val songs = model.downloadedSongs
-    val columns = LocalAuraLayout.current.listColumns
-    LaunchedEffect(Unit) { model.refreshDownloadedSongs() }
-    LazyColumn(pageContentModifier(), contentPadding = padding) {
-        if (songs.isEmpty()) item { EmptyState(tr("no_downloaded_music", "暂无已下载的音乐"), tr("downloaded_music_hint", "下载完成的酷狗音乐会出现在这里")) }
-        songRows(songs, model, columns)
-    }
-}
-
-@Composable
 fun CollectionTile(title: String, subtitle: String, art: String, modifier: Modifier = Modifier, circular: Boolean = false, foreground: Color = MiuixTheme.colorScheme.onSurface, onClick: () -> Unit) {
     Column(modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(2.dp)) {
         Artwork(art, Modifier.fillMaxWidth().aspectRatio(1f), circular)

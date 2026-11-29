@@ -208,7 +208,7 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
 }
 
 @Composable
-private fun SongPlaylistPicker(model: AuraViewModel, song: Song, show: Boolean, backdrop: Backdrop?,
+internal fun SongPlaylistPicker(model: AuraViewModel, song: Song, show: Boolean, backdrop: Backdrop?,
                                dismiss: () -> Unit, onDismissFinished: () -> Unit) {
     val foreground = sheetForeground()
     val revision = model.history.revision

@@ -41,6 +41,16 @@ data class KugouUserPlaylist(val playlist: CloudPlaylist, val type: Int, val sou
 
 data class KugouRadio(val id: String, val name: String, val artwork: String, val description: String = "")
 
+/**
+ * Outcome of one /user/cloud/upload call (r19). [ok] only when the
+ * server's result line carried status 1 — any failed step of its five-step
+ * flow (authorization, multipart, add_files) reports status 0 instead.
+ * [busy] is the server's global one-upload-at-a-time rejection
+ * (503 upload_busy), which the queue retries a few times before failing.
+ * [matched] mirrors the result's matchInfo (KMR library match applied).
+ */
+data class CloudUploadOutcome(val ok: Boolean, val busy: Boolean, val matched: Boolean, val message: String)
+
 /** Union VIP state from /user/vip/detail; [endTime] is the raw "yyyy-MM-dd HH:mm:ss" string. */
 data class KugouVipInfo(val isVip: Boolean, val productName: String, val endTime: String)
 
@@ -482,11 +492,90 @@ class KugouApi(
             else -> requestBlocking("playlist/track/all", mapOf(
                 "id" to "${playlist.id}", "page" to "$page", "pagesize" to "$pageSize"))
         }
+        // r19 (item 10): an upstream business failure (token rejected,
+        // risk control, gateway error) comes back as HTTP 200 with
+        // status != 1 / error_code != 0 and an empty data object. The old
+        // code parsed that as a successful empty page, which the
+        // ViewModel then cached as the playlist's terminal state. md3
+        // distinguishes the two with isBizOk; do the same here and let
+        // the caller mark the load failed (visible, retryable).
+        if (json.has("status") && json.optInt("status", 1) != 1 ||
+            json.has("error_code") && json.optInt("error_code", 0) != 0) {
+            throw CloudApiException(json.optInt("error_code", -1),
+                json.optString("msg").ifBlank { "PLAYLIST_SONGS_BIZ_ERROR" })
+        }
         val data = json.optJSONObject("data") ?: json
-        val list = data.optJSONArray("list") ?: data.optJSONArray("songs") ?: data.optJSONArray("info") ?: data.optJSONArray("tracks") ?: JSONArray()
+        // md3's candidate caliber (KugouPlaylistSongs.fromJson): the
+        // first NON-EMPTY of info / songs / list / tracks wins. The old
+        // chain took the first key that merely existed, so a response
+        // carrying an empty array under an earlier key (the nofilt
+        // gateway emits several) short-circuited to zero songs.
+        val list = listOf("info", "songs", "list", "tracks")
+            .firstNotNullOfOrNull { key -> data.optJSONArray(key)?.takeIf { it.length() > 0 } }
+            ?: JSONArray()
         val songs = parseSongs(list).distinctBy { it.key }
-        val total = data.optInt("total", data.optInt("total_count", data.optInt("song_count", 0)))
+        val total = data.optInt("total", data.optInt("total_count", data.optInt("count", data.optInt("song_count", 0))))
         CloudPage(songs, page, songs.isNotEmpty() && (total == 0 || page * pageSize < total), total.takeIf { it > 0 })
+    }
+
+    /**
+     * Every blacklisted song hash (lowercase FileHash) from
+     * /blacklist/list (label=song), paged at the server maximum of 500
+     * with md3's BlacklistProvider caps (stop when page*pagesize >=
+     * total, hard cap 20 pages). Rows carry the hash in `song_k`.
+     * Empty set on any failure — callers treat unknown as not-marked.
+     */
+    fun blacklistSongHashesBlocking(): Set<String> {
+        if (!hasSession()) return emptySet()
+        val hashes = linkedSetOf<String>()
+        var page = 1
+        while (page <= 20) {
+            val json = try {
+                requestBlocking("blacklist/list", mapOf(
+                    "label" to "song", "page" to "$page", "pagesize" to "500"))
+            } catch (e: Exception) {
+                return hashes
+            }
+            if (json.has("status") && json.optInt("status", 1) != 1) return hashes
+            val data = json.optJSONObject("data") ?: json
+            val items = data.optJSONArray("items") ?: data.optJSONArray("list") ?: JSONArray()
+            for (i in 0 until items.length()) {
+                val key = items.optJSONObject(i)?.optString("song_k").orEmpty().trim().lowercase()
+                if (key.isNotBlank()) hashes += key
+            }
+            val total = data.optInt("total", 0)
+            if (items.length() == 0 || total == 0 || page * 500 >= total) break
+            page++
+        }
+        return hashes
+    }
+
+    /**
+     * Mark or unmark a song as 不感兴趣 via GET /blacklist (md3's
+     * editBlacklist caliber: hash lowercased, mixsongid = the song's
+     * album_audio_id when known (Sonara stores it as the cloud song's
+     * `id`), name = "歌手 - 歌名", label=song,
+     * isDelete=1 removes). Blacklisted songs are excluded by Kugou's
+     * servers from recommendation surfaces （猜你喜欢 / 每日推荐）.
+     * True only on a business-ok response.
+     */
+    fun editBlacklistSongBlocking(song: Song, delete: Boolean): Boolean {
+        if (!hasSession() || song.hash.isBlank()) return false
+        val values = linkedMapOf(
+            "hash" to song.hash.trim().lowercase(),
+            "name" to "${song.artist} - ${song.title}",
+            "label" to "song",
+        )
+        if (song.cloud && song.id > 0) values["mixsongid"] = "${song.id}"
+        if (delete) values["isDelete"] = "1"
+        val json = try {
+            requestBlocking("blacklist", values)
+        } catch (e: Exception) {
+            return false
+        }
+        val statusOk = !json.has("status") || json.optInt("status", 1) == 1
+        val codeOk = !json.has("error_code") || json.optInt("error_code", 0) == 0
+        return statusOk && codeOk
     }
 
     suspend fun recommendedPlaylists(pageSize: Int = 30): List<CloudPlaylist> = withContext(Dispatchers.IO) {
@@ -543,9 +632,19 @@ class KugouApi(
         // the exact name is the fallback. Display-only: no server call,
         // and the row joins NEITHER split (it is not a collected playlist
         // either), so the group header count — created.size — follows the
-        // visible rows. 「默认收藏」 is a system list too but stays, per
-        // the user's word (only 「我喜欢」 was named).
-        val visible = rows.filterNot { it.isDef == 2 || it.playlist.name == "我喜欢" }
+        // visible rows.
+        // r19: 「默认收藏」 goes too. It is the same favorites mechanism's
+        // second server entry (md3's favorites page _isCreated accepts
+        // both names identically, and its playlist page calls 「我喜欢」
+        // the （默认收藏） list); Sonara's favorites live behind the heart
+        // mechanism with no path that files songs into it as a playlist,
+        // so as a standalone row it only duplicates. The user confirmed
+        // on 2026-11-30 that it is useless and should be removed. With
+        // both system rows hidden, a user with no self-created playlists
+        // sees a created count of 0 — the expected outcome.
+        val visible = rows.filterNot {
+            it.isDef == 2 || it.playlist.name == "我喜欢" || it.playlist.name == "默认收藏"
+        }
         fun isCreated(row: KugouUserPlaylist): Boolean = when {
             row.listCreateUserid.isNotBlank() -> row.listCreateUserid == uid
             row.type == 0 && row.source != 2 -> true
@@ -555,19 +654,6 @@ class KugouApi(
         val created = visible.filter(::isCreated)
         val createdIds = created.mapTo(HashSet()) { it.playlist.id }
         Pair(created.map { it.playlist }, visible.filterNot { it.playlist.id in createdIds }.map { it.playlist })
-    }
-
-    /**
-     * Creates a Kugou playlist via /playlist/add (md3's createPlaylist with
-     * type=0: list_create_listid stays "0" so the server assigns the id —
-     * passing a gid-derived id would create a mis-referenced shell list).
-     */
-    suspend fun createUserPlaylist(name: String): Boolean = withContext(Dispatchers.IO) {
-        if (!hasSession() || name.isBlank()) return@withContext false
-        val json = request("playlist/add", mapOf(
-            "name" to name, "type" to "0", "source" to "1", "is_pri" to "0",
-            "list_create_userid" to userId(), "list_create_listid" to "0"))
-        json.optInt("status", 0) == 1 || json.optInt("error_code", -1) == 0
     }
 
     /**
@@ -643,7 +729,162 @@ class KugouApi(
         val json = requestBlocking("user/cloud", mapOf("page" to "$page", "pagesize" to "$pageSize"))
         val data = json.optJSONObject("data") ?: json
         val list = data.optJSONArray("list") ?: data.optJSONArray("info") ?: data.optJSONArray("songs") ?: JSONArray()
+        registerCloudFiles(list)
         parseSongs(list)
+    }
+
+    // ------------------------------------------------- cloud drive (r19)
+
+    /**
+     * Playback identity of one cloud-drive file, captured from its
+     * /user/cloud row: /user/cloud/url keys on the file's own
+     * album_audio_id / kv_id, which [parseSongs] does not carry into the
+     * Song model. Keyed by lowercase hash in [cloudFileRefs]; populated as
+     * a side effect of [userCloudSongs], mirroring md3's Song.isCloud —
+     * a hash present here resolves through the cloud channel first.
+     */
+    private data class CloudFileRef(val albumAudioId: String, val audioId: String, val kvId: String, val name: String)
+
+    private val cloudFileRefs = java.util.concurrent.ConcurrentHashMap<String, CloudFileRef>()
+
+    private fun registerCloudFiles(list: JSONArray) {
+        for (i in 0 until list.length()) {
+            val raw = list.optJSONObject(i) ?: continue
+            val o = flatten(raw)
+            val hash = o.str("hash", "FileHash", "hash_128").lowercase()
+            if (hash.isBlank()) continue
+            cloudFileRefs[hash] = CloudFileRef(
+                albumAudioId = o.str("album_audio_id", "AlbumAudioID"),
+                audioId = o.str("audio_id"),
+                kvId = o.str("kv_id"),
+                name = o.str("filename", "FileName", "name"),
+            )
+        }
+    }
+
+    /** Whether [hash] is a known cloud-drive file (see [registerCloudFiles]). */
+    fun isCloudDriveFile(hash: String): Boolean = cloudFileRefs.containsKey(hash.trim().lowercase())
+
+    /**
+     * The dedicated cloud-drive URL fetch (md3's getUserCloudUrl →
+     * /user/cloud/url). Blocking; null on any failure so the caller can
+     * fall back to the generic /song/url ladder, exactly md3's order.
+     */
+    fun cloudUrlBlocking(hash: String): String? {
+        val cleanHash = hash.trim().lowercase()
+        val ref = cloudFileRefs[cleanHash] ?: return null
+        val values = mutableMapOf("hash" to cleanHash)
+        if (ref.albumAudioId.isNotBlank()) values["album_audio_id"] = ref.albumAudioId
+        if (ref.audioId.isNotBlank()) values["audio_id"] = ref.audioId
+        if (ref.kvId.isNotBlank()) values["kv_id"] = ref.kvId
+        if (ref.name.isNotBlank()) values["name"] = ref.name
+        val json = runCatching { requestBlocking("user/cloud/url", values) }.getOrNull() ?: return null
+        val data = json.optJSONObject("data") ?: json
+        val rawUrl = data.opt("url") ?: data.opt("play_url")
+        return when (rawUrl) {
+            is JSONArray -> rawUrl.optString(0)
+            else -> rawUrl?.toString().orEmpty()
+        }.takeIf { it.startsWith("http") }
+    }
+
+    /** The 「匹配官方曲库」 upload toggle (md3's settings_cloud_upload_match): standalone bool, default on. */
+    fun cloudUploadMatchEnabled(): Boolean = prefs.getBoolean("cloud_upload_match", true)
+
+    fun setCloudUploadMatchEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("cloud_upload_match", enabled).apply()
+    }
+
+    /**
+     * Uploads one local audio file to the cloud drive (md3's
+     * uploadCloudSong → POST /user/cloud/upload, raw octet-stream body).
+     * The local server runs the whole five-step flow itself (upload
+     * authorization, 4MB multipart with instant-upload detection, then the
+     * AES/RSA add_files) and streams NDJSON progress lines back:
+     * stage(matching|finalizing), progress(uploaded/total, maybe
+     * stage=instant), and a final result line whose data decides success
+     * (status 1 only). With [match] the server matches the file's MD5
+     * against the KMR library before add_files and reports matchInfo.
+     * Blocking: run on an IO thread. Progress/stage callbacks fire on
+     * that same thread.
+     */
+    fun uploadCloudSongBlocking(
+        bytes: ByteArray,
+        extendname: String,
+        name: String,
+        authorName: String,
+        timelenMs: Long,
+        match: Boolean,
+        onProgress: (uploaded: Long, total: Long) -> Unit,
+        onStage: (String) -> Unit,
+    ): CloudUploadOutcome {
+        if (!hasSession()) return CloudUploadOutcome(false, false, false, "未登录")
+        val builder = (base() + "/user/cloud/upload").toHttpUrl().newBuilder()
+        builder.addQueryParameter("extendname", extendname.ifBlank { "mp3" })
+        builder.addQueryParameter("bitrate", "4")
+        if (name.isNotBlank()) builder.addQueryParameter("name", name)
+        if (authorName.isNotBlank()) builder.addQueryParameter("author_name", authorName)
+        if (timelenMs > 0) builder.addQueryParameter("timelen", "$timelenMs")
+        if (match) builder.addQueryParameter("match", "1")
+        cookieParam()?.let { builder.addQueryParameter("cookie", it) }
+        val request = Request.Builder().url(builder.build())
+            .header("Content-Type", "application/octet-stream")
+            .header("x-apicache-bypass", "1")
+            .post(bytes.toRequestBody("application/octet-stream".toMediaType()))
+            .build()
+        // The shared api client caps reads at 25s; an NDJSON progress
+        // stream may legitimately idle longer between lines on a slow
+        // uplink, so the upload call gets its own read window (md3
+        // tolerates a 120s line stall).
+        val uploadClient = client.newBuilder().readTimeout(180, java.util.concurrent.TimeUnit.SECONDS).build()
+        return try {
+            uploadClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val text = response.body?.string().orEmpty()
+                    val json = runCatching { JSONObject(text) }.getOrNull()
+                    val error = json?.optString("error").orEmpty()
+                    return CloudUploadOutcome(
+                        ok = false,
+                        busy = error == "upload_busy",
+                        matched = false,
+                        message = json?.optString("msg")?.takeIf { it.isNotBlank() }
+                            ?: error.takeIf { it.isNotBlank() }
+                            ?: "HTTP ${response.code}",
+                    )
+                }
+                var result: JSONObject? = null
+                val source = response.body?.source()
+                while (source != null && !source.exhausted()) {
+                    val line = source.readUtf8Line()?.trim().orEmpty()
+                    if (line.isEmpty()) continue
+                    val obj = runCatching { JSONObject(line) }.getOrNull() ?: continue
+                    when (obj.optString("type")) {
+                        "progress" -> {
+                            onProgress(obj.optLong("uploaded"), obj.optLong("total"))
+                            obj.optString("stage").takeIf { it.isNotBlank() }?.let(onStage)
+                        }
+                        "stage" -> onStage(obj.optString("name"))
+                        "result" -> result = obj.optJSONObject("data") ?: obj
+                        else -> if (obj.has("status")) result = obj // legacy whole-JSON reply
+                    }
+                }
+                val data = result ?: return CloudUploadOutcome(false, false, false, "上传响应中断")
+                val matched = data.optJSONObject("matchInfo")?.optBoolean("matched", false) == true
+                if (data.optInt("status", 0) == 1) {
+                    CloudUploadOutcome(true, false, matched, "")
+                } else {
+                    CloudUploadOutcome(
+                        ok = false,
+                        busy = data.optString("error") == "upload_busy",
+                        matched = matched,
+                        message = data.optString("msg").takeIf { it.isNotBlank() }
+                            ?: data.optString("error_msg").takeIf { it.isNotBlank() }
+                            ?: "上传失败",
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            CloudUploadOutcome(false, false, false, e.message?.takeIf { it.isNotBlank() } ?: "上传失败")
+        }
     }
 
     /** Daily recommended songs via /everyday/recommend (everyday_song_recommend). */
@@ -916,6 +1157,20 @@ class KugouApi(
             resolvedUrlCache[cacheKey]?.takeIf { it.expiresAtMs > now }?.let { cached ->
                 com.sonara.app.playback.PlaybackStreams.kugouRecords[cleanHash] = cached.info
                 return cached.url
+            }
+        }
+        // r19: cloud-drive files resolve through their dedicated channel
+        // first (md3's playCloudPlaylist order: /user/cloud/url, generic
+        // /song/url as fallback). Any failure falls through to the ladder.
+        if (cloudFileRefs.containsKey(cleanHash)) {
+            cloudUrlBlocking(cleanHash)?.let { url ->
+                val format = if (url.substringBefore('?').endsWith(".flac", ignoreCase = true)) "FLAC" else "MP3"
+                val info = com.sonara.app.playback.StreamInfo("standard", format, 0, 0)
+                com.sonara.app.playback.PlaybackStreams.kugouRecords[cleanHash] = info
+                synchronized(resolvedUrlCache) {
+                    resolvedUrlCache[cacheKey] = CachedUrl(url, info, now + URL_CACHE_MS)
+                }
+                return url
             }
         }
         if (prefs.getString("dfid", "")?.isBlank() != false) {

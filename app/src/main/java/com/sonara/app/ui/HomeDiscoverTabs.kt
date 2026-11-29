@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.sonara.app.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,12 +28,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sonara.app.AuraViewModel
 import com.sonara.app.data.Song
+import com.sonara.app.ui.player.LocalSongGridMenu
+import com.sonara.app.ui.player.SongGridMenuRequest
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Favorites
+import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -49,7 +57,17 @@ private fun DiscoverSectionTitle(title: String) {
 }
 
 @Composable
-private fun DiscoverSongRow(song: Song, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun DiscoverSongRow(song: Song, model: AuraViewModel, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    // r19 (item 4): the bare rows grew the same trailing pair the
+    // library rows carry — a real favorite toggle (the shared heart
+    // mechanism) and a ⋮ that opens the md3-style grid menu
+    // (SongGridMenuSheet). The backdrop read mirrors SongRow: rows on
+    // the home tabs sit under the r7 null-provider, so this is null
+    // here and the sheet falls back to its opaque recipe.
+    val revision = model.history.revision
+    val favorite = model.isFavorite(song)
+    val openGridMenu = LocalSongGridMenu.current
+    val backdrop = LocalToolbarBackdrop.current
     SeamlessCard(modifier, onClick = onClick) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Artwork(song.artwork, Modifier.size(48.dp), cornerRadius = 10.dp)
@@ -62,6 +80,24 @@ private fun DiscoverSongRow(song: Song, modifier: Modifier = Modifier, onClick: 
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = { model.toggleFavorite(song) }, modifier = Modifier.size(36.dp)) {
+                Image(
+                    if (favorite) MiuixIcons.Regular.FavoritesFill else MiuixIcons.Regular.Favorites,
+                    if (favorite) tr("unfavorite", "取消收藏") else tr("favorite", "收藏"),
+                    Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(
+                        if (favorite) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    ),
+                )
+            }
+            IconButton(onClick = { openGridMenu(SongGridMenuRequest(song, backdrop)) }, modifier = Modifier.size(36.dp)) {
+                Image(
+                    AuraMoreHorizontalIcon,
+                    tr("more", "更多"),
+                    Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurfaceVariantSummary),
                 )
             }
         }
@@ -147,7 +183,7 @@ internal fun HomeRecommendTab(model: AuraViewModel, padding: PaddingValues) {
                     items(hot.chunked(3), key = { it.firstOrNull()?.key ?: "empty" }) { page ->
                         Column(Modifier.width(292.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             page.forEach { song ->
-                                DiscoverSongRow(song, Modifier.fillMaxWidth()) { model.play(hot, hot.indexOf(song)) }
+                                DiscoverSongRow(song, model, Modifier.fillMaxWidth()) { model.play(hot, hot.indexOf(song)) }
                             }
                         }
                     }
@@ -157,7 +193,7 @@ internal fun HomeRecommendTab(model: AuraViewModel, padding: PaddingValues) {
         if (daily.size > 1) {
             item("daily_title") { DiscoverSectionTitle(tr("home_daily_title", "推荐歌曲")) }
             itemsIndexed(daily.drop(1), key = { _, song -> song.key }) { index, song ->
-                DiscoverSongRow(song, Modifier.padding(horizontal = 16.dp).fillMaxWidth()) { model.play(daily, index + 1) }
+                DiscoverSongRow(song, model, Modifier.padding(horizontal = 16.dp).fillMaxWidth()) { model.play(daily, index + 1) }
             }
         }
         if (playlists.isNotEmpty()) {
