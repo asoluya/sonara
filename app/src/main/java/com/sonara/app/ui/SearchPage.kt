@@ -383,7 +383,7 @@ private fun SearchExploreEntry(modifier: Modifier, icon: ImageVector, label: Str
 private fun SearchPlaylistCard(playlist: CloudPlaylist, modifier: Modifier, onClick: () -> Unit) {
     SeamlessCard(modifier = modifier, onClick = onClick) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(playlist.artwork, Modifier.size(48.dp), 10.dp)
+            Artwork(playlist.artwork, Modifier.size(48.dp), cornerRadius = 10.dp)
             Spacer(Modifier.width(10.dp))
             Text(
                 text = playlist.name,
