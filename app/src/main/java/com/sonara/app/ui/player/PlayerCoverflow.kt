@@ -506,15 +506,11 @@ internal fun PlayerActionRow(
     val modeIcon = when (model.playbackMode) {
         1 -> R.drawable.ic_player_shuffle
         2 -> R.drawable.ic_player_repeat_one
-        com.sonara.app.HEARTBEAT_PLAYBACK_MODE -> R.drawable.ic_player_heartbeat
-        com.sonara.app.ROAMING_PLAYBACK_MODE -> R.drawable.ic_player_roaming
         else -> R.drawable.ic_player_repeat
     }
     val modeDescription = when (model.playbackMode) {
         1 -> tr("shuffle_mode", "随机播放")
         2 -> tr("repeat_one_mode", "单曲循环")
-        com.sonara.app.HEARTBEAT_PLAYBACK_MODE -> tr("heartbeat_mode", "心动模式")
-        com.sonara.app.ROAMING_PLAYBACK_MODE -> tr("roaming_mode", "漫游模式")
         else -> tr("repeat_all_mode", "列表循环")
     }
     @Suppress("UNUSED_VARIABLE")
@@ -1090,11 +1086,7 @@ internal fun PlayerCoverflowStage(
     }
 
     val visibleQueue = remember(model.queue, model.queueIndex, model.playbackMode) {
-        if (model.playbackMode == com.sonara.app.ROAMING_PLAYBACK_MODE) {
-            model.queue.take((model.queueIndex + 1).coerceIn(0, model.queue.size))
-        } else {
-            model.queue
-        }
+        model.queue
     }
     val tracks = remember(visibleQueue, song.key) {
         visibleQueue.ifEmpty { listOf(song) }

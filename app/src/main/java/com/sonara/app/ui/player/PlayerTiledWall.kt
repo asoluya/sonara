@@ -370,11 +370,7 @@ internal fun PlayerTiledStage(
     val advancedMaterial = LocalAdvancedMaterialEnabled.current
 
     val visibleQueue = remember(model.queue, model.queueIndex, model.playbackMode) {
-        if (model.playbackMode == com.sonara.app.ROAMING_PLAYBACK_MODE) {
-            model.queue.take((model.queueIndex + 1).coerceIn(0, model.queue.size))
-        } else {
-            model.queue
-        }
+        model.queue
     }
     val tracks = remember(visibleQueue, song.key) {
         visibleQueue.ifEmpty { listOf(song) }

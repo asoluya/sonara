@@ -373,11 +373,6 @@ class AuraSettings(context: Context) {
                 }
             }
 
-
-.toString()
-
-
-
         /** 将持久化或外部传入的界面风格值规范化为已支持的选项。 */
         @JvmStatic
         fun normalizeUiStyle(raw: String?): String = when (raw) {

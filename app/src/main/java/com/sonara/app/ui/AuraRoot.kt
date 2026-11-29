@@ -623,21 +623,17 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                     val playerHide = ((playerExpansion - 0.08f) / 0.42f).coerceIn(0f, 1f)
                     val covered = playerHide >= 1f && searchProgress <= .001f
                     alpha = if (covered) 0f else (1f - playerHide)
-                    val radius = (searchProgress * 14f + bannerOverviewProgress * 18f).dp.toPx()
+                    val radius = (searchProgress * 14f).dp.toPx()
                     renderEffect = if (!covered && radius > .01f) BlurEffect(radius, radius, TileMode.Clamp) else null
                 }.drawWithContent {
-                    if (playerExpansion < 0.50f || searchProgress > .001f || bannerOverviewProgress > .001f) drawContent()
+                    if (playerExpansion < 0.50f || searchProgress > .001f) drawContent()
                 },
                     searchVisible, searchProgress, secondaryProgress,
                     { if (searchAnchor.width > 0f) { searchVisible = true; searchOpen = true } },
                     { if (!searchVisible && materialChromeExit < .01f) searchAnchor = it },
                     searchExitProgress = materialChromeExit)
                 Box(
-                    Modifier.fillMaxSize().graphicsLayer {
-                        val radius = (bannerOverviewProgress * 18f).dp.toPx()
-                        renderEffect = if (radius > .01f) BlurEffect(radius, radius, TileMode.Clamp) else null
-                        alpha = 1f - bannerOverviewProgress * 0.35f
-                    },
+                    Modifier.fillMaxSize(),
                 ) {
                     com.sonara.app.ui.player.PlayerHost(model, backdrop, miniVisible = !searchVisible,
                         secondaryProgress = secondaryProgress,
