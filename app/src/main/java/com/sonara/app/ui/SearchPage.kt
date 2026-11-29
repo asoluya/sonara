@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,7 +33,16 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun SearchPage(model: AuraViewModel, padding: PaddingValues) {
     Column(Modifier.padding(padding).fillMaxSize()) {
-        SearchFilters(model)
+        // SearchFilters' SoftGlassHeaderTabs sample LocalToolbarBackdrop when the
+        // advanced material is on. This body lives INSIDE the AppPage content that
+        // the AppPage backdrop records, so sampling it here is a RenderNode
+        // self-reference (infinite prepareTree recursion, RenderThread stack
+        // overflow — the r10 search crash). Null it like the home tabs do (r7
+        // precedent): the filter chips fall back to their solid tint, which over
+        // this page's plain surface is visually equivalent.
+        CompositionLocalProvider(LocalToolbarBackdrop provides null) {
+            SearchFilters(model)
+        }
         val query = model.searchQuery
         val hits = model.searchHits
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {

@@ -39,7 +39,12 @@ internal fun Modifier.miniPlayerMaterial(
     }
     val isMorphing = progress > .001f
     val glassFade = (1f - progress / .24f).coerceIn(0f, 1f)
-    val lensFade = (1f - progress / .12f).coerceIn(0f, 1f)
+    // r11: while shell motion runs (page/tab transitions, back gestures — and
+    // this surface's own morph via the progress term below), the backdrop
+    // texture changes every frame; skip the lens re-sampling entirely and
+    // restore it verbatim when motion settles. See LocalGlassMotionActive.
+    val shellMotion = com.sonara.app.ui.LocalGlassMotionActive.current
+    val lensFade = if (shellMotion) 0f else (1f - progress / .12f).coerceIn(0f, 1f)
     val backingAlpha = if (settledBaseColor != null) (progress / .24f).coerceIn(0f, 1f) else 0f
     val material = rememberModuleNavigationMaterial(style)
     val tint = if (dark) Color.Black.copy(alpha = .30f)

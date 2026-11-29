@@ -190,6 +190,21 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     val selected = rememberSaveable { mutableIntStateOf(0) }
     // Pure local mode has no Cloud tab; never stay on it.
     if (!model.cloudEnabled && selected.intValue == 1) selected.intValue = 0
+    // Home sub-tab (推荐/电台), lifted out of HomePage in r11: the strip now
+    // renders in the root AppPage's header slot, so the shell holds its state.
+    var homeTab by rememberSaveable { mutableIntStateOf(0) }
+    val homeTabs = listOf(
+        tr("home_tab_recommend", "推荐"),
+        tr("home_tab_radio", "电台"),
+    )
+    // Persisted indices from older builds: 1 used to be 排行榜 (now 电台,
+    // harmless), 2 was 电台 and 3 the long-gone 本地 tab — both are out of
+    // range now: clamp to 推荐 and write back once, so the stored state
+    // converges instead of re-clamping on every recomposition.
+    val homeTabActive = if (homeTab in homeTabs.indices) homeTab else 0
+    LaunchedEffect(homeTabActive) {
+        if (homeTab != homeTabActive) homeTab = homeTabActive
+    }
     val pages = remember { mutableStateListOf<String>() }
     val tagEditorExitGuard = remember { TagEditorExitGuard() }
     val seamless = remember { SeamlessNavigationState() }
@@ -197,6 +212,14 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
     var closingIndex by remember { mutableIntStateOf(-1) }
+    // Motion bookkeeping for the r11 draw gates and glass freeze. The top stack
+    // page writes stackTopMotion from its own composition (its AnimatedVisibility
+    // transition is only visible there); the AnimatedContent lambda writes
+    // tabTransitionActive the same way. Both are read at draw phase by the gates
+    // below and via derivedStateOf by the glass freeze — never in a composition
+    // that would loop on them.
+    var stackTopMotion by remember { mutableStateOf(false) }
+    var tabTransitionActive by remember { mutableStateOf(false) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     var playerReturnIndex by rememberSaveable { mutableIntStateOf(-1) }
     var restoreLyricsRequest by remember { mutableIntStateOf(0) }
@@ -394,9 +417,18 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
         rootBackGesture || (topEntry != null && pages.size == 1) -> gestureBlur
         else -> 12f
     }, animationSpec = if (!revealingBase && (rootBackGesture || (topEntry != null && pages.size == 1))) snap() else tween(252, easing = FastOutSlowInEasing))
+    // r11 glass freeze: while any shell motion runs, surfaces sampling the
+    // shell backdrop skip their lens refraction (see LocalGlassMotionActive).
+    val glassMotionActive by remember {
+        derivedStateOf {
+            (playerExpansion > .001f && playerExpansion < .999f) ||
+                backState.isSwiping || closingIndex != -1 || stackTopMotion || tabTransitionActive
+        }
+    }
     val rootLabels = listOf(tr("home", "首页"), tr("cloud", "云端"), tr("local", "本地"))
     val saveableTabs = rememberSaveableStateHolder()
     CompositionLocalProvider(LocalSeamlessNavigation provides seamless, LocalDialogBackdrop provides backdrop,
+        LocalGlassMotionActive provides glassMotionActive,
         LocalLyricShareTransition provides lyricShareTransition,
         LocalTagEditorExitGuard provides tagEditorExitGuard,
         LocalOpenTagEditor provides { song -> playerOpen = false; open(tagEditorRoute(song)) },
@@ -437,12 +469,26 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                 Box(Modifier.fillMaxSize().graphicsLayer {
                     val radius = baseBlurState.value.dp.toPx()
                     renderEffect = if (radius > .01f) BlurEffect(radius, radius, TileMode.Clamp) else null
+                }.drawWithContent {
+                    // r11: while an opaque stack page sits settled on top, the tab
+                    // content beneath it is invisible — skip its draw entirely (and
+                    // with it the per-AppPage backdrop recordings inside). Every
+                    // reveal driver (page enter/exit motion, a close in flight, a
+                    // back gesture) re-enables drawing in the same frame it starts;
+                    // all four states are read here, at draw phase.
+                    if (pages.isEmpty() || stackTopMotion || closingIndex != -1 || backState.isSwiping) drawContent()
                 }) {
                     AnimatedContent(targetState = selected.intValue, transitionSpec = {
                         val direction = if (targetState >= initialState) 1 else -1
                         (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { direction * it / 7 } + fadeIn(tween(210)) + scaleIn(tween(280), initialScale = .985f)) togetherWith
                             (slideOutHorizontally(tween(230, easing = FastOutSlowInEasing)) { -direction * it / 3 } + fadeOut(tween(180)) + scaleOut(tween(230), targetScale = .975f))
                     }, modifier = Modifier.fillMaxSize(), label = "mainTabNavigation") { tab ->
+                        // Publish the transition's running state for the glass
+                        // freeze (r11); both the entering and exiting lambdas
+                        // write the same value, so this converges.
+                        if (tabTransitionActive != transition.isRunning) {
+                            tabTransitionActive = transition.isRunning
+                        }
                         val tabBlurState = transition.animateFloat(transitionSpec = { tween(280, easing = FastOutSlowInEasing) }) { state ->
                             if (state == EnterExitState.Visible) 0f else 12f
                         }
@@ -479,7 +525,13 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                             }) {
                                 AppPage(
                                     compactTopBar = tab == 0,
-                                    navigationStyle = settings.navigation,
+                                    header = {
+                                        // r11: the home tab strip lives in the header
+                                        // slot (top bar, outside the recorded content),
+                                        // where its glass may legally sample the
+                                        // AppPage backdrop.
+                                        if (tab == 0) HomeTopTabs(homeTabs, homeTabActive, settings.navigation) { homeTab = it }
+                                    },
                                     title = if (immersiveHomeBanner) "" else if (tab == 0) "Sonara" else rootLabels[tab],
                                     showLargeTitle = !immersiveHomeBanner,
                                     topBarTint = homeBannerTheme?.topBarTint,
@@ -557,6 +609,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                         0 -> HomePage(
                                             model = model,
                                             padding = homeContentPadding,
+                                            activeTab = homeTabActive,
                                         )
                                         1 -> CloudHubPage(model, contentPadding, open)
                                         2 -> SongsPage(
@@ -602,6 +655,13 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                             enter = if (entry != null || seamlessLyricEntry) EnterTransition.None else slideInHorizontally(tween(252, easing = FastOutSlowInEasing)) { it / 7 } + fadeIn(tween(189)) + scaleIn(tween(252), initialScale = .985f),
                             exit = if (entry != null) ExitTransition.None else slideOutHorizontally(tween(207, easing = FastOutSlowInEasing)) { exitDirection * it / 3 } + fadeOut(tween(162)) + scaleOut(tween(207), targetScale = .975f),
                             modifier = Modifier.fillMaxSize()) {
+                            if (isTop) {
+                                // Publish this page's transition state for the r11
+                                // draw gates and the glass freeze; this item is the
+                                // only composition that can see the transition.
+                                val motion = transition.isRunning || closingIndex == index || backState.isSwiping
+                                if (stackTopMotion != motion) stackTopMotion = motion
+                            }
                             val transitionBlurState = transition.animateFloat(transitionSpec = { tween(207, easing = FastOutSlowInEasing) }) { state ->
                                 if (entry != null || seamlessLyricEntry || state == EnterExitState.Visible) 0f else 12f
                             }
@@ -612,9 +672,19 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                 renderEffect = if (radius > .01f) BlurEffect(radius, radius, TileMode.Clamp) else null
                             }.then(
                                 if (isTop && entry == null && momentumOwner == (index to stackPage)) Modifier.momentumBackTransform(backState) else Modifier)
-                                // Pages below the revealed one are fully covered by opaque
-                                // page surfaces; skip their draw (and backdrop recording).
-                                .drawWithContent { if (index >= pages.lastIndex - 1) drawContent() }) {
+                                // Pages under the top one are fully covered by opaque
+                                // page surfaces; skip their draw (and backdrop
+                                // recording). The page directly under the top is the
+                                // reveal target, so it draws exactly while a reveal
+                                // driver is live (top page transitioning, a close in
+                                // flight, a back gesture); deeper pages never draw
+                                // (r9). All states are read at draw phase.
+                                .drawWithContent {
+                                    val last = pages.lastIndex
+                                    if (index >= last ||
+                                        (index == last - 1 && (stackTopMotion || closingIndex == last || backState.isSwiping))
+                                    ) drawContent()
+                                }) {
                                 SeamlessPageFrame(entry) {
                                     DetailPage(stackPage, model, if (isTop) dismissPage else ({}), open, isActive = isTop && closingIndex != index, onEnterOobe = onEnterOobe)
                                 }
@@ -887,7 +957,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         } else {
             0.dp
         }
-    AppPage(title, back, navigationStyle = model.settings.value.navigation, showLargeTitle = page != "about" && page != "collection" && page != "search" && (!catalog || page in setOf("artistSongs", "artistAlbums", "artistSingles")),
+    AppPage(title, back, showLargeTitle = page != "about" && page != "collection" && page != "search" && (!catalog || page in setOf("artistSongs", "artistAlbums", "artistSingles")),
         actions = {
             if (playlistPage && effectiveCollection != null) {
                 PlaylistToolbarMenu(

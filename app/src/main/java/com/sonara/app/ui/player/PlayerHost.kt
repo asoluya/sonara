@@ -1326,6 +1326,7 @@ private fun FullPlayerArtworkLayer(
             placeholderTint = m.activeInk.copy(alpha = .3f),
             immersiveFeather = immFeather,
             immersiveHorizontal = landscapeGeom != null,
+            featherBlurScale = if (m.e > .001f && m.e < .999f) .45f else 1f,
             motionVideoPath = motionVideoPath,
             motionPlaying = motionVideoAllowed && m.motionOverlayAlpha > 0.01f && m.coverflowReveal < 0.5f && mixVisual == null,
             motionOverlayAlpha = m.motionOverlayAlpha * (1f - m.coverflowReveal),
@@ -2723,6 +2724,7 @@ internal fun Cover(uri: String, modifier: Modifier, radius: Dp, bottomRadius: Dp
                   showPlaceholderBackground: Boolean = true,
                   immersiveFeather: Float = 0f,
                   immersiveHorizontal: Boolean = false,
+                  featherBlurScale: Float = 1f,
                   motionVideoPath: String? = null,
                   motionPlaying: Boolean = animate,
                   motionOverlayAlpha: Float = 1f) {
@@ -2817,7 +2819,13 @@ internal fun Cover(uri: String, modifier: Modifier, radius: Dp, bottomRadius: Dp
                             .progressiveTextureBlur(
                                 backdrop = coverBackdrop,
                                 shape = RectangleShape,
-                                blurRadius = 3.8f * feather,
+                                // r11: during the player morph the cover's layout
+                                // size changes every frame, so its recorded backdrop
+                                // — and this feather blur over it — re-runs per
+                                // frame. Miuix exposes no sample-count knob; the
+                                // blur radius is the cost lever, so the caller
+                                // scales it down mid-morph and back to 1f at rest.
+                                blurRadius = 3.8f * feather * featherBlurScale,
                                 gradient = if (immersiveHorizontal) ProgressiveBlur.Right else ProgressiveBlur.Bottom,
                             ).drawWithContent {
                                 drawContent()

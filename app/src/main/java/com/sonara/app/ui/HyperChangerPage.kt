@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.blur
@@ -26,7 +25,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.sonara.app.ui.navigation.*
-import com.sonara.app.ui.player.miniPlayerMaterial
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.backdrop.ProvideCouiBackdrop
 import com.itos.coui.backdrop.couiBackdrop
@@ -54,7 +52,6 @@ internal fun AppPage(
     onBack: (() -> Unit)? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     compactTopBar: Boolean = false,
-    navigationStyle: String = NavigationStyle.HYPER_OS_FLOATING.preferenceValue,
     actions: @Composable RowScope.() -> Unit = {},
     floatingToolbarPosition: ToolbarPosition = ToolbarPosition.BottomCenter,
     floatingToolbar: @Composable () -> Unit = {},
@@ -103,28 +100,20 @@ internal fun AppPage(
         floatingToolbarPosition = floatingToolbarPosition,
         topBar = {
             Column(Modifier.fillMaxWidth()) {
-                Box(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                    // Floating top capsule (r10 items 1+4): the bar is no longer an
-                    // edge-to-edge strip. The capsule takes the mini player's form —
-                    // PlayerNavigationGeometry side margins, full rounding — and its
-                    // glass verbatim (miniPlayerMaterial over the shared
-                    // NavigationMaterial chain, r9 item 17). It is pinned to the
-                    // collapsed-row zone; a large title stays below it, uncovered.
-                    Box(
-                        Modifier.align(Alignment.TopStart).fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.statusBars)
-                            .padding(horizontal = com.sonara.app.ui.player.PlayerNavigationGeometry.outerInset)
-                            .height(TopAppBarDefaults.CollapsedHeight)
-                            .miniPlayerMaterial(backdrop, navigationStyle, RoundedCornerShape(50)),
-                    )
+                Box(Modifier.fillMaxWidth()) {
+                    // Plain collapsed row (r11): the r10 floating glass capsule on
+                    // this row is removed — the user's "top bar" is the home tab
+                    // strip, which now carries the bottom bar's glass instead. The
+                    // row itself stays a plain row (r10 item 1: title at the start,
+                    // actions at the end), its horizontal inset aligned to the
+                    // page margin so the title's left edge is flush with the
+                    // content below.
                     if (compactTopBar) {
-                        // Single row inside the capsule: leading icon, title at the
-                        // start (r10 item 1), actions at the end.
                         Row(
                             Modifier.fillMaxWidth()
                                 .windowInsetsPadding(WindowInsets.statusBars)
                                 .height(TopAppBarDefaults.CollapsedHeight)
-                                .padding(horizontal = com.sonara.app.ui.player.PlayerNavigationGeometry.outerInset),
+                                .padding(horizontal = LocalAuraLayout.current.pageMargin),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             navigationIcon?.invoke() ?: onBack?.let { GlassBackButton(backdrop, 1f, it) }
@@ -135,7 +124,7 @@ internal fun AppPage(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
-                                    .padding(start = if (navigationIcon != null || onBack != null) 6.dp else 16.dp, end = 8.dp),
+                                    .padding(start = if (navigationIcon != null || onBack != null) 6.dp else 0.dp, end = 8.dp),
                             )
                             actions()
                         }

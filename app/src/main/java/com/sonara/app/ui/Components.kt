@@ -38,6 +38,18 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 val LocalToolbarBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 val LocalDialogBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+/**
+ * True while shell-level motion is running — page-stack transitions, root tab
+ * transitions, the player morph, predictive-back gestures (r11). Glass surfaces
+ * that sample the shell backdrop (bottom bar, mini player, home top tabs) skip
+ * their kyant lens refraction while this is set: the backdrop texture changes
+ * every frame during motion, so the lens would re-sample it per frame for a
+ * refraction nobody can discern mid-animation. Blur/vibrancy/highlight stay
+ * live; the lens returns untouched the moment motion settles, so the resting
+ * look is unchanged. Non-static local: toggling it must recompose only the
+ * readers, never the whole shell.
+ */
+internal val LocalGlassMotionActive = compositionLocalOf { false }
 internal val LocalToolbarCollapsed = compositionLocalOf { 0f }
 internal val LocalPageScroll = compositionLocalOf<ScrollBehavior?> { null }
 

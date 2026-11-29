@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sonara.app.AuraViewModel
 import com.sonara.app.data.*
+import com.sonara.app.ui.player.miniPlayerMaterial
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
@@ -43,43 +43,24 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 /**
- * Home shell (md3-style): two tabs — 推荐 / 电台 — in Mibo's top-tab style
- * (see [MiboStyleSegmentedTabs]); 推荐 is the default tab. (r9: the old
- * in-page search bar is gone — the bottom bar's search button opens the
- * same overlay; the 排行榜 tab moved out, rankings live in the cloud hub;
- * the pre-r6 local home page was deleted along with this shell's
+ * Home shell (md3-style): two tabs — 推荐 / 电台; 推荐 is the default tab.
+ * (r9: the old in-page search bar is gone — the bottom bar's search button
+ * opens the same overlay; the 排行榜 tab moved out, rankings live in the
+ * cloud hub; the pre-r6 local home page was deleted along with this shell's
  * requestPermission / immersiveTopPadding parameters.)
+ *
+ * r11: the tab strip itself no longer lives in this body — AuraRoot renders
+ * [HomeTopTabs] in the root AppPage's header slot and holds the tab state;
+ * this body is pure content, switched by [activeTab].
  */
 @Composable
 fun HomePage(
     model: AuraViewModel,
     padding: PaddingValues,
+    activeTab: Int,
 ) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    val tabs = listOf(
-        tr("home_tab_recommend", "推荐"),
-        tr("home_tab_radio", "电台"),
-    )
-    // Persisted indices from older builds: 1 used to be 排行榜 (now 电台,
-    // harmless), 2 was 电台 and 3 the long-gone 本地 tab — both are out of
-    // range now: clamp to 推荐 and write back once, so the stored state
-    // converges instead of re-clamping on every recomposition.
-    val activeTab = if (tab in tabs.indices) tab else 0
-    LaunchedEffect(activeTab) {
-        if (tab != activeTab) tab = activeTab
-    }
     val bottomPad = padding.calculateBottomPadding()
     Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
-        // r7 crash fix: these tabs are composed inside AppPage's content, and
-        // AppPage records that content into the same backdrop it provides via
-        // LocalToolbarBackdrop. Letting the tabs sample it makes the recorded
-        // layer draw itself — a RenderNode cycle that stack-overflows
-        // RenderThread (SIGSEGV in prepareTreeImpl) on the Compose 1.13 stack.
-        // Behind the tabs is only the opaque page surface, so the component's
-        // solid-tint fallback (backdrop == null) is visually equivalent.
-        CompositionLocalProvider(LocalToolbarBackdrop provides null) {
-            HomeTopTabs(tabs, activeTab) { tab = it }
-        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val inner = PaddingValues(bottom = bottomPad)
             when (activeTab) {
@@ -91,16 +72,17 @@ fun HomePage(
 }
 
 /**
- * Home top tabs. Keeps [SoftGlassHeaderTabs]' AppUiStyle dispatch — the
- * MATERIAL and ONE styles keep their own segmented renderers — but the
- * HYPER style (the default look, and the one the bottom bar follows) now
- * renders in Mibo's top-tab style via [MiboStyleSegmentedTabs] instead of
- * the glass pill. Tab state and click handling are unchanged.
+ * Home top tabs, rendered by AuraRoot in the root AppPage's header slot
+ * (r11). Keeps [SoftGlassHeaderTabs]' AppUiStyle dispatch — the MATERIAL
+ * and ONE styles keep their own segmented renderers — but the HYPER style
+ * (the default look, and the one the bottom bar follows) renders in Mibo's
+ * top-tab style via [MiboStyleSegmentedTabs].
  */
 @Composable
-private fun HomeTopTabs(
+internal fun HomeTopTabs(
     tabs: List<String>,
     selected: Int,
+    navigationStyle: String,
     onSelected: (Int) -> Unit,
 ) {
     when (LocalAppUiStyle.current) {
@@ -110,35 +92,45 @@ private fun HomeTopTabs(
         }
         AppUiStyle.MATERIAL, AppUiStyle.HYPER -> Unit
     }
-    MiboStyleSegmentedTabs(tabs, selected, onSelected)
+    MiboStyleSegmentedTabs(tabs, selected, navigationStyle, onSelected)
 }
 
 /**
  * Mibo-style segmented tabs: visual spec taken from Mibo's timeline top
  * tabs (关注/推荐…), re-implemented with Sonara's own Miuix components —
- * a content-width, fully rounded capsule (solid surfaceContainer fill,
- * 5.dp inner padding, 45.dp total height) with equal-width segments sized
- * for "4 characters + arrow" of label room (total width capped at
- * screen width − 64.dp, shrinking evenly). The selection indicator is a
- * sliding pill driven by a spring (dampingRatio 0.7, stiffness 380) that
- * stretches with animation velocity (×0.12, capped at 0.6 segment widths),
- * filled primary α0.15 and outlined 1.5.dp primary α0.55. Labels are
- * 14.sp Medium; the selected label is primary, the rest onSurface.
+ * a content-width, fully rounded capsule (5.dp inner padding, 45.dp total
+ * height) with equal-width segments sized for "4 characters + arrow" of
+ * label room (total width capped at screen width − 64.dp, shrinking
+ * evenly). The selection indicator is a sliding pill driven by a spring
+ * (dampingRatio 0.7, stiffness 380) that stretches with animation velocity
+ * (×0.12, capped at 0.6 segment widths), filled primary α0.15 and outlined
+ * 1.5.dp primary α0.55. Labels are 14.sp Medium; the selected label is
+ * primary, the rest onSurface.
  *
- * This composable never reads LocalToolbarBackdrop and samples no
- * backdrop at all (solid fill only), so the r7 anti-cycle arrangement —
- * the home call site providing a null backdrop — is preserved by
- * construction: the tabs cannot record or sample themselves.
+ * r11: the capsule's fill is the bottom bar's glass — miniPlayerMaterial
+ * over the shared NavigationMaterial chain (the same recipe and material
+ * data source as the mini player / bottom bar), so the material sliders
+ * drive this strip and the bottom bar together, with no shadow, matching
+ * the bottom bar. Sampling LocalToolbarBackdrop is legal here ONLY
+ * because the strip is composed in the root AppPage's header slot, which
+ * sits in the Scaffold top bar OUTSIDE the content the AppPage backdrop
+ * records (the PlaylistHeaderSearchBar precedent). Inside page content
+ * this same sampling is the r7/r10 RenderNode self-reference crash; the
+ * old in-body call site's null-backdrop provider is gone with the move.
+ * If no backdrop is in scope the strip falls back to the pre-r11 solid
+ * surfaceContainer fill.
  */
 @Composable
 private fun MiboStyleSegmentedTabs(
     tabs: List<String>,
     selected: Int,
+    navigationStyle: String,
     onSelected: (Int) -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
     val density = LocalDensity.current
     val shape = RoundedCornerShape(50)
+    val backdrop = LocalToolbarBackdrop.current
     val position = remember { Animatable(selected.toFloat()) }
     LaunchedEffect(selected) {
         position.animateTo(selected.toFloat(), spring(dampingRatio = 0.7f, stiffness = 380f))
@@ -152,8 +144,13 @@ private fun MiboStyleSegmentedTabs(
         val segmentPx = with(density) { segment.toPx() }
         Box(
             Modifier
-                .clip(shape)
-                .background(scheme.surfaceContainer)
+                .then(
+                    if (backdrop != null) {
+                        Modifier.miniPlayerMaterial(backdrop, navigationStyle, shape)
+                    } else {
+                        Modifier.clip(shape).background(scheme.surfaceContainer)
+                    },
+                )
                 .padding(5.dp),
         ) {
             val pos = position.value.coerceIn(0f, (tabs.size - 1).toFloat())

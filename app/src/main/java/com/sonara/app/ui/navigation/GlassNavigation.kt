@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
+import com.sonara.app.ui.LocalGlassMotionActive
 import com.sonara.app.ui.navigation.LabelMode
 import com.sonara.app.ui.navigation.NavigationStyle
 import com.sonara.app.ui.navigation.NavigationScaleSettings
@@ -236,6 +237,7 @@ private fun TrailingActionButton(
     modifier: Modifier = Modifier
 ) {
     val material = LocalNavigationMaterial.current
+    val glassMotionActive = LocalGlassMotionActive.current
     val view = LocalView.current
     val density = LocalDensity.current
     val useEffects = advancedMaterial && isRuntimeShaderSupported()
@@ -266,7 +268,11 @@ private fun TrailingActionButton(
                 blur(with(density) {
                     (radius * 0.29f).dp.toPx() * material.blur / 100f
                 })
-                lens(16.dp.toPx() * material.thickness / 100f, 32.dp.toPx() * material.refraction / 100f, depthEffect = true, chromaticAberration = material.dispersion ?: false)
+                // r11: no lens re-sampling while shell motion runs (see
+                // LocalGlassMotionActive); restored verbatim at rest.
+                if (!glassMotionActive) {
+                    lens(16.dp.toPx() * material.thickness / 100f, 32.dp.toPx() * material.refraction / 100f, depthEffect = true, chromaticAberration = material.dispersion ?: false)
+                }
             },
             highlight = {
                 Highlight.Default.copy(
@@ -455,6 +461,7 @@ private fun HyperFloatingNavigationBar(
     onTabSelected: (Int) -> Unit,
 ) {
     val material = LocalNavigationMaterial.current
+    val glassMotionActive = LocalGlassMotionActive.current
     // Keep the OS4 floating bar compact without changing the other navigation styles.
     val floatingScale = 0.82f
     val density = LocalDensity.current
@@ -577,12 +584,16 @@ private fun HyperFloatingNavigationBar(
                                 blur(with(density) {
                                     (blurRadius * material.blur / 100f * 0.24f).dp.toPx()
                                 })
-                                lens(
-                                        refractionHeight = 16.dp.toPx() * material.thickness / 100f,
-                                        refractionAmount = 32.dp.toPx() * material.refraction / 100f,
-                                        depthEffect = true,
-                                        chromaticAberration = material.dispersion ?: false,
-                                    )
+                                // r11: no lens re-sampling while shell motion runs
+                                // (see LocalGlassMotionActive); restored at rest.
+                                if (!glassMotionActive) {
+                                    lens(
+                                            refractionHeight = 16.dp.toPx() * material.thickness / 100f,
+                                            refractionAmount = 32.dp.toPx() * material.refraction / 100f,
+                                            depthEffect = true,
+                                            chromaticAberration = material.dispersion ?: false,
+                                        )
+                                }
                             },
                             highlight = {
                                 Highlight.Default.copy(
