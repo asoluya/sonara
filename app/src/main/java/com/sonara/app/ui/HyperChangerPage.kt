@@ -94,7 +94,7 @@ internal fun AppPage(
         animationSpec = tween(280, easing = FastOutSlowInEasing),
         label = "topBarMaterialProgress",
     )
-    val recordProgressiveBackdrop = !useLegacyTopBarBackdrop && uiStyle != AppUiStyle.MATERIAL &&
+    val recordProgressiveBackdrop = !useLegacyTopBarBackdrop &&
         LocalAdvancedMaterialEnabled.current && topBarMaterialProgress > 0f
     val provideScope: @Composable (@Composable () -> Unit) -> Unit = { inner ->
         if (couiBackdrop != null) ProvideCouiBackdrop(couiBackdrop, inner) else inner()
@@ -116,98 +116,7 @@ internal fun AppPage(
         floatingToolbar = floatingToolbar,
         floatingToolbarPosition = floatingToolbarPosition,
         topBar = {
-            if (uiStyle == AppUiStyle.MATERIAL) {
-                val scheme = rememberActiveExpressiveScheme()
-                val scrolledColor = topBarTint ?: scheme.surfaceContainer
-                val defaultSurface = scheme.surface
-                val baseColor = if (pageBackground != null) scrolledColor.copy(alpha = 0f) else defaultSurface
-                val barContainer = lerp(baseColor, scrolledColor, collapsedFraction)
-                val dividerColor = scheme.outlineVariant.copy(alpha = 0.45f * collapsedFraction)
-                val titleColor = scheme.onSurface
-                val hasNav = navigationIcon != null || onBack != null
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(barContainer)
-                        .drawBehind {
-                            if (collapsedFraction > 0.01f) {
-                                val h = 1.dp.toPx()
-                                drawRect(dividerColor, topLeft = Offset(0f, size.height - h), size = Size(size.width, h))
-                            }
-                        },
-                ) {
-                    if (compactTopBar) {
-                        Row(
-                            modifier = Modifier
-                                .windowInsetsPadding(WindowInsets.statusBars)
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            navigationIcon?.invoke() ?: onBack?.let { GlassBackButton(backdrop, 1f, it) }
-                            Text(
-                                text = title,
-                                color = titleColor,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(start = 14.dp, end = 8.dp),
-                            )
-                            actions()
-                        }
-                    } else {
-                        Box(Modifier.fillMaxWidth()) {
-                            TopAppBar(
-                                title = "",
-                                largeTitle = if (showLargeTitle) title else "",
-                                color = ComposeColor.Transparent,
-                                scrollBehavior = scroll,
-                                navigationIcon = {
-                                    navigationIcon?.invoke() ?: onBack?.let { GlassBackButton(backdrop, collapsedFraction, it) }
-                                },
-                                actions = { actions() },
-                            )
-                            Box(Modifier.matchParentSize()) {
-                                if (showLargeTitle && onLargeTitleClick != null && collapsedFraction < 1f / 3f) {
-                                    Box(
-                                        Modifier.matchParentSize()
-                                            .windowInsetsPadding(WindowInsets.statusBars)
-                                            .padding(top = TopAppBarDefaults.CollapsedHeight)
-                                            .padding(horizontal = TopAppBarDefaults.TitlePadding)
-                                            .clickable(
-                                                interactionSource = null,
-                                                indication = null,
-                                                onClickLabel = title,
-                                                onClick = onLargeTitleClick,
-                                            ),
-                                    )
-                                }
-                                val collapsedTitleAlpha = ((collapsedFraction - 0.52f) / 0.48f).coerceIn(0f, 1f)
-                                Box(
-                                    Modifier.windowInsetsPadding(WindowInsets.statusBars).height(52.dp).fillMaxWidth()
-                                        .graphicsLayer { alpha = collapsedTitleAlpha }
-                                        .padding(start = if (hasNav) 70.dp else 20.dp, end = 64.dp),
-                                    contentAlignment = Alignment.CenterStart,
-                                ) {
-                                    Text(
-                                        text = title,
-                                        color = titleColor,
-                                        fontSize = 21.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    header()
-                }
-            } else {
+
             ProgressiveTopBarMaterial(
                 backdrop = progressiveBackdrop,
                 collapsedFraction = topBarMaterialProgress,
@@ -280,7 +189,7 @@ internal fun AppPage(
                     header()
                 }
             }
-            }
+            
         }
     ) { padding ->
         // Legacy pages already record their background above. A LayerBackdrop must
@@ -527,19 +436,6 @@ internal fun GlassToolbarIconButton(
     val isOne = uiStyle == AppUiStyle.ONE
     val onePalette = if (isOne) rememberActiveOneUiPalette() else null
     val iconColor = if (isOne && onePalette != null) ComposeColor(onePalette.text) else MiuixTheme.colorScheme.onSurface
-    if (uiStyle == AppUiStyle.MATERIAL) {
-        MaterialExpressiveIconButton(
-            icon = icon,
-            description = description,
-            onClick = onClick,
-            modifier = Modifier.padding(containerPadding),
-            tonal = collapsedFraction > .15f,
-            tint = iconColor,
-            buttonSize = buttonSize,
-            iconSize = iconSize,
-        )
-        return
-    }
     val glassAlpha by animateFloatAsState(collapsedFraction, tween(180), label = "toolbarButtonGlassAlpha")
     val glassSurface = if (isOne && onePalette != null) ComposeColor(onePalette.background) else MiuixTheme.colorScheme.surface
     InteractiveToolbarGlass(

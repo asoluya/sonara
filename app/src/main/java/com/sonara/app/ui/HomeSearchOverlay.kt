@@ -8,8 +8,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -201,13 +199,13 @@ internal fun HomeSearchOverlay(
                 ) {
                     if (snapshot.searching && snapshot.query.isNotBlank()) {
                         item("searching") {
-                            SearchGlassCard(base, navigationStyle, material, dark, colorStyle) {
+                            SearchGlassCard(base, material, dark, colorStyle) {
                                 Text(tr("searching", "正在搜索…"), modifier = Modifier.padding(20.dp), style = MiuixTheme.textStyles.body2)
                             }
                         }
                     } else if (snapshot.query.isBlank() || (!snapshot.searching && snapshot.results.isEmpty())) {
                         item("message") {
-                            SearchGlassCard(base, navigationStyle, material, dark, colorStyle) {
+                            SearchGlassCard(base, material, dark, colorStyle) {
                                 Text(
                                     when {
                                         snapshot.query.isBlank() -> tr("category_search_start", "搜索本地与酷狗歌曲、歌手或专辑")
@@ -219,7 +217,7 @@ internal fun HomeSearchOverlay(
                             }
                         }
                     } else if (!snapshot.searching) items(snapshot.results, key = { it.key }) { result ->
-                        SearchGlassCard(base, navigationStyle, material, dark, colorStyle) {
+                        SearchGlassCard(base, material, dark, colorStyle) {
                             SearchResultPreference(
                                 result = result,
                                 enabled = interactionEnabled && (enabled || !result.requiresService) && expanded && contentAlpha > .98f && snapshot.query == query,
@@ -375,46 +373,11 @@ internal fun SearchRoundButton(
     motionBlur: Dp = 0.dp,
     onClick: () -> Unit,
 ) {
-    val chromeStyle = resolveBottomBarChromeUiStyle(navigationStyle)
-    if (iconRes == null && chromeStyle == AppUiStyle.ONE) {
-        OneUiSearchButton(
-            size = size,
-            primary = primary,
-            closeProgress = closeProgress,
-            icon = icon,
-            modifier = modifier,
-            enabled = enabled,
-            motionAlpha = motionAlpha,
-            onClick = onClick,
-        )
-        return
-    }
-    if (iconRes == null && chromeStyle == AppUiStyle.MATERIAL) {
-        MaterialExpressiveSearchButton(
-            size = size,
-            primary = primary,
-            closeProgress = closeProgress,
-            icon = icon,
-            modifier = modifier,
-            enabled = enabled,
-            motionAlpha = motionAlpha,
-            onClick = onClick,
-        )
-        return
-    }
     val material = rememberModuleNavigationMaterial(navigationStyle)
     val colorStyle = LocalAppInterfaceStyle.current == AppInterfaceStyle.COLOR
     val dark = MiuixTheme.colorScheme.surface.luminance() < .5f
     val interactions = remember { MutableInteractionSource() }
-    val pressed by interactions.collectIsPressedAsState()
-    val press by animateFloatAsState(if (pressed) 1f else 0f, tween(120), label = "searchActionHighlight")
-    val highlightAlpha = material.light(when (navigationStyle) {
-        "color_os" -> if (colorStyle) .92f else .70f
-        "liquid_glass" -> Highlight.Default.alpha
-        "harmony_os_floating" -> (if (dark) .78f else .96f) * (.72f + .28f * press)
-        "hyper_os_floating" -> if (dark) .78f else .96f
-        else -> .70f
-    })
+    val highlightAlpha = material.light(if (dark) .78f else .96f)
     val scope = rememberCoroutineScope()
     val drag = remember(scope) {
         DampedDragAnimation(scope, 0f, -1f..1f, .001f, 1f, 1.08f,
@@ -424,9 +387,6 @@ internal fun SearchRoundButton(
     val highlight = remember(scope) { InteractiveHighlight(scope) { size, offset ->
         Offset(offset.x.coerceIn(0f, size.width), offset.y.coerceIn(0f, size.height))
     } }
-    val liquid = navigationStyle == "liquid_glass"
-    val harmony = navigationStyle == "harmony_os_floating"
-    val floating = harmony || navigationStyle == "hyper_os_floating"
     val advancedMaterial = LocalAdvancedMaterialEnabled.current
     val useEffects = advancedMaterial && isRuntimeShaderSupported()
     // Match CustomNavigation's container, including the material preference multipliers.
@@ -434,22 +394,20 @@ internal fun SearchRoundButton(
     val baseTint = when {
         primary -> MiuixTheme.colorScheme.primary.copy(alpha = if (useEffects) .42f else 1f)
         !advancedMaterial -> if (dark) Color(0xFF242424) else Color(0xFFF5F5F5)
-        liquid -> (if (dark) Color(0xFF121212) else Color(0xFFFAFAFA)).copy(alpha = .4f)
         !useEffects -> (if (dark) Color(0xFF242424) else Color(0xFFF5F5F5))
             .copy(alpha = if (dark) .88f else .82f)
         else -> (if (dark) Color.Black else Color(0xFFF5F5F5))
-            .copy(alpha = if (harmony) { if (dark) .36f else .48f } else { if (dark) .30f else .42f })
+            .copy(alpha = if (dark) .30f else .42f)
     }
     val tint = if (advancedMaterial) baseTint.copy(alpha = material.alpha(baseTint.alpha)) else baseTint
     val surface = if (useEffects) Modifier.drawBackdrop(
         backdrop = backdrop, shape = { CircleShape },
         effects = {
             vibrancy()
-            blur((if (colorStyle) 16f else if (liquid) 3f * 8f / 18f else 18f * if (harmony) .29f else .24f).dp.toPx() * material.blur / 100f)
-            val boost = if (harmony) 1f + .3f * press * material.pressBoost / 100f else 1f
-            lens((if (liquid) 24.dp else 16.dp).toPx() * boost * material.thickness / 100f,
-                if (colorStyle) 0f else (if (liquid) 24.dp else 32.dp).toPx() * boost * material.refraction / 100f,
-                depthEffect = !liquid, chromaticAberration = material.dispersion ?: false)
+            blur((if (colorStyle) 16f else 18f * .24f).dp.toPx() * material.blur / 100f)
+            lens(16.dp.toPx() * material.thickness / 100f,
+                if (colorStyle) 0f else 32.dp.toPx() * material.refraction / 100f,
+                depthEffect = true, chromaticAberration = material.dispersion ?: false)
         },
         highlight = { Highlight.Default.copy(alpha = highlightAlpha) },
         shadow = { Shadow.Default }, innerShadow = null,
@@ -460,10 +418,10 @@ internal fun SearchRoundButton(
         },
         onDrawSurface = { drawRect(tint) },
     ) else Modifier.background(tint, CircleShape)
-    val outerShadow = if (floating) Modifier.shadow(
+    val outerShadow = Modifier.shadow(
         elevation = 6.dp, shape = CircleShape, clip = false,
         ambientColor = Color.Black.copy(alpha = .35f), spotColor = Color.Black.copy(alpha = .35f),
-    ) else Modifier
+    )
     val iconColor = if (primary) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface
     val iconBlur = sin(PI.toFloat() * closeProgress).coerceAtLeast(0f) * 5f
     // Unbounded blur still records its input within the layer's rectangular bounds.
@@ -501,21 +459,15 @@ private fun Modifier.searchGlass(
     backdrop: Backdrop,
     shape: Shape,
     surfaceColor: Color,
-    navigationStyle: String,
     material: NavigationMaterial,
     dark: Boolean,
     colorStyle: Boolean,
 ): Modifier {
-    if (navigationStyle == "material") {
-        val tone = if (dark) Color(0xFF282430) else Color(0xFFECE6F0)
-        return shadow(6.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = if (dark) .4f else .15f), spotColor = Color.Black.copy(alpha = if (dark) .4f else .15f))
-            .background(tone, shape)
-    }
     if (!LocalAdvancedMaterialEnabled.current) {
         val solidTone = if (dark) Color(0xFF242424) else Color(0xFFF5F5F5)
         return background(solidTone, shape)
     }
-    val spec = resolveFloatingGlassMaterialSpec(navigationStyle, material, dark, colorStyle)
+    val spec = resolveFloatingGlassMaterialSpec(material, dark, colorStyle)
     val tint = surfaceColor.copy(alpha = spec.surfaceAlpha)
     return if (isRuntimeShaderSupported()) drawBackdrop(
         backdrop = backdrop, shape = { shape },
@@ -538,13 +490,12 @@ private fun Modifier.searchGlass(
 @Composable
 private fun SearchGlassCard(
     backdrop: Backdrop,
-    navigationStyle: String,
     material: NavigationMaterial,
     dark: Boolean,
     colorStyle: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (navigationStyle == "one" || LocalAppUiStyle.current == AppUiStyle.ONE) {
+    if (LocalAppUiStyle.current == AppUiStyle.ONE) {
         val palette = rememberActiveOneUiPalette()
         val oneShape = RoundedCornerShape(OneUiCardRadius)
         Card(
@@ -557,26 +508,13 @@ private fun SearchGlassCard(
         )
         return
     }
-    if (navigationStyle == "material" || LocalAppUiStyle.current == AppUiStyle.MATERIAL) {
-        val scheme = rememberActiveExpressiveScheme()
-        val m3Shape = RoundedCornerShape(24.dp)
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = .28f)), m3Shape),
-            cornerRadius = 24.dp,
-            colors = CardDefaults.defaultColors(color = scheme.surfaceContainerLow),
-            content = content,
-        )
-        return
-    }
     val shape = RoundedCornerShape(22.5.dp)
     val scope = rememberCoroutineScope()
     val highlight = remember(scope) { InteractiveHighlight(scope) { size, offset ->
         Offset(offset.x.coerceIn(0f, size.width), offset.y.coerceIn(0f, size.height))
     } }
     val surface = MiuixTheme.colorScheme.surfaceContainer
-    Card(modifier = Modifier.fillMaxWidth().searchGlass(backdrop, shape, surface, navigationStyle, material, dark, colorStyle)
+    Card(modifier = Modifier.fillMaxWidth().searchGlass(backdrop, shape, surface, material, dark, colorStyle)
         .clip(shape).then(highlight.gestureModifier).then(highlight.modifier),
         cornerRadius = 22.5.dp, colors = CardDefaults.defaultColors(color = Color.Transparent), content = content)
 }

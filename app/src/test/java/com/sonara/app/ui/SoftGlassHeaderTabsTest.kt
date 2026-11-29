@@ -41,9 +41,8 @@ class SoftGlassHeaderTabsTest {
     }
 
     @Test
-    fun searchGlassSpecFollowsNavigationMaterialParametersAcrossStyles() {
+    fun searchGlassSpecFollowsNavigationMaterialParameters() {
         val hyper = resolveFloatingGlassMaterialSpec(
-            NavigationStyle.HYPER_OS_FLOATING.preferenceValue,
             NavigationMaterialSettings.defaults(NavigationStyle.HYPER_OS_FLOATING),
             dark = false,
         )
@@ -53,28 +52,5 @@ class SoftGlassHeaderTabsTest {
         assertTrue(hyper.depthEffect)
         assertFalse(hyper.chromaticAberration)
         assertEquals(.42f * .42f, hyper.surfaceAlpha, .001f)
-
-        val harmony = resolveFloatingGlassMaterialSpec(
-            NavigationStyle.HARMONY_OS_FLOATING.preferenceValue,
-            NavigationMaterialSettings.defaults(NavigationStyle.HARMONY_OS_FLOATING),
-            dark = true,
-        )
-        assertEquals((18f * .29f * 1.60f), harmony.blurRadius.value, .01f)
-        assertEquals(32f * .61f, harmony.refractionAmount.value, .01f)
-        assertEquals(16f * 1.40f, harmony.refractionHeight.value, .01f)
-        assertTrue(harmony.chromaticAberration)
-        assertEquals(.36f * 1.10f, harmony.surfaceAlpha, .001f)
-
-        val customLiquid = resolveFloatingGlassMaterialSpec(
-            NavigationStyle.LIQUID_GLASS.preferenceValue,
-            NavigationMaterial(blur = 150, opacity = 125, refraction = 80, thickness = 110, highlight = 50, dispersion = false),
-            dark = false,
-        )
-        assertEquals(4.5f, customLiquid.blurRadius.value, .01f)
-        assertEquals(24f * .80f, customLiquid.refractionAmount.value, .01f)
-        assertEquals(24f * 1.10f, customLiquid.refractionHeight.value, .01f)
-        assertFalse(customLiquid.depthEffect)
-        assertFalse(customLiquid.chromaticAberration)
-        assertEquals(.50f, customLiquid.surfaceAlpha, .001f)
     }
 }

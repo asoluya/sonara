@@ -102,6 +102,7 @@ fun AuraTabIcon(index: Int, color: Color) {
     val icon = when (index) {
         0 -> appleMusicTabIcon(0)
         1 -> appleMusicTabIcon(1)
+        3 -> appleMusicTabIcon(4)
         else -> appleMusicTabIcon(3)
     }
     androidx.compose.foundation.Image(icon, null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(color))
@@ -116,14 +117,9 @@ fun Artwork(
     modifier: Modifier = Modifier,
     circular: Boolean = false,
     cornerRadius: Dp = 16.dp,
-    adaptIrregular: Boolean = !circular,
     shape: Shape? = null,
 ) {
     val context = LocalContext.current
-    val adapt = adaptIrregular && !circular && LocalAdaptIrregularCovers.current && uri.isNotBlank()
-    val cachedRatio = rememberCoverAspectRatio(uri, enabled = adapt)
-    var measuredRatio by remember(uri, adapt) { mutableStateOf<Float?>(null) }
-    val aspectRatio = measuredRatio ?: cachedRatio
     val request = remember(uri, context) {
         if (uri.isBlank()) null
         else {
@@ -135,7 +131,7 @@ fun Artwork(
         }
     }
     val effectiveShape = shape ?: if (circular) CircleShape else RoundedCornerShape(cornerRadius)
-    val cardModifier = (if (adapt) Modifier.fitCoverAspectRatio(aspectRatio) else Modifier.fillMaxSize())
+    val cardModifier = Modifier.fillMaxSize()
         .clip(effectiveShape)
         .background(Brush.linearGradient(listOf(MiuixTheme.colorScheme.primaryContainer, MiuixTheme.colorScheme.surfaceContainer)))
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -145,15 +141,6 @@ fun Artwork(
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                onSuccess = { state ->
-                    if (adapt) {
-                        recordCoverAspectRatio(
-                            uri,
-                            state.result.image.width.toFloat(),
-                            state.result.image.height.toFloat(),
-                        )?.let { measuredRatio = it }
-                    }
-                },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -671,7 +658,7 @@ fun AlbumsArtistsPage(model: AuraViewModel, padding: PaddingValues, tab: Int) {
     val layout = LocalAuraLayout.current
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (collections.isEmpty()) item { EmptyState(tr("no_collections", "暂无内容"), tr("library_content_hint", "本地音乐会自动归类到这里")) }
-        items(collections.chunked(layout.gridColumns)) { pair ->
+        items(collections.chunked(layout.gridColumns), key = { it.firstOrNull()?.key ?: "empty" }) { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(if (layout.tablet) 12.dp else 14.dp)) {
                 pair.forEach { collection -> CollectionTile(collection.title, collection.subtitle, collection.artwork, Modifier.weight(1f), tab == 1) { model.openCollection(collection) } }
                 repeat(layout.gridColumns - pair.size) { Spacer(Modifier.weight(1f)) }
@@ -1146,11 +1133,7 @@ private fun PlaylistHeroHeader(
                 .padding(top = topPad, start = pageMargin, end = pageMargin, bottom = 28.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val coverModifier = if (LocalAdaptIrregularCovers.current && coverUri.isNotBlank()) {
-                Modifier.width(coverSize).heightIn(max = coverSize)
-            } else {
-                Modifier.size(coverSize)
-            }
+            val coverModifier = Modifier.size(coverSize)
             Artwork(coverUri, coverModifier, cornerRadius = 16.dp)
             Spacer(Modifier.width(16.dp))
             Column(

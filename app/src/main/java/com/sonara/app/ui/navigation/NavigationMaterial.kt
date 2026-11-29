@@ -23,16 +23,12 @@ object NavigationMaterialSettings {
     const val KEY_FOLLOW = "navigation_material_use_global"
     const val KEY_MODULE = "${PREFIX}module_enabled"
     const val PREVIEW_FILE = "navigation_material/preview.jpg"
-    val styles = listOf(NavigationStyle.HYPER_OS_FLOATING, NavigationStyle.HARMONY_OS_FLOATING, NavigationStyle.LIQUID_GLASS)
+    val styles = listOf(NavigationStyle.HYPER_OS_FLOATING)
     private val fields = listOf("blur", "opacity", "refraction", "thickness", "highlight", "dispersion", "selection_opacity", "press_boost")
     fun defaults(style: NavigationStyle): NavigationMaterial = when (style) {
         NavigationStyle.HYPER_OS_FLOATING -> NavigationMaterial(
             blur = 244, opacity = 42, refraction = 0, thickness = 0,
             highlight = 160, selectionOpacity = 169, dispersion = false,
-        )
-        NavigationStyle.HARMONY_OS_FLOATING -> NavigationMaterial(
-            blur = 160, opacity = 110, refraction = 61, thickness = 140,
-            highlight = 155, dispersion = true,
         )
         else -> NavigationMaterial()
     }

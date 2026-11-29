@@ -29,7 +29,7 @@ import com.sonara.app.data.Song
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** Discover tabs of the home page （推荐 / 排行榜 / 电台）, fed by the Kugou cloud endpoints. */
+/** Discover tabs of the home page （推荐 / 电台）, fed by the Kugou cloud endpoints. */
 
 @Composable
 private fun DiscoverSectionTitle(title: String) {
@@ -118,7 +118,7 @@ internal fun HomeRecommendTab(model: AuraViewModel, padding: PaddingValues) {
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(hot.chunked(3)) { page ->
+                    items(hot.chunked(3), key = { it.firstOrNull()?.key ?: "empty" }) { page ->
                         Column(Modifier.width(292.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             page.forEach { song ->
                                 DiscoverSongRow(song, Modifier.fillMaxWidth()) { model.play(hot, hot.indexOf(song)) }
@@ -150,36 +150,6 @@ internal fun HomeRecommendTab(model: AuraViewModel, padding: PaddingValues) {
                             }
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun HomeRankTab(model: AuraViewModel, padding: PaddingValues) {
-    LaunchedEffect(Unit) { if (model.kugouRanks.isEmpty()) model.refreshKugou() }
-    LazyColumn(
-        Modifier.fillMaxWidth(),
-        contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        if (model.kugouRanks.isEmpty()) {
-            item("empty") {
-                Text(
-                    tr("home_rank_empty", "暂无排行榜数据"),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
-                )
-            }
-        }
-        items(model.kugouRanks, key = { it.id }) { rank ->
-            SeamlessCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), onClick = { model.openKugouRank(rank) }) {
-                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Artwork(rank.artwork, Modifier.size(48.dp), cornerRadius = 10.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(rank.name, style = MiuixTheme.textStyles.body1, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

@@ -21,7 +21,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -183,29 +182,27 @@ private fun rememberDeviceCornerRadius(): Dp {
 
 @Composable
 internal fun Modifier.momentumBackTransform(state: MomentumBackState): Modifier {
-    val density = LocalDensity.current
     val deviceCorner = rememberDeviceCornerRadius()
-    val progress = if (state.isSwiping) state.progress.coerceIn(0f, 1f) else 0f
-    val direction = if (state.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
-    val scale = 1f - progress * 0.12f
-    val maxFollowY = with(density) { 80.dp.toPx() }.coerceAtLeast(1f)
-    val clampedFollowY = state.verticalOffsetPx.coerceIn(-maxFollowY, maxFollowY)
-    val followNormY = (clampedFollowY / maxFollowY).coerceIn(-1f, 1f)
-    val translationX = direction * progress * with(density) { 44.dp.toPx() }
-    val translationY = progress * with(density) { 8.dp.toPx() } + clampedFollowY * 0.45f
-    val tiltY = direction * progress * 7.5f
-    val tiltX = -followNormY * 4.5f * (0.35f + 0.65f * progress)
-    val tiltZ = direction * progress * 1.4f + followNormY * direction * 0.8f
-
+    // Gesture state is read in the draw phase: per-frame swipe updates invalidate
+    // only this layer, not the page composition (which would re-record the page
+    // backdrop that feeds the glass chrome on every gesture frame).
     return graphicsLayer {
+        val progress = if (state.isSwiping) state.progress.coerceIn(0f, 1f) else 0f
+        val direction = if (state.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+        val scale = 1f - progress * 0.12f
+        val maxFollowY = 80.dp.toPx().coerceAtLeast(1f)
+        val clampedFollowY = state.verticalOffsetPx.coerceIn(-maxFollowY, maxFollowY)
+        val followNormY = (clampedFollowY / maxFollowY).coerceIn(-1f, 1f)
         transformOrigin = TransformOrigin.Center
         scaleX = scale
         scaleY = scale
-        this.translationX = translationX
-        this.translationY = translationY
-        rotationX = tiltX
-        rotationY = tiltY
-        rotationZ = tiltZ
+        translationX = direction * progress * 44.dp.toPx()
+        translationY = progress * 8.dp.toPx() + clampedFollowY * 0.45f
+        rotationX = -followNormY * 4.5f * (0.35f + 0.65f * progress)
+        rotationY = direction * progress * 7.5f
+        rotationZ = direction * progress * 1.4f + followNormY * direction * 0.8f
         cameraDistance = 22f
-    }.clip(RoundedCornerShape(deviceCorner * progress))
+        shape = RoundedCornerShape(deviceCorner * progress)
+        clip = true
+    }
 }

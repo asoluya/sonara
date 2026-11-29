@@ -33,7 +33,6 @@ import com.kyant.backdrop.backdrops.LayerBackdrop
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.*
-import com.kyant.backdrop.highlight.Highlight
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -70,31 +69,21 @@ internal data class FloatingGlassMaterialSpec(
 )
 
 internal fun resolveFloatingGlassMaterialSpec(
-    navigationStyle: String,
     material: NavigationMaterial,
     dark: Boolean,
     colorStyle: Boolean = false,
 ): FloatingGlassMaterialSpec {
-    val liquid = navigationStyle == "liquid_glass"
-    val harmony = navigationStyle == "harmony_os_floating"
-    val baseBlur = playerMiniBlurRadius(navigationStyle, material.blur)
-    val baseSurfaceAlpha = when {
-        colorStyle -> .58f
-        liquid -> .40f
-        harmony -> if (dark) .36f else .48f
-        else -> if (dark) .30f else .42f
-    }
-    val baseHighlightAlpha = when {
-        colorStyle -> .78f
-        liquid -> Highlight.Default.alpha
-        else -> (if (dark) .78f else .96f) * (if (harmony) .72f else 1f)
-    }
+    // Single material recipe shared by the top header tabs and the search glass;
+    // it reads the same NavigationMaterial as the bottom navigation bar, so the
+    // material parameters page steers both from one source.
+    val baseSurfaceAlpha = if (colorStyle) .58f else if (dark) .30f else .42f
+    val baseHighlightAlpha = if (colorStyle) .78f else if (dark) .78f else .96f
     return FloatingGlassMaterialSpec(
-        blurRadius = if (colorStyle) 14.dp else baseBlur,
-        refractionHeight = (if (liquid) 24.dp else 16.dp) * material.thickness / 100f,
-        refractionAmount = if (colorStyle) 0.dp else (if (liquid) 24.dp else 32.dp) * material.refraction / 100f,
-        depthEffect = !liquid,
-        chromaticAberration = material.dispersion ?: liquid,
+        blurRadius = if (colorStyle) 14.dp else playerMiniBlurRadius(material.blur),
+        refractionHeight = 16.dp * material.thickness / 100f,
+        refractionAmount = if (colorStyle) 0.dp else 32.dp * material.refraction / 100f,
+        depthEffect = true,
+        chromaticAberration = material.dispersion ?: false,
         highlightAlpha = if (colorStyle) baseHighlightAlpha else material.light(baseHighlightAlpha),
         surfaceAlpha = material.alpha(baseSurfaceAlpha),
     )
@@ -103,10 +92,6 @@ internal fun resolveFloatingGlassMaterialSpec(
 @Composable
 fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     when (LocalAppUiStyle.current) {
-        AppUiStyle.MATERIAL -> {
-            MaterialExpressiveGroup(title, content)
-            return
-        }
         AppUiStyle.ONE -> {
             OneUiGroup(title, content)
             return
@@ -122,10 +107,6 @@ fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
 @Composable
 fun Preference(title: String, summary: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     when (LocalAppUiStyle.current) {
-        AppUiStyle.MATERIAL -> {
-            MaterialExpressivePreferenceRow(title = title, summary = summary, enabled = enabled, onClick = onClick)
-            return
-        }
         AppUiStyle.ONE -> {
             OneUiPreferenceRow(title = title, summary = summary, enabled = enabled, onClick = onClick)
             return
@@ -138,10 +119,6 @@ fun Preference(title: String, summary: String? = null, enabled: Boolean = true, 
 @Composable
 fun SwitchPreference(title: String, summary: String? = null, checked: Boolean, enabled: Boolean = true, onCheckedChange: (Boolean) -> Unit) {
     when (LocalAppUiStyle.current) {
-        AppUiStyle.MATERIAL -> {
-            MaterialExpressiveSwitchPreference(title = title, summary = summary, checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
-            return
-        }
         AppUiStyle.ONE -> {
             OneUiSwitchPreference(title = title, summary = summary, checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
             return

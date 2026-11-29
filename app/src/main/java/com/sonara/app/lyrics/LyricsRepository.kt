@@ -5,7 +5,6 @@ import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
 import com.sonara.app.data.Song
-import com.sonara.app.playback.LyricTranslationSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -15,28 +14,17 @@ import java.io.File
 
 data class ResolvedLyrics(
     val primaryLines: List<LyricLine>,
-    val llmLines: List<LyricLine>? = null,
     val networkLines: List<LyricLine>? = null,
 ) {
-    val hasDualTranslationSources: Boolean
-        get() = llmLines != null &&
-            networkLines != null &&
-            llmLines.any { !it.translation.isNullOrBlank() } &&
-            networkLines.any { !it.translation.isNullOrBlank() }
-
-    fun select(preferred: LyricTranslationSource): List<LyricLine> = when {
-        hasDualTranslationSources && preferred == LyricTranslationSource.NETWORK -> networkLines!!
-        llmLines != null -> llmLines
-        networkLines != null -> networkLines
-        else -> primaryLines
-    }
+    /** Lines to display: the network-enriched set when it carries the
+     * source-provided translations, otherwise the primary lines. */
+    val displayLines: List<LyricLine>
+        get() = networkLines ?: primaryLines
 }
 
 /** Aura's lifecycle adapter around HyperChanger/HyperMusicCover's original providers and parser. */
 class LyricsRepository(
     private val context: Context,
-    private val llmConfigProvider: () -> LlmTranslationConfig = { LlmTranslationConfig() },
-    private val llmApiKeyProvider: () -> String = { "" },
 ) {
     private val cache = object : LinkedHashMap<String, ResolvedLyrics>(24, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ResolvedLyrics>) = size > 24
@@ -52,7 +40,7 @@ class LyricsRepository(
         runCatching { diskCacheDir.listFiles().orEmpty().filter(File::isFile).forEach { it.delete() } }
     }
 
-    fun lyrics(song: Song): Flow<List<LyricLine>> = resolveLyrics(song).map { it.select(LyricTranslationSource.LLM) }
+    fun lyrics(song: Song): Flow<List<LyricLine>> = resolveLyrics(song).map { it.displayLines }
 
     fun resolveLyrics(song: Song): Flow<ResolvedLyrics> = flow {
         cache[song.key]?.let { emit(it); return@flow }
@@ -60,13 +48,11 @@ class LyricsRepository(
             if (song.cloud) readDiskLyrics(song.key) else local(song)
         }
         val fromCloudDiskCache = song.cloud && own.isNotEmpty()
-        var llmVersion: List<LyricLine>? = null
         var networkVersion: List<LyricLine>? = own.takeIf { lines -> lines.any { !it.translation.isNullOrBlank() } }
 
         suspend fun publish(persistCloud: Boolean = false) {
             val resolved = ResolvedLyrics(
                 primaryLines = own,
-                llmLines = llmVersion,
                 networkLines = networkVersion ?: own.takeIf { lines -> lines.any { !it.translation.isNullOrBlank() } },
             )
             if (own.isNotEmpty()) {
@@ -78,27 +64,7 @@ class LyricsRepository(
             emit(resolved)
         }
         if (own.isNotEmpty()) publish()
-        if (fromCloudDiskCache) {
-            val llmConfig = llmConfigProvider()
-            val llmApiKey = llmApiKeyProvider()
-            if (llmConfig.enabled && !LlmLyricLanguageSupport.isSameLanguage(llmConfig, own)) {
-                val translated = LlmTranslator.translate(
-                    songKey = song.key,
-                    songTitle = song.title,
-                    artist = song.artist,
-                    albumTitle = song.album,
-                    lines = own,
-                    config = llmConfig,
-                    apiKey = llmApiKey,
-                    cacheRoot = context.cacheDir,
-                )
-                if (translated != null) {
-                    llmVersion = translated
-                    publish()
-                }
-            }
-            return@flow
-        }
+        if (fromCloudDiskCache) return@flow
         // Same race and 400ms database grace as LyricSource.race; rich ID sources do not
         // delay the catalogue fallback. The original five-provider matching stays intact.
         supervisorScope {
@@ -192,26 +158,6 @@ class LyricsRepository(
                                 }
                                 publish()
                             }
-                        }
-                    }
-                    val llmConfig = llmConfigProvider()
-                    val llmApiKey = llmApiKeyProvider()
-                    val canRunLlm = llmConfig.enabled &&
-                        !LlmLyricLanguageSupport.isSameLanguage(llmConfig, own)
-                    if (canRunLlm) {
-                        val translated = LlmTranslator.translate(
-                            songKey = song.key,
-                            songTitle = song.title,
-                            artist = song.artist,
-                            albumTitle = song.album,
-                            lines = own,
-                            config = llmConfig,
-                            apiKey = llmApiKey,
-                            cacheRoot = context.cacheDir,
-                        )
-                        if (translated != null) {
-                            llmVersion = translated
-                            publish()
                         }
                     }
                 }

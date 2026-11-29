@@ -13,7 +13,6 @@ import okio.Path.Companion.toOkioPath
 
 class AuraApplication : Application(), SingletonImageLoader.Factory {
     lateinit var nowPlaying: com.sonara.app.playback.NowPlayingSettings; private set
-    lateinit var llmTranslation: com.sonara.app.lyrics.LlmTranslationSettings; private set
     lateinit var auraMix: com.sonara.app.auramix.AuraMixSettings; private set
     lateinit var settings: AuraSettings; private set
     internal lateinit var navigationMaterial: com.sonara.app.ui.navigation.NavigationMaterialStore; private set
@@ -24,7 +23,6 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
         settings = AuraSettings(this)
         navigationMaterial = com.sonara.app.ui.navigation.NavigationMaterialStore(this)
         nowPlaying = com.sonara.app.playback.NowPlayingSettings(this)
-        llmTranslation = com.sonara.app.lyrics.LlmTranslationSettings(this)
         auraMix = com.sonara.app.auramix.AuraMixSettings(this)
         history = LibraryHistory(this)
         kugou = KugouApi(this)

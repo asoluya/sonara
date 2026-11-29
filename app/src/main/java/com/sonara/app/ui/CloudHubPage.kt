@@ -353,8 +353,8 @@ internal fun SearchFilters(model: AuraViewModel) {
     val material = rememberModuleNavigationMaterial(navigationStyle)
     Column {
         if (model.cloudEnabled) SoftGlassHeaderTabs(listOf(tr("local", "本地"), tr("cloud", "云端")), if (model.searchCloud) 1 else 0,
-            navigationStyle = navigationStyle, material = material) { model.changeSearchScope(it == 1) }
+            material = material) { model.changeSearchScope(it == 1) }
         SoftGlassHeaderTabs(types.map { searchCategoryLabel(it) }, types.indexOf(model.searchCategory).coerceAtLeast(0),
-            widthScale = 1f, scrollable = true, navigationStyle = navigationStyle, material = material) { model.changeSearchCategory(types[it]) }
+            widthScale = 1f, scrollable = true, material = material) { model.changeSearchCategory(types[it]) }
     }
 }

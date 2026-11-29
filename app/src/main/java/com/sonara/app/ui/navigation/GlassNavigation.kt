@@ -2,14 +2,12 @@
 // Copyright 2026 btm_m
 package com.sonara.app.ui.navigation
 
+import androidx.compose.runtime.getValue
 import android.content.res.Configuration
 import android.view.HapticFeedbackConstants
 import android.view.View
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,11 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +28,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.text.BasicText
@@ -43,60 +36,43 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlin.math.abs
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
-import com.sonara.app.ui.MaterialExpressiveNavigationBar
 import com.sonara.app.ui.navigation.LabelMode
 import com.sonara.app.ui.navigation.NavigationStyle
 import com.sonara.app.ui.navigation.NavigationScaleSettings
@@ -104,9 +80,6 @@ import com.sonara.app.ui.navigation.NavigationCornerSettings
 import com.kyant.shapes.RoundedRectangularShape
 import com.sonara.app.ui.navigation.AppColorMode
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop as rememberKyantLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
@@ -115,22 +88,10 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.NavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
-import top.yukonga.miuix.kmp.basic.NavigationBarItem
-import top.yukonga.miuix.kmp.blur.Backdrop as MiuixBackdrop
-import top.yukonga.miuix.kmp.blur.drawBackdrop as drawMiuixBackdrop
-import top.yukonga.miuix.kmp.blur.textureBlurEffect
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
-import kotlin.math.abs
-import kotlin.math.sign
 
 data class HostTab(
     val label: String,
@@ -206,6 +167,7 @@ internal fun CustomNavigation(
     recordBackdropChildren: Boolean = false,
     tabImageVector: ((Int) -> ImageVector)? = null,
     tabIconContent: (@Composable (Int, Color) -> Unit)? = null,
+    tabBoundsReporter: ((Int, androidx.compose.ui.geometry.Rect) -> Unit)? = null,
     trailingAction: HostTab? = null,
     onColorSearchPositioned: ((androidx.compose.ui.geometry.Rect) -> Unit)? = null,
     hideColorTrailingAction: Boolean = false,
@@ -239,266 +201,36 @@ internal fun CustomNavigation(
     val backdrop = requireNotNull(backdropOverride)
     val density = LocalDensity.current
     if (scale.widthFactor == 0f || scale.heightFactor == 0f) return@CompositionLocalProvider
-    if (style == NavigationStyle.MATERIAL || style == NavigationStyle.ONE) {
-        Box(Modifier.fillMaxSize()) {
-            if (concealHostBottomBar) {
-                HostBottomBarConcealment(backdrop, hostIsDarkTheme, density)
-            }
-            val navModifier = Modifier
-                .align(Alignment.BottomCenter)
-                .floatingNavigationWidth(0.53f * 0.82f, scale.widthFactor)
-                .navigationBarsPadding()
-                .padding(bottom = 8.dp * 0.82f)
-                .height(72.dp * 0.82f * scale.heightFactor)
-            if (style == NavigationStyle.ONE) {
-                com.sonara.app.ui.OneUiNavigationBar(
-                    tabs = tabs,
-                    selectedIndex = selectedIndex,
-                    showIcons = effectiveMode != LabelMode.TEXT_ONLY,
-                    showLabels = effectiveMode != LabelMode.ICON_ONLY,
-                    isDarkTheme = hostIsDarkTheme,
-                    tabImageVector = tabImageVector,
-                    tabIconContent = tabIconContent,
-                    modifier = navModifier,
-                )
-            } else {
-                MaterialExpressiveNavigationBar(
-                    tabs = tabs,
-                    selectedIndex = selectedIndex,
-                    showIcons = effectiveMode != LabelMode.TEXT_ONLY,
-                    showLabels = effectiveMode != LabelMode.ICON_ONLY,
-                    isDarkTheme = hostIsDarkTheme,
-                    tabImageVector = tabImageVector,
-                    tabIconContent = tabIconContent,
-                    modifier = navModifier,
-                )
-            }
-        }
-        return@CompositionLocalProvider
-    }
-    if (style != NavigationStyle.LIQUID_GLASS) {
-        Box(Modifier.fillMaxSize()) {
-            if (concealHostBottomBar && style != NavigationStyle.HYPER_OS_FLOATING) {
-                HostBottomBarConcealment(backdrop, hostIsDarkTheme, density)
-            }
-            HyperNavigation(
-                sourceView = sourceView,
-                tabs = tabs,
-                selectedIndex = selectedIndex,
-                style = style,
-                floating = style == NavigationStyle.HYPER_OS_FLOATING || style == NavigationStyle.HARMONY_OS_FLOATING || forceFloatingGlass,
-                harmonyFloating = style == NavigationStyle.HARMONY_OS_FLOATING,
-                backdrop = backdrop,
-                blurRadius = blurRadius,
-                showIcons = effectiveMode != LabelMode.TEXT_ONLY,
-                showLabels = effectiveMode != LabelMode.ICON_ONLY,
-                textOnly = effectiveMode == LabelMode.TEXT_ONLY,
-                advancedMaterial = advancedMaterial,
-                hostIsDarkTheme = hostIsDarkTheme,
-                accentColorOverride = if ((style == NavigationStyle.HYPER_OS_FLOATING && !hyperFloatingAccentEnabled) ||
-                    (style == NavigationStyle.HYPER_OS && !hyperDockedAccentEnabled)) null else accentColorOverride,
-                dockedLiquidGlass = style == NavigationStyle.HYPER_OS && hyperDockedLiquidGlassEnabled,
-                applyNavigationBarInsets = applyNavigationBarInsets,
-                adaptiveFloatingWidth = adaptiveFloatingWidth,
-                dragWholeFloatingBar = dragWholeFloatingBar,
-                tabImageVector = tabImageVector,
-                tabIconContent = tabIconContent,
-                trailingAction = trailingAction,
-                suppressFloatingShadow = suppressFloatingShadow,
-                floatingShadow = floatingShadow,
-                softBackdropShadow = softBackdropShadow,
-                dimensionScale = scale,
-            )
-        }
-        return@CompositionLocalProvider
-    }
-    val view = LocalView.current
-
     Box(Modifier.fillMaxSize()) {
-        if (concealHostBottomBar) {
-            HostBottomBarConcealment(backdrop, hostIsDarkTheme, density)
-        }
-        val liquidModifier = Modifier
-            .fillMaxSize()
-            .navigationBarsPadding()
-            .padding(
-                start = 14.dp,
-                end = 14.dp,
-                top = 6.dp,
-                bottom = liquidBottomSpacingDp.dp
-            )
-        if (trailingAction == null) Box(liquidModifier) {
-            LiquidBottomTabs(
-                selectedTabIndex = { selectedIndex.intValue.coerceIn(0, tabs.lastIndex) },
-                onTabSelected = { index ->
-                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                    tabs[index].onClick()
-                },
-                backdrop = backdrop,
-                tabsCount = tabs.size,
-                showIcons = effectiveMode != LabelMode.TEXT_ONLY,
-                showLabels = effectiveMode != LabelMode.ICON_ONLY,
-                // Keep the existing preference scale while mapping its default 18 to the
-                // official LiquidBottomTabs blur radius of 8dp.
-                blurRadius = (blurRadius * 8f / 18f).dp,
-                advancedMaterial = advancedMaterial && isRuntimeShaderSupported(),
-                suppressShadow = suppressFloatingShadow,
-                floatingShadow = floatingShadow,
-                softBackdropShadow = softBackdropShadow,
-                isDarkTheme = hostIsDarkTheme,
-                accentColorOverride = accentColorOverride,
-                heightScale = scale.heightFactor,
-                modifier = Modifier
-                    .align(liquidBarAlignment)
-                    .floatingNavigationWidth(
-                        if (adaptiveLiquidWidth) {
-                            liquidBarWidthFraction.coerceIn(0.5f, 1f)
-                        } else {
-                            0.53f * 0.82f * 1.10f
-                        }, scale.widthFactor
-                    )
-                    .height(64.dp * scale.heightFactor)
-            ) {
-                tabs.forEachIndexed { index, tab ->
-                    LiquidBottomTab(
-                        onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                            tab.onClick()
-                        }
-                    ) {
-                        if (effectiveMode != LabelMode.TEXT_ONLY || tab.iconOnly) {
-                            if (tabImageVector != null) {
-                                Image(
-                                    imageVector = tabImageVector(index),
-                                    contentDescription = null,
-                                    colorFilter = ColorFilter.tint(LocalLiquidContentColor.current),
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            } else if (tabIconContent != null) {
-                                Box {
-                                    tabIconContent(index, LocalLiquidContentColor.current)
-                                    if (tab.badge) BadgeDot(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-2).dp))
-                                }
-                            } else {
-                                TabIcon(tab.label, LocalLiquidContentColor.current)
-                            }
-                        }
-                        if (effectiveMode != LabelMode.ICON_ONLY && !tab.iconOnly && tab.label != "+") {
-                            BasicText(
-                                text = tab.label,
-                                style = TextStyle(
-                                    color = LocalLiquidContentColor.current,
-                                    fontSize = if (effectiveMode == LabelMode.TEXT_ONLY) 15.75.sp else 10.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    textAlign = TextAlign.Center
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-        } else Row(
-            Modifier.align(Alignment.BottomCenter)
-                .fillMaxHeight().navigationBarsPadding()
-                .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = liquidBottomSpacingDp.dp)
-                .floatingNavigationWidth(1f, scale.widthFactor),
-            horizontalArrangement = Arrangement.spacedBy(8.dp * scale.widthFactor),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            LiquidBottomTabs(
-                selectedTabIndex = { selectedIndex.intValue.coerceIn(0, tabs.lastIndex) },
-                onTabSelected = { index ->
-                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                    tabs[index].onClick()
-                },
-                backdrop = backdrop,
-                tabsCount = tabs.size,
-                showIcons = effectiveMode != LabelMode.TEXT_ONLY,
-                showLabels = effectiveMode != LabelMode.ICON_ONLY,
-                blurRadius = (blurRadius * 8f / 18f).dp,
-                advancedMaterial = advancedMaterial && isRuntimeShaderSupported(),
-                suppressShadow = suppressFloatingShadow,
-                floatingShadow = floatingShadow,
-                softBackdropShadow = softBackdropShadow,
-                isDarkTheme = hostIsDarkTheme,
-                accentColorOverride = accentColorOverride,
-                heightScale = scale.heightFactor,
-                modifier = Modifier.weight(1f).height(64.dp * scale.heightFactor)
-            ) {
-                tabs.forEachIndexed { index, tab ->
-                    LiquidBottomTab(
-                        onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                            tab.onClick()
-                        }
-                    ) {
-                        if (effectiveMode != LabelMode.TEXT_ONLY || tab.iconOnly) {
-                            if (tabIconContent != null) {
-                                Box {
-                                    tabIconContent(index, LocalLiquidContentColor.current)
-                                    if (tab.badge) BadgeDot(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-2).dp))
-                                }
-                            } else TabIcon(tab.label, LocalLiquidContentColor.current)
-                        }
-                        if (effectiveMode != LabelMode.ICON_ONLY && !tab.iconOnly) {
-                            BasicText(
-                                text = tab.label,
-                                style = TextStyle(
-                                    color = LocalLiquidContentColor.current,
-                                    fontSize = if (effectiveMode == LabelMode.TEXT_ONLY) 15.75.sp else 10.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    textAlign = TextAlign.Center
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-            TrailingActionButton(
-                action = trailingAction,
-                backdrop = backdrop,
-                style = style,
-                blurRadius = blurRadius,
-                advancedMaterial = advancedMaterial,
-                isDarkTheme = hostIsDarkTheme,
-                floatingShadow = floatingShadow,
-                softBackdropShadow = softBackdropShadow,
-                modifier = Modifier.requiredSize(54.dp * scale.heightFactor)
-            )
-        }
+        HyperNavigation(
+            tabs = tabs,
+            selectedIndex = selectedIndex,
+            backdrop = backdrop,
+            blurRadius = blurRadius,
+            showIcons = effectiveMode != LabelMode.TEXT_ONLY,
+            showLabels = effectiveMode != LabelMode.ICON_ONLY,
+            advancedMaterial = advancedMaterial,
+            hostIsDarkTheme = hostIsDarkTheme,
+            accentColorOverride = if (hyperFloatingAccentEnabled) accentColorOverride else null,
+            adaptiveFloatingWidth = adaptiveFloatingWidth,
+            dragWholeFloatingBar = dragWholeFloatingBar,
+            tabImageVector = tabImageVector,
+            tabIconContent = tabIconContent,
+            tabBoundsReporter = tabBoundsReporter,
+            trailingAction = trailingAction,
+            suppressFloatingShadow = suppressFloatingShadow,
+            floatingShadow = floatingShadow,
+            softBackdropShadow = softBackdropShadow,
+            dimensionScale = scale,
+        )
     }
-}
-}
-
-@Composable
-private fun HostBottomBarConcealment(
-    backdrop: Backdrop,
-    hostIsDarkTheme: Boolean,
-    density: androidx.compose.ui.unit.Density
-) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { androidx.compose.ui.graphics.RectangleShape },
-                effects = {
-                    vibrancy()
-                    blur(with(density) { 40.dp.toPx() })
-                },
-                highlight = null,
-                onDrawSurface = {
-                    drawRect(if (hostIsDarkTheme) Color.Black else Color.White)
-                }
-            )
-    )
+    }
 }
 
 @Composable
 private fun TrailingActionButton(
     action: HostTab,
     backdrop: Backdrop,
-    style: NavigationStyle,
     blurRadius: Int,
     advancedMaterial: Boolean,
     isDarkTheme: Boolean,
@@ -509,49 +241,16 @@ private fun TrailingActionButton(
     val material = LocalNavigationMaterial.current
     val view = LocalView.current
     val density = LocalDensity.current
-    val liquid = style == NavigationStyle.LIQUID_GLASS
-    val harmony = style == NavigationStyle.HARMONY_OS_FLOATING || style == NavigationStyle.HYPER_OS_FLOATING
-    val floating = style == NavigationStyle.HYPER_OS_FLOATING || harmony
     val useEffects = advancedMaterial && isRuntimeShaderSupported()
-    val surfaceColor = action.actionBackgroundColor ?: if (action.actionFollowsNavigationBackground && !liquid) {
+    val surfaceColor = action.actionBackgroundColor ?: if (action.actionFollowsNavigationBackground) {
         when {
-            floating && !useEffects -> if (isDarkTheme) Color(0xFF242424).copy(alpha = .88f) else Color(0xFFF5F5F5).copy(alpha = .82f)
-            !floating && useEffects -> if (isDarkTheme) Color.Black.copy(alpha = .58f) else Color.White.copy(alpha = .62f)
-            !floating -> MiuixTheme.colorScheme.surface
-            harmony -> if (isDarkTheme) Color.Black.copy(alpha = .36f) else Color(0xFFF5F5F5).copy(alpha = .48f)
-            else -> if (isDarkTheme) Color.Black.copy(alpha = .30f) else Color(0xFFF5F5F5).copy(alpha = .42f)
+            !useEffects -> if (isDarkTheme) Color(0xFF242424).copy(alpha = .88f) else Color(0xFFF5F5F5).copy(alpha = .82f)
+            else -> if (isDarkTheme) Color.Black.copy(alpha = .36f) else Color(0xFFF5F5F5).copy(alpha = .48f)
         }
-    } else when (style) {
-        NavigationStyle.LIQUID_GLASS -> if (isDarkTheme) {
-            Color(0xFF121212).copy(alpha = 0.4f)
-        } else {
-            Color(0xFFFAFAFA).copy(alpha = 0.4f)
-        }
-        NavigationStyle.HYPER_OS_FLOATING -> if (isDarkTheme) {
-            Color.Black.copy(alpha = 0.30f)
-        } else {
-            Color(0xFFF5F5F5).copy(alpha = 0.42f)
-        }
-        NavigationStyle.HARMONY_OS_FLOATING -> if (isDarkTheme) {
-            Color.Black.copy(alpha = 0.36f)
-        } else {
-            Color(0xFFF5F5F5).copy(alpha = 0.48f)
-        }
-        NavigationStyle.HYPER_OS -> if (isDarkTheme) {
-            Color(0xFF242424).copy(alpha = 0.88f)
-        } else {
-            Color(0xFFF5F5F5).copy(alpha = 0.82f)
-        }
-        NavigationStyle.MATERIAL -> if (isDarkTheme) {
-            Color(0xFF282430)
-        } else {
-            Color(0xFFECE6F0)
-        }
-        NavigationStyle.ONE -> if (isDarkTheme) {
-            Color(0xFF1B1B1B)
-        } else {
-            Color(0xFFFFFFFF)
-        }
+    } else if (isDarkTheme) {
+        Color.Black.copy(alpha = 0.30f)
+    } else {
+        Color(0xFFF5F5F5).copy(alpha = 0.42f)
     }
     val actionInteractionSource = remember { MutableInteractionSource() }
     val actionPressed by actionInteractionSource.collectIsPressedAsState()
@@ -568,24 +267,13 @@ private fun TrailingActionButton(
                 vibrancy()
                 val radius = blurRadius.coerceIn(0, 40)
                 blur(with(density) {
-                    when {
-                        liquid -> radius * 8f / 18f
-                        floating -> radius * if (harmony) 0.29f else 0.24f
-                        else -> radius.toFloat()
-                    }.dp.toPx() * material.blur / 100f
+                    (radius * 0.29f).dp.toPx() * material.blur / 100f
                 })
-                if (liquid) lens(24.dp.toPx() * material.thickness / 100f, 24.dp.toPx() * material.refraction / 100f, chromaticAberration = material.dispersion ?: false)
-                else if (floating) {
-                    lens(16.dp.toPx() * material.thickness / 100f, 32.dp.toPx() * material.refraction / 100f, depthEffect = true, chromaticAberration = material.dispersion ?: false)
-                }
+                lens(16.dp.toPx() * material.thickness / 100f, 32.dp.toPx() * material.refraction / 100f, depthEffect = true, chromaticAberration = material.dispersion ?: false)
             },
             highlight = {
                 Highlight.Default.copy(
-                    alpha = material.light(when {
-                        liquid -> 1f
-                        isDarkTheme -> 0.78f
-                        else -> 0.96f
-                    })
+                    alpha = material.light(if (isDarkTheme) 0.78f else 0.96f)
                 )
             },
             shadow = { floatingShadow },
@@ -601,7 +289,7 @@ private fun TrailingActionButton(
         val solidColor = action.actionBackgroundColor ?: if (isDarkTheme) Color(0xFF242424) else Color(0xFFF5F5F5)
         Modifier.background(solidColor, CircleShape)
     }
-    val floatingShadowModifier = if (floating && (!softBackdropShadow || !useEffects)) {
+    val floatingShadowModifier = if (!softBackdropShadow || !useEffects) {
         val shadowColor = Color.Black.copy(alpha = if (softBackdropShadow) 0.1f else 0.35f)
         Modifier.shadow(
             elevation = if (softBackdropShadow) 2.dp else 6.dp,
@@ -639,27 +327,21 @@ private fun TrailingActionButton(
 
 @Composable
 private fun HyperNavigation(
-    sourceView: View,
     tabs: List<HostTab>,
     selectedIndex: MutableIntState,
-    style: NavigationStyle,
-    floating: Boolean,
-    harmonyFloating: Boolean,
     backdrop: Backdrop,
     blurRadius: Int,
     showIcons: Boolean,
     showLabels: Boolean,
-    textOnly: Boolean,
     advancedMaterial: Boolean,
     hostIsDarkTheme: Boolean,
     accentColorOverride: Color? = null,
-    dockedLiquidGlass: Boolean = false,
-    applyNavigationBarInsets: Boolean = true,
     adaptiveFloatingWidth: Boolean = false,
     dragWholeFloatingBar: Boolean = false,
     enableDrag: Boolean = true,
     tabImageVector: ((Int) -> ImageVector)? = null,
     tabIconContent: (@Composable (Int, Color) -> Unit)? = null,
+    tabBoundsReporter: ((Int, androidx.compose.ui.geometry.Rect) -> Unit)? = null,
     trailingAction: HostTab? = null,
     suppressFloatingShadow: Boolean = false,
     floatingShadow: Shadow = Shadow.Default,
@@ -671,18 +353,47 @@ private fun HyperNavigation(
             if (hostIsDarkTheme) ColorSchemeMode.Dark else ColorSchemeMode.Light
         )
     }
-    val recipe = LocalNavigationMaterial.current
     val view = LocalView.current
     MiuixTheme(controller = controller) {
         val isDarkTheme = hostIsDarkTheme
         val useAdvancedMaterial = advancedMaterial && isRuntimeShaderSupported()
-        val density = LocalDensity.current
-        val materialBlurRadius = with(density) {
-            blurRadius.coerceIn(0, 40).dp.toPx()
-        }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            if (floating) {
-                if (trailingAction == null) HyperFloatingNavigationBar(
+            if (trailingAction == null) HyperFloatingNavigationBar(
+                tabs = tabs,
+                selectedIndex = selectedIndex,
+                backdrop = backdrop,
+                blurRadius = blurRadius.coerceIn(0, 40).toFloat(),
+                showIcons = showIcons,
+                showLabels = showLabels,
+                advancedMaterial = useAdvancedMaterial,
+                isDarkTheme = isDarkTheme,
+                accentColorOverride = accentColorOverride,
+                adaptiveFloatingWidth = adaptiveFloatingWidth,
+                dragWholeFloatingBar = dragWholeFloatingBar,
+                suppressShadow = suppressFloatingShadow,
+                floatingShadow = floatingShadow,
+                softBackdropShadow = softBackdropShadow,
+                dimensionScale = dimensionScale,
+                enableDrag = enableDrag,
+                tabImageVector = tabImageVector,
+                tabIconContent = tabIconContent,
+                tabBoundsReporter = tabBoundsReporter,
+                onTabSelected = { index ->
+                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    tabs[index].onClick()
+                }
+            )
+            else Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 6.dp)
+                    .floatingNavigationWidth(1f, dimensionScale.widthFactor)
+                    .height(72.dp * 0.82f * dimensionScale.heightFactor),
+                horizontalArrangement = Arrangement.spacedBy(8.dp * dimensionScale.widthFactor),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HyperFloatingNavigationBar(
                     tabs = tabs,
                     selectedIndex = selectedIndex,
                     backdrop = backdrop,
@@ -694,7 +405,6 @@ private fun HyperNavigation(
                     accentColorOverride = accentColorOverride,
                     adaptiveFloatingWidth = adaptiveFloatingWidth,
                     dragWholeFloatingBar = dragWholeFloatingBar,
-                    harmonyFloating = harmonyFloating,
                     suppressShadow = suppressFloatingShadow,
                     floatingShadow = floatingShadow,
                     softBackdropShadow = softBackdropShadow,
@@ -702,175 +412,23 @@ private fun HyperNavigation(
                     enableDrag = enableDrag,
                     tabImageVector = tabImageVector,
                     tabIconContent = tabIconContent,
+                    tabBoundsReporter = tabBoundsReporter,
+                    modifier = Modifier.weight(1f),
+                    fillAvailableWidth = true,
                     onTabSelected = { index ->
                         view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                         tabs[index].onClick()
                     }
                 )
-                else Row(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 6.dp)
-                        .floatingNavigationWidth(1f, dimensionScale.widthFactor)
-                        .height(72.dp * 0.82f * dimensionScale.heightFactor),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp * dimensionScale.widthFactor),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    HyperFloatingNavigationBar(
-                        tabs = tabs,
-                        selectedIndex = selectedIndex,
-                        backdrop = backdrop,
-                        blurRadius = blurRadius.coerceIn(0, 40).toFloat(),
-                        showIcons = showIcons,
-                        showLabels = showLabels,
-                        advancedMaterial = useAdvancedMaterial,
-                        isDarkTheme = isDarkTheme,
-                        accentColorOverride = accentColorOverride,
-                        adaptiveFloatingWidth = adaptiveFloatingWidth,
-                        dragWholeFloatingBar = dragWholeFloatingBar,
-                        harmonyFloating = harmonyFloating,
-                        suppressShadow = suppressFloatingShadow,
-                        floatingShadow = floatingShadow,
-                        softBackdropShadow = softBackdropShadow,
-                        dimensionScale = dimensionScale,
-                        enableDrag = enableDrag,
-                        tabImageVector = tabImageVector,
-                        tabIconContent = tabIconContent,
-                        modifier = Modifier.weight(1f),
-                        fillAvailableWidth = true,
-                        onTabSelected = { index ->
-                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                            tabs[index].onClick()
-                        }
-                    )
-                    TrailingActionButton(
-                        action = trailingAction,
-                        backdrop = backdrop,
-                        style = style,
-                        blurRadius = blurRadius,
-                        advancedMaterial = useAdvancedMaterial,
-                        isDarkTheme = isDarkTheme,
-                        floatingShadow = floatingShadow,
-                        softBackdropShadow = softBackdropShadow,
-                        modifier = Modifier.requiredSize(54.dp * dimensionScale.heightFactor)
-                    )
-                }
-            } else {
-                // lens() inspects the Shape type, not its outline: RectangleShape is rejected.
-                // A zero-radius RoundedCornerShape keeps the docked edges square and supports SDF.
-                val standardBarShape = if (dockedLiquidGlass) RoundedCornerShape(0.dp)
-                    else androidx.compose.ui.graphics.RectangleShape
-                val standardBarMaterial = if (useAdvancedMaterial) {
-                    Modifier.drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { standardBarShape },
-                        effects = {
-                            vibrancy()
-                            blur(materialBlurRadius * if (dockedLiquidGlass) recipe.blur / 100f else 1f)
-                            if (dockedLiquidGlass) {
-                                // Match the app's glass dialog recipe; retain the docked rectangle/layout.
-                                lens(16.dp.toPx() * recipe.thickness / 100f,
-                                    16.dp.toPx() * recipe.refraction / 100f,
-                                    chromaticAberration = recipe.dispersion ?: true)
-                            }
-                        },
-                        highlight = if (dockedLiquidGlass) ({ Highlight.Default.copy(alpha = recipe.light(.70f)) }) else null,
-                        onDrawSurface = {
-                            val surface = if (isDarkTheme) Color.Black.copy(alpha = 0.58f)
-                                else Color.White.copy(alpha = 0.62f)
-                            drawRect(if (dockedLiquidGlass) surface.copy(alpha = recipe.alpha(surface.alpha)) else surface)
-                        }
-                    )
-                } else {
-                    Modifier
-                }
-                NavigationBar(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(end = if (trailingAction?.className == "publish") 82.dp else 0.dp)
-                        .graphicsLayer {
-                            shape = standardBarShape
-                            clip = true
-                            shadowElevation = 0f
-                            ambientShadowColor = Color.Transparent
-                            spotShadowColor = Color.Transparent
-                        }
-                        .then(standardBarMaterial),
-                    color = if (useAdvancedMaterial) Color.Transparent else MiuixTheme.colorScheme.surface,
-                    showDivider = false,
-                    defaultWindowInsetsPadding = applyNavigationBarInsets,
-                    mode = if (showLabels) {
-                        NavigationBarDisplayMode.IconAndText
-                    } else {
-                        NavigationBarDisplayMode.IconOnly
-                    }
-                ) {
-                    tabs.forEachIndexed { index, tab ->
-                        if (textOnly && !tab.iconOnly) {
-                            FontNavigationItem(
-                                selected = selectedIndex.intValue == index,
-                                onClick = { view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tab.onClick() },
-                                label = tab.label,
-                                modifier = Modifier.weight(1f),
-                                textOnly = true,
-                                selectedColor = accentColorOverride,
-                                icon = {}
-                            )
-                        } else if (tabIconContent != null) {
-                            FontNavigationItem(
-                                selected = selectedIndex.intValue == index,
-                                onClick = { view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tab.onClick() },
-                                label = if (showLabels && !tab.iconOnly) tab.label else "",
-                                modifier = Modifier.weight(1f),
-                                selectedColor = accentColorOverride,
-                                icon = { color ->
-                                    if (showIcons || tab.iconOnly) {
-                                        Box {
-                                            tabIconContent(index, color)
-                                            if (tab.badge) BadgeDot(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-2).dp))
-                                        }
-                                    }
-                                }
-                            )
-                        } else if (accentColorOverride != null) {
-                            FontNavigationItem(
-                                selected = selectedIndex.intValue == index,
-                                onClick = { view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tab.onClick() },
-                                label = if (showLabels && !tab.iconOnly) tab.label else "",
-                                modifier = Modifier.weight(1f), selectedColor = accentColorOverride,
-                                icon = { color ->
-                                    if (showIcons || tab.iconOnly) Image(
-                                        imageVector = tab.icon ?: tabImageVector?.invoke(index) ?: hyperIcon(tab.label),
-                                        contentDescription = null, colorFilter = ColorFilter.tint(color), modifier = Modifier.size(26.dp))
-                                }
-                            )
-                        } else {
-                            NavigationBarItem(
-                                selected = selectedIndex.intValue == index,
-                                onClick = { view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tab.onClick() },
-                                icon = if (showIcons || tab.iconOnly) {
-                                    tab.icon ?: tabImageVector?.invoke(index) ?: hyperIcon(tab.label)
-                                } else {
-                                    HyperIcons.Empty
-                                },
-                                label = if (tab.iconOnly) "" else tab.label
-                            )
-                        }
-                    }
-                }
-                if (trailingAction != null) TrailingActionButton(
+                TrailingActionButton(
                     action = trailingAction,
                     backdrop = backdrop,
-                    style = style,
                     blurRadius = blurRadius,
                     advancedMaterial = useAdvancedMaterial,
                     isDarkTheme = isDarkTheme,
                     floatingShadow = floatingShadow,
                     softBackdropShadow = softBackdropShadow,
-                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
-                        .padding(end = 14.dp, bottom = 6.dp).size(54.dp)
+                    modifier = Modifier.requiredSize(54.dp * dimensionScale.heightFactor)
                 )
             }
         }
@@ -890,7 +448,6 @@ private fun HyperFloatingNavigationBar(
     accentColorOverride: Color?,
     adaptiveFloatingWidth: Boolean,
     dragWholeFloatingBar: Boolean,
-    harmonyFloating: Boolean,
     colorOs: Boolean = false,
     suppressShadow: Boolean = false,
     floatingShadow: Shadow = Shadow.Default,
@@ -899,6 +456,7 @@ private fun HyperFloatingNavigationBar(
     enableDrag: Boolean,
     tabImageVector: ((Int) -> ImageVector)?,
     tabIconContent: (@Composable (Int, Color) -> Unit)?,
+    tabBoundsReporter: ((Int, androidx.compose.ui.geometry.Rect) -> Unit)? = null,
     modifier: Modifier = Modifier,
     fillAvailableWidth: Boolean = false,
     onTabSelected: (Int) -> Unit,
@@ -935,6 +493,10 @@ private fun HyperFloatingNavigationBar(
             // OS4 restores the pressed scale as soon as the finger is released.
             awaitTargetBeforeRelease = false,
             followFingerImmediately = true,
+            // Mibo-aligned indicator motion: an underdamped spring glides the
+            // selection capsule instead of the default critically damped snap.
+            valueDampingRatio = 0.7f,
+            valueStiffness = 380f,
             onDragStarted = { size, position ->
                 val slotWidth = size.width.toFloat() / tabCount
                 if (slotWidth > 0f) updateValue((position.x / slotWidth - .5f).fastCoerceIn(0f, (tabCount - 1).toFloat()))
@@ -950,27 +512,12 @@ private fun HyperFloatingNavigationBar(
             onDragCancelled = { animateToValue(currentSelectedIndex.toFloat()) },
         )
     }
-    val touchInteractionSource = remember { MutableInteractionSource() }
-    val touchPressed by touchInteractionSource.collectIsPressedAsState()
-    val touchProgress by animateFloatAsState(
-        targetValue = if (harmonyFloating && touchPressed) 1f else 0f,
-        animationSpec = spring(stiffness = 700f, dampingRatio = 0.82f),
-        label = "harmonyFloatingTouchProgress",
-    )
-    val visualPressProgress = if (harmonyFloating) maxOf(touchProgress, dragAnimation.pressProgress) else dragAnimation.pressProgress
-    val interactiveHighlight = remember(animationScope, tabCount) {
-        InteractiveHighlight(animationScope) { size, offset ->
-            Offset(
-                offset.x.coerceIn(0f, size.width),
-                offset.y.coerceIn(0f, size.height),
-            )
-        }
-    }
+    val visualPressProgress = dragAnimation.pressProgress
     LaunchedEffect(dragAnimation, selectedIndex.intValue) {
         if (!dragAnimation.isDragging) dragAnimation.animateToValue(selectedIndex.intValue.coerceIn(0, tabCount - 1).toFloat())
     }
     val contentColor = if (isDarkTheme) Color.White else Color.Black
-    val selectedContentColor = accentColorOverride ?: if (colorOs) Color.Black else if (harmonyFloating) Color(0xFF0088FF) else contentColor
+    val selectedContentColor = accentColorOverride ?: if (colorOs) Color.Black else contentColor
     val pressedIndex by remember(dragAnimation, tabCount) {
         derivedStateOf {
             if (dragAnimation.pressProgress > 0.001f) {
@@ -984,9 +531,9 @@ private fun HyperFloatingNavigationBar(
         Color.Black.copy(alpha = 0.08f)
     }
     val containerSurface = if (isDarkTheme) {
-        Color.Black.copy(alpha = if (harmonyFloating) 0.36f else 0.30f)
+        Color.Black.copy(alpha = 0.30f)
     } else {
-        Color(0xFFF5F5F5).copy(alpha = if (harmonyFloating) 0.48f else 0.42f)
+        Color(0xFFF5F5F5).copy(alpha = 0.42f)
     }
     val fallbackSurface = if (isDarkTheme) {
         Color(0xFF242424).copy(alpha = 0.88f)
@@ -1020,15 +567,6 @@ private fun HyperFloatingNavigationBar(
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    if (harmonyFloating) {
-                        // Match the title button glass response: the capsule expands visibly
-                        // while the touch highlight and refraction build up.
-                        val deformation = lerp(1f, 1.08f, visualPressProgress)
-                        scaleX = deformation
-                        scaleY = deformation
-                    }
-                }
                 .then(if (suppressShadow || (softBackdropShadow && advancedMaterial)) Modifier else Modifier.shadow(
                     elevation = if (softBackdropShadow) 2.dp else 6.dp,
                     shape = capsule,
@@ -1044,39 +582,18 @@ private fun HyperFloatingNavigationBar(
                             effects = {
                                 vibrancy()
                                 blur(with(density) {
-                                    (blurRadius * material.blur / 100f * if (harmonyFloating) 0.29f else 0.24f).dp.toPx()
+                                    (blurRadius * material.blur / 100f * 0.24f).dp.toPx()
                                 })
-                                if (harmonyFloating) {
-                                    // Harmony's capsule keeps its liquid refraction at rest. A
-                                    // press boosts it instead of being the only time it exists.
-                                    val progress = 1f + 0.3f * visualPressProgress * material.pressBoost / 100f
-                                    lens(
-                                        refractionHeight = 16.dp.toPx() * progress * material.thickness / 100f,
-                                        refractionAmount = 32.dp.toPx() * progress * material.refraction / 100f,
-                                        depthEffect = true,
-                                        chromaticAberration = material.dispersion ?: false,
-                                    )
-                                } else {
-                                    // Keep the lens pronounced while avoiding an overly strong refraction.
-                                    lens(
+                                lens(
                                         refractionHeight = 16.dp.toPx() * material.thickness / 100f,
                                         refractionAmount = 32.dp.toPx() * material.refraction / 100f,
                                         depthEffect = true,
                                         chromaticAberration = material.dispersion ?: false,
                                     )
-                                }
                             },
                             highlight = {
                                 Highlight.Default.copy(
-                                    alpha = material.light(if (harmonyFloating) {
-                                        // Keep the edge highlight visible when idle, then make
-                                        // the pressed state noticeably brighter.
-                                        val base = if (isDarkTheme) 0.78f else 0.96f
-                                        (base * (0.72f + 0.28f * visualPressProgress))
-                                            .coerceIn(0f, 1f)
-                                    } else {
-                                        if (isDarkTheme) 0.78f else 0.96f
-                                    })
+                                    alpha = material.light(if (isDarkTheme) 0.78f else 0.96f)
                                 )
                             },
                             shadow = if (suppressShadow) null else ({ floatingShadow }),
@@ -1092,13 +609,16 @@ private fun HyperFloatingNavigationBar(
         )
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
             // Draw the selection behind labels, while a transparent overlay below captures drag.
-            if (!harmonyFloating) Box(
+            Box(
                 Modifier
                     .width(tabWidth)
                     .fillMaxHeight()
                     .graphicsLayer {
                         translationX = dragAnimation.value * tabWidthPx
-                        scaleX = dragAnimation.scaleX
+                        // Jelly stretch: the faster the capsule travels, the wider it
+                        // gets (velocity x 0.12, capped at +60%), settling back at rest.
+                        val stretch = (abs(dragAnimation.animationVelocity) * 0.12f).coerceAtMost(0.6f)
+                        scaleX = dragAnimation.scaleX * (1f + stretch)
                         scaleY = dragAnimation.scaleY
                     }
                     .clip(capsule)
@@ -1110,9 +630,7 @@ private fun HyperFloatingNavigationBar(
             ) {
                 tabs.forEachIndexed { index, tab ->
                     val pressedProgress = if (pressedIndex == index) dragAnimation.pressProgress else 0f
-                    val color = if (harmonyFloating) {
-                        if (index == selectedIndex.intValue || pressedProgress > 0f) selectedContentColor else contentColor.copy(alpha = 0.58f)
-                    } else if (accentColorOverride != null && (index == selectedIndex.intValue || pressedProgress > 0f)) {
+                    val color = if (accentColorOverride != null && (index == selectedIndex.intValue || pressedProgress > 0f)) {
                         selectedContentColor
                     } else if (pressedProgress > 0f) {
                         Color.Gray
@@ -1124,13 +642,16 @@ private fun HyperFloatingNavigationBar(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .onGloballyPositioned { coordinates ->
+                                tabBoundsReporter?.invoke(index, coordinates.boundsInWindow())
+                            }
                             .graphicsLayer {
                                 val scale = lerp(1f, 0.85f, pressedProgress)
                                 scaleX = scale
                                 scaleY = scale
                             }
                             .clickable(
-                                interactionSource = if (harmonyFloating) touchInteractionSource else null,
+                                interactionSource = null,
                                 indication = null,
                                 role = Role.Tab,
                             ) {
@@ -1172,45 +693,6 @@ private fun HyperFloatingNavigationBar(
                         .then(dragAnimation.modifier)
                 )
             }
-            // Draw the interactive highlight above the backdrop surface. InteractiveHighlight's
-            // draw modifier renders before its child content, so it must be a final overlay here.
-            if (harmonyFloating) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .clip(capsule)
-                        .then(interactiveHighlight.modifier)
-                )
-            }
-        }
-    }
-}
-
-@Composable
- private fun FontNavigationItem(
-    selected: Boolean,
-    onClick: () -> Unit,
-    label: String,
-    modifier: Modifier,
-    textOnly: Boolean = false,
-    selectedColor: Color? = null,
-    icon: @Composable (Color) -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val color = if ((selected || pressed) && selectedColor != null) {
-        selectedColor
-    } else {
-        MiuixTheme.colorScheme.onSurfaceContainer.copy(alpha = if (selected) 1f else 0.55f)
-    }
-    Column(
-        modifier = modifier.height(56.dp).clickable(interactionSource = interactionSource, role = Role.Tab, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        icon(color)
-        if (label.isNotEmpty()) {
-            BasicText(label, style = TextStyle(color = color, fontSize = if (textOnly) 16.5.sp else 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal))
         }
     }
 }
@@ -1486,453 +968,3 @@ private fun lineIcon(
     )
 }.build()
 
-private val LocalLiquidBottomTabScale = staticCompositionLocalOf { { 1f } }
-private val LocalLiquidContentColor = staticCompositionLocalOf { Color.Black }
-
-@Composable
-private fun RowScope.LiquidBottomTab(
-    onClick: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val scale = LocalLiquidBottomTabScale.current
-    Column(
-        Modifier
-            .clip(LocalNavigationCornerShape.current)
-            .clickable(
-                interactionSource = null,
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick
-            )
-            .fillMaxHeight()
-            .weight(1f)
-            .graphicsLayer {
-                scaleX = scale()
-                scaleY = scale()
-            },
-        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        content = content
-    )
-}
-
-@Composable
-private fun LiquidBottomTabs(
-    selectedTabIndex: () -> Int,
-    onTabSelected: (Int) -> Unit,
-    backdrop: Backdrop,
-    tabsCount: Int,
-    showIcons: Boolean,
-    showLabels: Boolean,
-    blurRadius: androidx.compose.ui.unit.Dp,
-    advancedMaterial: Boolean,
-    suppressShadow: Boolean = false,
-    floatingShadow: Shadow = Shadow.Default,
-    softBackdropShadow: Boolean = false,
-    isDarkTheme: Boolean,
-    accentColorOverride: Color? = null,
-    heightScale: Float = 1f,
-    modifier: Modifier,
-    content: @Composable RowScope.() -> Unit
-) {
-    val material = LocalNavigationMaterial.current
-    val cornerShape = LocalNavigationCornerShape.current
-    val isLightTheme = !isDarkTheme
-    val accentColor = accentColorOverride ?:
-        if (isLightTheme) Color(0xFF0088FF) else Color(0xFF0091FF)
-    val contentColor = if (isLightTheme) Color.Black else Color.White
-    val containerColor = if (isLightTheme) {
-        Color(0xFFFAFAFA).copy(alpha = 0.4f)
-    } else {
-        Color(0xFF121212).copy(alpha = 0.4f)
-    }
-    val tabsBackdrop = rememberKyantLayerBackdrop()
-    val materialBackdrop = rememberKyantLayerBackdrop()
-
-    BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
-        val density = LocalDensity.current
-        val tabWidth = with(density) {
-            (constraints.maxWidth.toFloat() - 8.dp.toPx()).coerceAtLeast(1f) / tabsCount
-        }
-        val offsetAnimation = remember { Animatable(0f) }
-        val panelOffset by remember(density) {
-            derivedStateOf {
-                val fraction = (offsetAnimation.value / constraints.maxWidth.coerceAtLeast(1))
-                    .fastCoerceIn(-1f, 1f)
-                with(density) {
-                    4.dp.toPx() * fraction.sign * EaseOut.transform(abs(fraction))
-                }
-            }
-        }
-        val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
-        val animationScope = rememberCoroutineScope()
-        var currentIndex by remember { mutableIntStateOf(selectedTabIndex()) }
-        val dragAnimation = remember(animationScope, tabsCount) {
-            DampedDragAnimation(
-                animationScope = animationScope,
-                initialValue = selectedTabIndex().toFloat(),
-                valueRange = 0f..(tabsCount - 1).toFloat(),
-                visibilityThreshold = 0.001f,
-                initialScale = 1f,
-                pressedScale = 78f / 56f,
-                onDragStopped = {
-                    val target = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
-                    currentIndex = target
-                    animateToValue(target.toFloat())
-                    animationScope.launch {
-                        offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
-                    }
-                },
-                onDrag = { _, amount ->
-                    updateValue(
-                        (targetValue + amount.x / tabWidth * if (isLtr) 1f else -1f)
-                            .fastCoerceIn(0f, (tabsCount - 1).toFloat())
-                    )
-                    animationScope.launch {
-                        offsetAnimation.snapTo(offsetAnimation.value + amount.x)
-                    }
-                }
-            )
-        }
-        LaunchedEffect(selectedTabIndex) {
-            snapshotFlow { selectedTabIndex() }.collectLatest { currentIndex = it }
-        }
-        LaunchedEffect(dragAnimation) {
-            snapshotFlow { currentIndex }.drop(1).collectLatest { index ->
-                dragAnimation.animateToValue(index.toFloat())
-                onTabSelected(index)
-            }
-        }
-        val interactiveHighlight = remember(animationScope, isLtr, tabWidth) {
-            InteractiveHighlight(animationScope) { size, _ ->
-                Offset(
-                    if (isLtr) (dragAnimation.value + 0.5f) * tabWidth + panelOffset
-                    else size.width - (dragAnimation.value + 0.5f) * tabWidth + panelOffset,
-                    size.height / 2f
-                )
-            }
-        }
-
-        val solidContainer = if (isLightTheme) Color(0xFFF5F5F5) else Color(0xFF242424)
-        CompositionLocalProvider(LocalLiquidContentColor provides contentColor) {
-            Row(
-                Modifier
-                    .graphicsLayer { translationX = panelOffset }
-                    .then(
-                        if (advancedMaterial) {
-                            Modifier.drawBackdrop(
-                                backdrop = backdrop,
-                                shape = { cornerShape },
-                                exportedBackdrop = materialBackdrop,
-                                effects = {
-                                    vibrancy()
-                                    blur(blurRadius.toPx() * material.blur / 100f)
-                                    lens(24.dp.toPx() * material.thickness / 100f, 24.dp.toPx() * material.refraction / 100f, chromaticAberration = material.dispersion ?: false)
-                                },
-                                highlight = { Highlight.Default.copy(alpha = material.light(Highlight.Default.alpha)) },
-                                shadow = if (suppressShadow) null else ({ floatingShadow }),
-                                layerBlock = {
-                                    val progress = dragAnimation.pressProgress
-                                    val scale = lerp(1f, 1f + 16.dp.toPx() / size.width.coerceAtLeast(1f), progress)
-                                    scaleX = scale
-                                    scaleY = scale
-                                },
-                                onDrawSurface = { drawRect(containerColor.copy(alpha = material.alpha(containerColor.alpha))) }
-                            )
-                        } else {
-                            (if (suppressShadow) Modifier else Modifier.shadow(6.dp, cornerShape, clip = false))
-                                .clip(cornerShape)
-                                .background(solidContainer, cornerShape)
-                        }
-                    )
-                    .then(interactiveHighlight.modifier)
-                    .height(64.dp * heightScale)
-                    .fillMaxWidth()
-                    .padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                content = content
-            )
-        }
-
-        if (advancedMaterial) {
-            CompositionLocalProvider(
-                LocalLiquidBottomTabScale provides {
-                    lerp(1f, 1.2f, dragAnimation.pressProgress)
-                },
-                LocalLiquidContentColor provides contentColor
-            ) {
-                Row(
-                    Modifier
-                        .clearAndSetSemantics { }
-                        .alpha(0f)
-                        .layerBackdrop(tabsBackdrop)
-                        .graphicsLayer { translationX = panelOffset }
-                        // Record only tinted labels. The selector reuses the visible
-                        // glass below instead of blurring the page a second time.
-                        .height(56.dp * heightScale)
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp)
-                        .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = content
-                )
-            }
-        }
-
-        Box(
-            Modifier
-                .padding(horizontal = 4.dp)
-                .graphicsLayer {
-                    translationX = if (isLtr) {
-                        dragAnimation.value * tabWidth + panelOffset
-                    } else {
-                        size.width - (dragAnimation.value + 1f) * tabWidth + panelOffset
-                    }
-                }
-                .then(interactiveHighlight.gestureModifier)
-                .then(dragAnimation.modifier)
-                .then(
-                    if (advancedMaterial) {
-                        Modifier.drawBackdrop(
-                            backdrop = rememberCombinedBackdrop(materialBackdrop, tabsBackdrop),
-                            shape = { cornerShape },
-                            effects = {
-                                val progress = dragAnimation.pressProgress
-                                lens(
-                                    10.dp.toPx() * progress * material.pressBoost / 100f * material.thickness / 100f,
-                                    14.dp.toPx() * progress * material.pressBoost / 100f * material.refraction / 100f,
-                                    chromaticAberration = material.dispersion ?: true
-                                )
-                            },
-                            highlight = {
-                                Highlight.Default.copy(alpha = material.light(dragAnimation.pressProgress))
-                            },
-                            shadow = if (suppressShadow) null else if (softBackdropShadow) ({
-                                Shadow(alpha = dragAnimation.pressProgress)
-                            }) else ({ floatingShadow }),
-                            innerShadow = if (suppressShadow || !softBackdropShadow) null else ({
-                                val progress = dragAnimation.pressProgress
-                                InnerShadow(radius = 8.dp * progress, alpha = progress)
-                            }),
-                            layerBlock = {
-                                scaleX = dragAnimation.scaleX
-                                scaleY = dragAnimation.scaleY
-                                val velocity = dragAnimation.velocity / 10f
-                                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                                scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-                            },
-                            onDrawSurface = {
-                                val progress = dragAnimation.pressProgress
-                                drawRect(
-                                    if (isLightTheme) Color.Black.copy(alpha = 0.1f)
-                                    else Color.White.copy(alpha = 0.1f),
-                                    alpha = 1f - progress
-                                )
-                                drawRect(Color.Black.copy(alpha = 0.03f * progress))
-                            }
-                        )
-                    } else {
-                        val indicatorTint = (if (isLightTheme) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.16f))
-                            .let { it.copy(alpha = (it.alpha * material.selectionOpacity / 100f).coerceIn(0f, 1f)) }
-                        Modifier.clip(cornerShape).background(indicatorTint, cornerShape)
-                    }
-                )
-                .height(56.dp * heightScale)
-                .fillMaxWidth(1f / tabsCount)
-        )
-    }
-}
-
-@Composable
-private fun TabIcon(label: String, color: Color) {
-    Canvas(Modifier.size(24.dp)) {
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val stroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        when {
-            label == "+" -> {
-                drawRoundRect(
-                    color = Color(0xFFFF2442),
-                    topLeft = Offset(center.x - 11.dp.toPx(), center.y - 8.dp.toPx()),
-                    size = androidx.compose.ui.geometry.Size(22.dp.toPx(), 16.dp.toPx()),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())
-                )
-                drawLine(
-                    Color.White,
-                    center - Offset(5.dp.toPx(), 0f),
-                    center + Offset(5.dp.toPx(), 0f),
-                    strokeWidth = 2.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    Color.White,
-                    center - Offset(0f, 5.dp.toPx()),
-                    center + Offset(0f, 5.dp.toPx()),
-                    strokeWidth = 2.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
-            label.contains("\u9996\u9875") || label.contains("\u5065\u5eb7") -> {
-                drawPath(Path().apply {
-                    moveTo(center.x - 9.dp.toPx(), center.y - 1.dp.toPx())
-                    lineTo(center.x, center.y - 9.dp.toPx())
-                    lineTo(center.x + 9.dp.toPx(), center.y - 1.dp.toPx())
-                    lineTo(center.x + 7.dp.toPx(), center.y - 1.dp.toPx())
-                    lineTo(center.x + 7.dp.toPx(), center.y + 9.dp.toPx())
-                    lineTo(center.x - 7.dp.toPx(), center.y + 9.dp.toPx())
-                    lineTo(center.x - 7.dp.toPx(), center.y - 1.dp.toPx())
-                    close()
-                }, color, style = stroke)
-            }
-            label.contains("\u5206\u7c7b") || label.contains("\u83dc\u5355") || label.contains("\u6d4f\u89c8") ||
-                label.contains("\u8d44\u6599\u5e93") || label.contains("\u8bbe\u5907") -> {
-                val cell = 6.dp.toPx()
-                val gap = 3.dp.toPx()
-                for (row in 0..1) for (column in 0..1) {
-                    drawRoundRect(
-                        color,
-                        Offset(center.x - cell - gap / 2 + column * (cell + gap), center.y - cell - gap / 2 + row * (cell + gap)),
-                        androidx.compose.ui.geometry.Size(cell, cell),
-                        androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()),
-                        style = stroke
-                    )
-                }
-            }
-            label.contains("\u670d\u52a1") -> {
-                drawRoundRect(
-                    color,
-                    Offset(center.x - 8.dp.toPx(), center.y - 2.dp.toPx()),
-                    androidx.compose.ui.geometry.Size(16.dp.toPx(), 11.dp.toPx()),
-                    androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
-                    style = stroke
-                )
-                drawLine(color, center - Offset(6.dp.toPx(), 2.dp.toPx()), center - Offset(4.dp.toPx(), 7.dp.toPx()), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                drawLine(color, center + Offset(6.dp.toPx(), 2.dp.toPx()), center + Offset(4.dp.toPx(), 7.dp.toPx()), strokeWidth = stroke.width, cap = StrokeCap.Round)
-            }
-            label.contains("\u8d2d\u7269\u8f66") -> {
-                drawLine(color, center - Offset(9.dp.toPx(), 7.dp.toPx()), center - Offset(6.dp.toPx(), 7.dp.toPx()), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                drawLine(color, center - Offset(6.dp.toPx(), 7.dp.toPx()), center - Offset(3.dp.toPx(), 2.dp.toPx()), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                drawRoundRect(color, Offset(center.x - 3.dp.toPx(), center.y - 5.dp.toPx()), androidx.compose.ui.geometry.Size(11.dp.toPx(), 8.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()), style = stroke)
-                drawCircle(color, 1.5.dp.toPx(), center + Offset(0f, 7.dp.toPx()), style = stroke)
-                drawCircle(color, 1.5.dp.toPx(), center + Offset(7.dp.toPx(), 7.dp.toPx()), style = stroke)
-            }
-            label.contains("\u89c6\u9891") || label.contains("\u77ed\u5267") -> {
-                drawRoundRect(
-                    color,
-                    Offset(center.x - 9.dp.toPx(), center.y - 7.dp.toPx()),
-                    androidx.compose.ui.geometry.Size(14.dp.toPx(), 14.dp.toPx()),
-                    androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
-                    style = stroke
-                )
-                drawPath(Path().apply {
-                    moveTo(center.x + 5.dp.toPx(), center.y - 4.dp.toPx())
-                    lineTo(center.x + 10.dp.toPx(), center.y - 7.dp.toPx())
-                    lineTo(center.x + 10.dp.toPx(), center.y + 7.dp.toPx())
-                    lineTo(center.x + 5.dp.toPx(), center.y + 4.dp.toPx())
-                }, color, style = stroke)
-            }
-            label.contains("\u7701\u94b1") -> {
-                drawCircle(color, 9.dp.toPx(), center, style = stroke)
-                drawLine(
-                    color,
-                    center - Offset(4.dp.toPx(), 3.dp.toPx()),
-                    center + Offset(4.dp.toPx(), 3.dp.toPx()),
-                    strokeWidth = stroke.width,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    center - Offset(4.dp.toPx(), -3.dp.toPx()),
-                    center + Offset(4.dp.toPx(), -3.dp.toPx()),
-                    strokeWidth = stroke.width,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    center - Offset(0f, 6.dp.toPx()),
-                    center + Offset(0f, 6.dp.toPx()),
-                    strokeWidth = stroke.width,
-                    cap = StrokeCap.Round
-                )
-            }
-            label.contains("\u501f\u94b1") -> {
-                drawRoundRect(
-                    color,
-                    Offset(center.x - 10.dp.toPx(), center.y - 7.dp.toPx()),
-                    androidx.compose.ui.geometry.Size(20.dp.toPx(), 14.dp.toPx()),
-                    androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
-                    style = stroke
-                )
-                drawCircle(color, 3.5.dp.toPx(), center, style = stroke)
-                drawCircle(color, 1.dp.toPx(), center - Offset(7.dp.toPx(), 0f))
-                drawCircle(color, 1.dp.toPx(), center + Offset(7.dp.toPx(), 0f))
-            }
-            label.contains("\u53d1\u73b0") || label.contains("\u5e7f\u573a") ||
-                label.contains("\u641c\u7d22") || label.contains("\u96f7\u8fbe") -> {
-                drawCircle(color, 8.dp.toPx(), center - Offset(1.dp.toPx(), 1.dp.toPx()), style = stroke)
-                drawLine(
-                    color,
-                    center + Offset(5.dp.toPx(), 5.dp.toPx()),
-                    center + Offset(10.dp.toPx(), 10.dp.toPx()),
-                    strokeWidth = 2.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
-            label.contains("\u6211") || label.contains("\u4e2a\u4eba") -> {
-                drawCircle(color, 4.dp.toPx(), center - Offset(0f, 5.dp.toPx()), style = stroke)
-                drawPath(Path().apply {
-                    moveTo(center.x - 8.dp.toPx(), center.y + 9.dp.toPx())
-                    quadraticTo(center.x, center.y, center.x + 8.dp.toPx(), center.y + 9.dp.toPx())
-                }, color, style = stroke)
-            }
-            label.contains("\u6d88\u606f") || label.contains("\u804a\u5929") ||
-                label.contains("\u6536\u4ef6\u7bb1") -> {
-                val rect = Rect(
-                    center.x - 9.dp.toPx(), center.y - 7.dp.toPx(),
-                    center.x + 9.dp.toPx(), center.y + 6.dp.toPx()
-                )
-                drawRoundRect(
-                    color, rect.topLeft, rect.size,
-                    androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()), style = stroke
-                )
-                drawPath(Path().apply {
-                    moveTo(center.x - 3.dp.toPx(), center.y + 6.dp.toPx())
-                    lineTo(center.x - 6.dp.toPx(), center.y + 10.dp.toPx())
-                    lineTo(center.x + 1.dp.toPx(), center.y + 6.dp.toPx())
-                }, color, style = stroke)
-            }
-            label.contains("\u8054\u7cfb") || label.contains("\u793e\u533a") -> {
-                drawCircle(color, 4.dp.toPx(), center - Offset(0f, 5.dp.toPx()), style = stroke)
-                drawPath(Path().apply {
-                    moveTo(center.x - 8.dp.toPx(), center.y + 9.dp.toPx())
-                    quadraticTo(center.x, center.y, center.x + 8.dp.toPx(), center.y + 9.dp.toPx())
-                }, color, style = stroke)
-            }
-            label.contains("\u5373\u4eab") || label.contains("\u4f1a\u5458\u5361") -> {
-                drawCircle(color, 9.dp.toPx(), center, style = stroke)
-                drawLine(color, center - Offset(5.dp.toPx(), 0f), center + Offset(5.dp.toPx(), 0f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                drawLine(color, center - Offset(0f, 5.dp.toPx()), center + Offset(0f, 5.dp.toPx()), strokeWidth = stroke.width, cap = StrokeCap.Round)
-            }
-            label.contains("\u9891\u9053") || label.contains("\u5e7f\u64ad") ||
-                label.contains("\u7acb\u5373\u8046\u542c") || label.contains("\u8fd0\u52a8") -> {
-                drawCircle(color, 9.dp.toPx(), center, style = stroke)
-                drawPath(Path().apply {
-                    moveTo(center.x - 3.dp.toPx(), center.y + 4.dp.toPx())
-                    lineTo(center.x + 2.dp.toPx(), center.y - 5.dp.toPx())
-                    lineTo(center.x + 4.dp.toPx(), center.y - 1.dp.toPx())
-                    close()
-                }, color, style = stroke)
-            }
-            else -> drawPath(Path().apply {
-                moveTo(center.x, center.y - 10.dp.toPx())
-                lineTo(center.x + 2.5.dp.toPx(), center.y - 2.5.dp.toPx())
-                lineTo(center.x + 10.dp.toPx(), center.y)
-                lineTo(center.x + 2.5.dp.toPx(), center.y + 2.5.dp.toPx())
-                lineTo(center.x, center.y + 10.dp.toPx())
-                lineTo(center.x - 2.5.dp.toPx(), center.y + 2.5.dp.toPx())
-                lineTo(center.x - 10.dp.toPx(), center.y)
-                lineTo(center.x - 2.5.dp.toPx(), center.y - 2.5.dp.toPx())
-                close()
-            }, color, style = stroke)
-        }
-    }
-}

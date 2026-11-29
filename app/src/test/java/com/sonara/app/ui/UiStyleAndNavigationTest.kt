@@ -18,9 +18,9 @@ class UiStyleAndNavigationTest {
     }
 
     @Test
-    fun uiStyleNormalizationAcceptsHyperMaterialAndOne() {
+    fun uiStyleNormalizationAcceptsHyperAndOneAndFallsBackForMaterial() {
         assertEquals("hyper", AuraSettings.normalizeUiStyle("hyper"))
-        assertEquals("material", AuraSettings.normalizeUiStyle("material"))
+        assertEquals("hyper", AuraSettings.normalizeUiStyle("material"))
         assertEquals("one", AuraSettings.normalizeUiStyle("one"))
         assertEquals("hyper", AuraSettings.normalizeUiStyle("unknown"))
         assertEquals("hyper", AuraSettings.normalizeUiStyle(null))
@@ -63,15 +63,6 @@ class UiStyleAndNavigationTest {
         val defaults = Appearance()
         assertFalse(defaults.disableAdvancedMaterial)
         assertTrue(defaults.copy(disableAdvancedMaterial = true).disableAdvancedMaterial)
-    }
-
-    @Test
-    fun bottomChromeFollowsNavigationStyleRegardlessOfUiStyle() {
-        assertEquals(AppUiStyle.HYPER, resolveBottomBarChromeUiStyle("hyper_os_floating"))
-        assertEquals(AppUiStyle.HYPER, resolveBottomBarChromeUiStyle("harmony_os_floating"))
-        assertEquals(AppUiStyle.HYPER, resolveBottomBarChromeUiStyle("liquid_glass"))
-        assertEquals(AppUiStyle.MATERIAL, resolveBottomBarChromeUiStyle("material"))
-        assertEquals(AppUiStyle.ONE, resolveBottomBarChromeUiStyle("one"))
     }
 
     @Test

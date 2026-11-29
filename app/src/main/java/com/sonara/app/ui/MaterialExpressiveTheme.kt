@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.sonara.app.ui
 
-import android.view.HapticFeedbackConstants
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -26,15 +26,12 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,7 +43,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -54,23 +50,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableIntState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -91,10 +80,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measured
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.VerticalAlignmentLine
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -103,20 +90,14 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sonara.app.data.Appearance
 import com.sonara.app.data.ColorExtractionMode
-import com.sonara.app.ui.navigation.DampedDragAnimation
-import com.sonara.app.ui.navigation.HostTab
-import com.sonara.app.ui.navigation.NavigationScaleSettings
 import com.sonara.app.ui.player.PlayerExpressiveColors
 import com.sonara.app.ui.player.rememberSmoothArtworkColorSeed
 import com.materialkolor.dynamiccolor.ColorSpec
@@ -151,14 +132,6 @@ val LocalAppUiStyle = staticCompositionLocalOf { AppUiStyle.HYPER }
 
 val LocalAdvancedMaterialEnabled = staticCompositionLocalOf { true }
 
-val LocalAdaptIrregularCovers = staticCompositionLocalOf { false }
-
-/** 底部导航栏、导航搜索按钮及胶囊迷你播放器仅跟随导航栏样式，不随 One/Material 界面风格变化。 */
-internal fun resolveBottomBarChromeUiStyle(navigationStyle: String): AppUiStyle = when (navigationStyle) {
-    "one" -> AppUiStyle.ONE
-    "material" -> AppUiStyle.MATERIAL
-    else -> AppUiStyle.HYPER
-}
 
 @Immutable
 internal data class AuraExpressiveScheme(
@@ -548,7 +521,6 @@ internal fun ProvideAuraAppTheme(
     val colorTransitionMs = if (previewColor != null) THEME_COLOR_PREVIEW_MS else THEME_COLOR_TRANSITION_MS
     CompositionLocalProvider(
         LocalAdvancedMaterialEnabled provides !settings.disableAdvancedMaterial,
-        LocalAdaptIrregularCovers provides settings.adaptIrregularCovers,
         LocalAuraColorStyle provides colorStyle,
     ) {
         AuraUiTheme(
@@ -715,86 +687,7 @@ private object ExpressiveColumnScope : ColumnScope {
     override fun Modifier.alignBy(alignmentLineBlock: (Measured) -> Int): Modifier = this
 }
 
-@Composable
-internal fun MaterialExpressiveSegmentedColumn(
-    modifier: Modifier = Modifier,
-    containerColor: Color = rememberActiveExpressiveScheme().surfaceContainer,
-    gap: Dp = 2.5.dp,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val gapPx = with(LocalDensity.current) { gap.roundToPx() }
-    val itemRecords = remember { ArrayList<Triple<Int, Int, RoundedCornerShape>>() }
-    Layout(
-        modifier = modifier
-            .fillMaxWidth()
-            .drawBehind {
-                val w = size.width
-                for ((y, h, shape) in itemRecords) {
-                    val outline = shape.createOutline(Size(w, h.toFloat()), layoutDirection, this)
-                    withTransform({ translate(top = y.toFloat()) }) {
-                        drawOutline(outline, color = containerColor)
-                    }
-                }
-            },
-        content = { ExpressiveColumnScope.content() },
-    ) { measurables, constraints ->
-        val placeables = measurables.map { it.measure(constraints.copy(minHeight = 0)) }
-        val visibleIndices = ArrayList<Int>(placeables.size)
-        for (i in placeables.indices) {
-            if (placeables[i].height > 0) visibleIndices.add(i)
-        }
-        itemRecords.clear()
-        val totalHeight = if (visibleIndices.isEmpty()) 0 else {
-            visibleIndices.sumOf { placeables[it].height } + gapPx * (visibleIndices.size - 1)
-        }
-        val width = (placeables.maxOfOrNull { it.width } ?: constraints.minWidth)
-            .coerceIn(constraints.minWidth, constraints.maxWidth)
-        var y = 0
-        val planned = ArrayList<Pair<Placeable, Pair<Int, RoundedCornerShape>>>(visibleIndices.size)
-        visibleIndices.forEachIndexed { vIndex, idx ->
-            val p = placeables[idx]
-            val shape = when {
-                visibleIndices.size == 1 -> RoundedCornerShape(22.dp)
-                vIndex == 0 -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
-                vIndex == visibleIndices.lastIndex -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
-                else -> RoundedCornerShape(6.dp)
-            }
-            itemRecords.add(Triple(y, p.height, shape))
-            planned.add(p to (y to shape))
-            y += p.height + gapPx
-        }
-        layout(width, totalHeight) {
-            for ((p, placement) in planned) {
-                val (itemY, shape) = placement
-                p.placeRelativeWithLayer(0, itemY) {
-                    clip = true
-                    this.shape = shape
-                }
-            }
-        }
-    }
-}
 
-@Composable
-internal fun MaterialExpressiveGroup(
-    title: String,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val scheme = rememberActiveExpressiveScheme()
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            text = title,
-            color = scheme.primary,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 8.dp),
-        )
-        MaterialExpressiveSegmentedColumn(
-            containerColor = scheme.surfaceContainer,
-            content = content,
-        )
-    }
-}
 
 @Composable
 internal fun MaterialExpressivePreferenceRow(
@@ -931,55 +824,6 @@ internal fun MaterialExpressiveSwitch(
     }
 }
 
-@Composable
-internal fun MaterialExpressiveSwitchPreference(
-    title: String,
-    summary: String? = null,
-    checked: Boolean,
-    enabled: Boolean = true,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val scheme = rememberActiveExpressiveScheme()
-    val alpha = if (enabled) 1f else .38f
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val haptics = LocalHapticFeedback.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.foundation.LocalIndication.current,
-                enabled = enabled,
-                role = Role.Switch,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onCheckedChange(!checked)
-                },
-            )
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = scheme.onSurface.copy(alpha = alpha),
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            if (!summary.isNullOrBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = summary,
-                    color = scheme.onSurfaceVariant.copy(alpha = alpha),
-                    fontSize = 13.sp,
-                )
-            }
-        }
-        Spacer(Modifier.width(14.dp))
-        MaterialExpressiveSwitch(checked = checked, enabled = enabled, pressed = pressed)
-    }
-}
 
 @Composable
 internal fun MaterialExpressiveSlider(
@@ -1144,357 +988,7 @@ internal fun MaterialExpressiveButton(
     )
 }
 
-@Composable
-internal fun MaterialExpressiveIconButton(
-    icon: ImageVector,
-    description: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    tonal: Boolean = true,
-    tint: Color? = null,
-    buttonSize: Dp = 42.dp,
-    iconSize: Dp = 21.dp,
-) {
-    val scheme = rememberActiveExpressiveScheme()
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val corner by animateDpAsState(
-        targetValue = if (pressed) (buttonSize * 0.285f).coerceAtLeast(10.dp) else buttonSize / 2f,
-        animationSpec = m3ExpressiveSpatialSpring(),
-        label = "m3eIconBtnCorner",
-    )
-    val shape = RoundedCornerShape(corner)
-    val container = if (tonal) scheme.surfaceContainerHigh else Color.Transparent
-    val iconColor = tint ?: scheme.onSurface
-    Box(
-        modifier = modifier
-            .size(buttonSize)
-            .clip(shape)
-            .background(container, shape)
-            .clickable(interactionSource = interactionSource, indication = androidx.compose.foundation.LocalIndication.current, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            imageVector = icon,
-            contentDescription = description,
-            modifier = Modifier.size(iconSize),
-            colorFilter = ColorFilter.tint(iconColor),
-        )
-    }
-}
 
-@Composable
-internal fun MaterialExpressiveSegmentedTabs(
-    tabs: List<String>,
-    selected: Int,
-    scrollable: Boolean = false,
-    onSelected: (Int) -> Unit,
-) {
-    if (tabs.isEmpty()) return
-    val scheme = rememberActiveExpressiveScheme()
-    val haptics = LocalHapticFeedback.current
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        val scrollModifier = if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth()
-        Row(
-            modifier = Modifier
-                .then(scrollModifier)
-                .clip(CircleShape)
-                .background(scheme.surfaceContainerHigh)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            tabs.forEachIndexed { index, label ->
-                val isSelected = index == selected
-                val interactionSource = remember { MutableInteractionSource() }
-                val pressed by interactionSource.collectIsPressedAsState()
-                val bgColor by animateColorAsState(
-                    targetValue = if (isSelected) scheme.primary else Color.Transparent,
-                    animationSpec = m3ExpressiveEffectsSpring(),
-                    label = "m3eTabBg",
-                )
-                val fgColor by animateColorAsState(
-                    targetValue = if (isSelected) scheme.onPrimary else scheme.onSurfaceVariant,
-                    animationSpec = m3ExpressiveEffectsSpring(),
-                    label = "m3eTabFg",
-                )
-                val itemCorner by animateDpAsState(
-                    targetValue = if (pressed) 12.dp else 999.dp,
-                    animationSpec = m3ExpressiveSpatialSpring(),
-                    label = "m3eTabCorner",
-                )
-                Box(
-                    modifier = (if (scrollable) Modifier else Modifier.weight(1f))
-                        .clip(RoundedCornerShape(itemCorner))
-                        .background(bgColor)
-                        .clickable(interactionSource = interactionSource, indication = androidx.compose.foundation.LocalIndication.current, role = Role.Tab) {
-                            if (!isSelected) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelected(index)
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        color = fgColor,
-                        fontSize = 13.5.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun MaterialExpressiveNavigationBar(
-    tabs: List<HostTab>,
-    selectedIndex: MutableIntState,
-    showIcons: Boolean,
-    showLabels: Boolean,
-    isDarkTheme: Boolean,
-    tabImageVector: ((Int) -> ImageVector)?,
-    tabIconContent: (@Composable (Int, Color) -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    if (tabs.isEmpty()) return
-    val view = LocalView.current
-    val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
-    val scheme = rememberAuraExpressiveScheme(DEFAULT_MATERIAL_EXPRESSIVE_SEED, isDarkTheme).let {
-        LocalAuraExpressiveScheme.current ?: it
-    }
-    val tabCount = tabs.size.coerceAtLeast(1)
-    val currentSelected = selectedIndex.intValue.coerceIn(0, tabCount - 1)
-    val latestTabs by rememberUpdatedState(tabs)
-    val latestSelected by rememberUpdatedState(currentSelected)
-    val dragAnimation = remember(tabCount) {
-        DampedDragAnimation(
-            animationScope = scope,
-            initialValue = currentSelected.toFloat(),
-            valueRange = 0f..(tabCount - 1).toFloat(),
-            visibilityThreshold = 0.001f,
-            initialScale = 1f,
-            pressedScale = 0.96f,
-            onDragStopped = {
-                val target = targetValue.roundToInt().coerceIn(0, tabCount - 1)
-                animateToValue(target.toFloat())
-                if (target != latestSelected) {
-                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                    latestTabs[target].onClick()
-                }
-            },
-            onDrag = { size, amount ->
-                val slot = size.width.toFloat() / tabCount
-                if (slot > 0f) updateValue((targetValue + amount.x / slot).coerceIn(0f, (tabCount - 1).toFloat()))
-            },
-            awaitTargetBeforeRelease = false,
-            followFingerImmediately = true,
-            onDragStarted = { size, pos ->
-                val slot = size.width.toFloat() / tabCount
-                if (slot > 0f) updateValue((pos.x / slot - .5f).coerceIn(0f, (tabCount - 1).toFloat()))
-            },
-            onTap = { size, pos ->
-                val slot = size.width.toFloat() / tabCount
-                if (slot > 0f) {
-                    val target = (pos.x / slot).toInt().coerceIn(0, tabCount - 1)
-                    animateToValue(target.toFloat())
-                    if (target != latestSelected) {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        latestTabs[target].onClick()
-                    }
-                }
-            },
-            onDragCancelled = { animateToValue(latestSelected.toFloat()) },
-        )
-    }
-    LaunchedEffect(dragAnimation, currentSelected) {
-        if (!dragAnimation.isDragging) dragAnimation.animateToValue(currentSelected.toFloat())
-    }
-    val containerColor by animateColorAsState(scheme.surfaceContainerHigh, m3ExpressiveEffectsSpring(), label = "m3eNavBg")
-    val pillColor by animateColorAsState(scheme.secondaryContainer, m3ExpressiveEffectsSpring(), label = "m3eNavPill")
-    val activeContent by animateColorAsState(scheme.onSecondaryContainer, m3ExpressiveEffectsSpring(), label = "m3eNavActive")
-    val inactiveContent by animateColorAsState(scheme.onSurfaceVariant, m3ExpressiveEffectsSpring(), label = "m3eNavInactive")
-
-    BoxWithConstraints(
-        modifier = modifier
-            .shadow(
-                elevation = 8.dp,
-                shape = CircleShape,
-                clip = false,
-                ambientColor = Color.Black.copy(alpha = if (isDarkTheme) .45f else .18f),
-                spotColor = Color.Black.copy(alpha = if (isDarkTheme) .45f else .18f),
-            )
-            .clip(CircleShape)
-            .background(containerColor, CircleShape)
-            .border(BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = if (isDarkTheme) .35f else .55f)), CircleShape),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        val innerPadding = 4.dp
-        val innerWidthPx = with(density) { (maxWidth - innerPadding * 2).toPx().coerceAtLeast(0f) }
-        val tabWidthPx = innerWidthPx / tabCount
-        val tabWidth = with(density) { tabWidthPx.toDp() }
-        Box(Modifier.fillMaxSize().padding(innerPadding)) {
-            Box(
-                Modifier
-                    .width(tabWidth)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        translationX = dragAnimation.value * tabWidthPx
-                        scaleX = dragAnimation.scaleX
-                        scaleY = dragAnimation.scaleY
-                    }
-                    .clip(CircleShape)
-                    .background(pillColor, CircleShape)
-            )
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                tabs.forEachIndexed { index, tab ->
-                    val selected = index == currentSelected
-                    val contentColor = if (selected) activeContent else inactiveContent
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.08f else 0.96f,
-                        animationSpec = m3ExpressiveSpatialSpring(),
-                        label = "m3eNavIconScale",
-                    )
-                    val adaptiveLabelMode = showIcons && showLabels && !tab.iconOnly
-                    val spatialReveal by animateFloatAsState(
-                        targetValue = if (!adaptiveLabelMode || selected) 1f else 0f,
-                        animationSpec = m3ExpressiveSpatialSpring(),
-                        label = "m3eNavLabelSpatial",
-                    )
-                    val effectReveal by animateFloatAsState(
-                        targetValue = if (!adaptiveLabelMode || selected) 1f else 0f,
-                        animationSpec = m3ExpressiveEffectsSpring(),
-                        label = "m3eNavLabelEffect",
-                    )
-                    val revealClamped = effectReveal.coerceIn(0f, 1f)
-                    val labelAlpha = if (adaptiveLabelMode) ((revealClamped - 0.12f) / 0.88f).coerceIn(0f, 1f) else 1f
-                    val labelBlurDp = if (adaptiveLabelMode) (1f - revealClamped) * 7f else 0f
-                    val tabModifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(interactionSource = null, indication = null, role = Role.Tab) {
-                            if (index != latestSelected) {
-                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                dragAnimation.animateToValue(index.toFloat())
-                                latestTabs[index].onClick()
-                            }
-                        }
-                    if (adaptiveLabelMode) {
-                        val gapPx = with(density) { 4.dp.roundToPx() }
-                        val slideOffsetPx = with(density) { 8.dp.toPx() }
-                        Layout(
-                            modifier = tabModifier,
-                            content = {
-                                Box(
-                                    modifier = Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    when {
-                                        tabImageVector != null -> Image(
-                                            imageVector = tabImageVector(index),
-                                            contentDescription = tab.label,
-                                            colorFilter = ColorFilter.tint(contentColor),
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                        tabIconContent != null -> tabIconContent(index, contentColor)
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .graphicsLayer { alpha = labelAlpha }
-                                        .then(
-                                            if (labelBlurDp > 0.1f) {
-                                                Modifier.blur(labelBlurDp.dp, BlurredEdgeTreatment.Unbounded)
-                                            } else {
-                                                Modifier
-                                            }
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    BasicText(
-                                        text = tab.label,
-                                        maxLines = 1,
-                                        style = TextStyle(
-                                            color = contentColor,
-                                            fontSize = MATERIAL_NAV_SELECTED_LABEL_SP.sp,
-                                            lineHeight = MATERIAL_NAV_SELECTED_LABEL_SP.sp,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            textAlign = TextAlign.Center,
-                                            platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                            lineHeightStyle = LineHeightStyle(
-                                                alignment = LineHeightStyle.Alignment.Center,
-                                                trim = LineHeightStyle.Trim.Both,
-                                            ),
-                                        ),
-                                    )
-                                }
-                            },
-                        ) { measurables, constraints ->
-                            val loose = constraints.copy(minWidth = 0, minHeight = 0)
-                            val iconPlaceable = measurables[0].measure(loose)
-                            val labelPlaceable = measurables[1].measure(loose)
-                            val slotWidth = constraints.maxWidth
-                            val slotHeight = constraints.maxHeight
-                            val placement = computeMaterialTabPlacement(
-                                slotWidth = slotWidth,
-                                slotHeight = slotHeight,
-                                iconWidth = iconPlaceable.width,
-                                iconHeight = iconPlaceable.height,
-                                labelWidth = labelPlaceable.width,
-                                labelHeight = labelPlaceable.height,
-                                gapPx = gapPx,
-                                slideOffsetPx = slideOffsetPx,
-                                spatialReveal = spatialReveal,
-                            )
-                            layout(slotWidth, slotHeight) {
-                                iconPlaceable.placeRelative(placement.iconX, placement.iconY)
-                                if (labelAlpha > 0.001f) {
-                                    labelPlaceable.placeRelative(placement.labelX, placement.labelY)
-                                }
-                            }
-                        }
-                    } else {
-                        Box(tabModifier, contentAlignment = Alignment.Center) {
-                            if (showIcons || tab.iconOnly) {
-                                Box(Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }) {
-                                    when {
-                                        tabImageVector != null -> Image(
-                                            imageVector = tabImageVector(index),
-                                            contentDescription = tab.label,
-                                            colorFilter = ColorFilter.tint(contentColor),
-                                            modifier = Modifier.size(25.dp),
-                                        )
-                                        tabIconContent != null -> tabIconContent(index, contentColor)
-                                    }
-                                }
-                            } else if (showLabels) {
-                                BasicText(
-                                    text = tab.label,
-                                    maxLines = 1,
-                                    style = TextStyle(
-                                        color = contentColor,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        textAlign = TextAlign.Center,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            Box(Modifier.fillMaxSize().then(dragAnimation.modifier))
-        }
-    }
-}
 
 internal const val MATERIAL_NAV_BASE_LABEL_SP: Float = 11f
 internal const val MATERIAL_NAV_SELECTED_LABEL_SP: Float = MATERIAL_NAV_BASE_LABEL_SP * 1.08f
@@ -1524,59 +1018,6 @@ internal fun computeMaterialTabPlacement(
     return MaterialTabItemPlacement(iconX, iconY, labelX, labelY)
 }
 
-@Composable
-internal fun MaterialExpressiveSearchButton(
-    size: Dp,
-    primary: Boolean,
-    closeProgress: Float,
-    icon: ImageVector? = null,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    motionAlpha: Float = 1f,
-    onClick: () -> Unit,
-) {
-    val isDark = MiuixTheme.colorScheme.surface.luminance() < .5f
-    val scheme = LocalAuraExpressiveScheme.current ?: rememberAuraExpressiveScheme(DEFAULT_MATERIAL_EXPRESSIVE_SEED, isDark)
-    val interactions = remember { MutableInteractionSource() }
-    val pressed by interactions.collectIsPressedAsState()
-    val corner by animateDpAsState(
-        targetValue = if (pressed) 16.dp else size / 2f,
-        animationSpec = m3ExpressiveSpatialSpring(),
-        label = "m3eSearchFabCorner",
-    )
-    val containerColor = if (primary) scheme.primary else scheme.primaryContainer
-    val contentColor = if (primary) scheme.onPrimary else scheme.onPrimaryContainer
-    val shape = RoundedCornerShape(corner)
-    Box(
-        modifier = modifier
-            .requiredSize(size)
-            .graphicsLayer { alpha = motionAlpha }
-            .shadow(
-                elevation = 6.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = Color.Black.copy(alpha = if (isDark) .42f else .18f),
-                spotColor = Color.Black.copy(alpha = if (isDark) .42f else .18f),
-            )
-            .clip(shape)
-            .background(containerColor, shape)
-            .clickable(enabled = enabled, interactionSource = interactions, indication = androidx.compose.foundation.LocalIndication.current, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon ?: MiuixIcons.Regular.Search,
-            if (closeProgress < .5f) tr("category_search_open", "搜索音乐") else null,
-            Modifier.size(23.dp).graphicsLayer { alpha = 1f - closeProgress },
-            tint = contentColor,
-        )
-        Icon(
-            MiuixIcons.Regular.Close,
-            if (closeProgress >= .5f) tr("category_search_close", "关闭搜索") else null,
-            Modifier.size(23.dp).graphicsLayer { alpha = closeProgress },
-            tint = contentColor,
-        )
-    }
-}
 
 @Composable
 internal fun AuraCheckbox(

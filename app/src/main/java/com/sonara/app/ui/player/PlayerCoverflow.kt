@@ -50,11 +50,7 @@ import com.sonara.app.playback.CoverAnimation
 import com.sonara.app.playback.CoverTheme
 import com.sonara.app.playback.GlowProgressStyle
 import com.sonara.app.playback.NowPlayingConfig
-import com.sonara.app.spatialcover.SpatialCoverResolveState
-import com.sonara.app.ui.LocalAdaptIrregularCovers
 import com.sonara.app.ui.LocalAdvancedMaterialEnabled
-import com.sonara.app.ui.fitCoverAspectRatio
-import com.sonara.app.ui.rememberCoverAspectRatio
 import com.sonara.app.ui.tr
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -257,8 +253,6 @@ internal fun Modifier.playerDockGlassSurface(
 
 internal val CoverThemeHeaderTouchHeight = 46.dp
 internal val CoverThemeHeaderVisualSize = CoverThemeHeaderTouchHeight * 0.85f * 0.92f
-internal val CoverThemeSpatialCubeGap = 4.dp
-internal val CoverThemeSpatialCubeReserve = CoverThemeHeaderTouchHeight + CoverThemeSpatialCubeGap
 
 internal fun coverThemeHeaderTopPadding(compactOrLandscape: Boolean): Dp = if (compactOrLandscape) 4.dp else 6.dp
 
@@ -778,8 +772,6 @@ internal data class CoverThemeStageParams(
     val activeInk: Color,
     val secondaryInk: Color,
     val mixVisual: AuraMixVisualTransition?,
-    val spatialCoverState: SpatialCoverResolveState,
-    val spatialCoverRendering: Boolean,
     val spatialTilt: State<Offset>,
     val motionVideoPath: String?,
     val motionVideoAllowed: Boolean,
@@ -792,7 +784,6 @@ internal data class CoverThemeStageParams(
     val rightInset: Dp,
     val bottomInset: Dp,
     val headerTopPadding: Dp,
-    val reserveSpatialCubeSlot: Boolean,
     val maxWidth: Dp,
     val maxHeight: Dp,
     val heroContentAlpha: State<Float>,
@@ -881,7 +872,6 @@ internal fun PlayerCoverThemeControlDock(
                 onClick = onLyrics,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(end = if (params.reserveSpatialCubeSlot) CoverThemeSpatialCubeReserve else 0.dp)
                     .graphicsLayer { alpha = params.heroContentAlpha.value },
             )
             PlayerProgressSection(
@@ -1003,7 +993,6 @@ internal fun PlayerCoverThemeControlDock(
                 onClick = onLyrics,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = if (params.reserveSpatialCubeSlot) CoverThemeSpatialCubeReserve else 0.dp)
                     .graphicsLayer { alpha = params.heroContentAlpha.value },
             )
             PlayerTransportRow(
@@ -1035,8 +1024,6 @@ internal fun PlayerCoverflowStage(
     val activeInk = params.activeInk
     val secondaryInk = params.secondaryInk
     val mixVisual = params.mixVisual
-    val spatialCoverState = params.spatialCoverState
-    val spatialCoverRendering = params.spatialCoverRendering
     val spatialTilt = params.spatialTilt
     val parallaxTilt by remember(spatialTilt, appearance.coverflowParallaxSensitivity) {
         derivedStateOf { scaleSpatialParallaxTilt(spatialTilt.value, appearance.coverflowParallaxSensitivity) }
@@ -1298,15 +1285,13 @@ internal fun PlayerCoverflowStage(
                     val centerFocus = (1f - (absOffset / 1.5f).coerceIn(0f, 1f))
                     val gyroTiltScale = 0.65f + 0.35f * centerFocus
                     val effectiveUri = if (isActiveTrack) song.artwork.ifBlank { track.artwork } else track.artwork
-                    val adaptIrregular = LocalAdaptIrregularCovers.current && effectiveUri.isNotBlank()
-                    val cardRatio = rememberCoverAspectRatio(effectiveUri, enabled = adaptIrregular)
                     Box(
                         modifier = Modifier.size(metrics.cardSize),
                         contentAlignment = Alignment.BottomCenter,
                     ) {
                     Box(
                         modifier = Modifier
-                            .then(if (adaptIrregular) Modifier.fitCoverAspectRatio(cardRatio) else Modifier.fillMaxSize())
+                            .fillMaxSize()
                             .graphicsLayer {
                                 transformOrigin = TransformOrigin.Center
                                 if (appearance.coverflowParallax) {
@@ -1338,16 +1323,9 @@ internal fun PlayerCoverflowStage(
                             transitionKey = track.key,
                             mixVisual = if (isActiveTrack) mixVisual else null,
                             placeholderTint = activeInk.copy(alpha = 0.3f),
-                            spatialState = if (isActiveTrack) spatialCoverState else SpatialCoverResolveState.Idle,
-                            spatialActive = isActiveTrack && spatialCoverRendering,
-                            spatialTilt = if (isActiveTrack && spatialCoverRendering) {
-                                scaleSpatialParallaxTilt(spatialTilt.value, appearance.spatialCoverSensitivity)
-                            } else {
-                                Offset.Zero
-                            },
                             motionVideoPath = if (isActiveTrack) motionVideoPath else null,
                             motionPlaying = isActiveTrack && motionVideoAllowed && mixVisual == null,
-                            motionOverlayAlpha = if (isActiveTrack && mixVisual == null && !spatialCoverRendering) 1f else 0f,
+                            motionOverlayAlpha = if (isActiveTrack && mixVisual == null) 1f else 0f,
                         )
 
                         if (transform.dimAlpha > 0.005f) {
@@ -1398,16 +1376,8 @@ internal fun PlayerCoverflowStage(
                             .precision(Precision.INEXACT)
                             .build()
                     }
-                    val reflectionWidth = if (adaptIrregular && cardRatio < 1f) {
-                        metrics.cardSize * cardRatio
-                    } else {
-                        metrics.cardSize
-                    }
-                    val reflectionImageHeight = if (adaptIrregular && cardRatio > 1f) {
-                        metrics.cardSize / cardRatio
-                    } else {
-                        metrics.cardSize
-                    }
+                    val reflectionWidth = metrics.cardSize
+                    val reflectionImageHeight = metrics.cardSize
                     Box(
                         modifier = Modifier
                             .padding(top = 6.dp)

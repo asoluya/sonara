@@ -25,7 +25,7 @@ class NowPlayingSettingsTest {
         assertEquals(TokyoSceneLandmark.CITY_WALK, expected.tokyoSceneLandmark)
         assertEquals(0f, expected.mainLyricScalePercent, 0f)
         assertEquals(0f, expected.bgLyricScalePercent, 0f)
-        assertFalse(expected.immersiveLyrics || expected.keepLyricsAwake || expected.immersiveCover || expected.landscapeAutoCoverflow || expected.coverflowParallax || expected.tiledParallax || expected.appleMusicAnimatedCover || expected.albumAnimatedCover || expected.appleMusicAlbumRecordLabel || expected.appleMusicArtistArtwork || expected.artistAnimatedCover)
+        assertFalse(expected.immersiveLyrics || expected.keepLyricsAwake || expected.immersiveCover || expected.landscapeAutoCoverflow || expected.coverflowParallax || expected.tiledParallax || expected.appleMusicAnimatedCover)
         assertTrue(expected.fullscreenGlass)
     }
 

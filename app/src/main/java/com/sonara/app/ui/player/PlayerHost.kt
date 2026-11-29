@@ -3,7 +3,6 @@ package com.sonara.app.ui.player
 
 import com.sonara.app.ui.AuraMoreHorizontalIcon
 import android.media.AudioManager
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.*
@@ -39,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
-import com.sonara.app.AuraApplication
 import com.sonara.app.AuraViewModel
 import com.sonara.app.R
 import com.sonara.app.data.AppleMusicMotionCoverManager
@@ -47,12 +45,6 @@ import com.sonara.app.lyrics.PlayerLyricView
 import com.sonara.app.lyrics.rememberSpatialGyroTilt
 import com.sonara.app.lyrics.scaleSpatialParallaxTilt
 import com.sonara.app.playback.lyricScaleMultiplier
-import com.sonara.app.spatialcover.SpatialCoverAssets
-import com.sonara.app.spatialcover.SpatialCoverManager
-import com.sonara.app.spatialcover.SpatialCoverRenderer
-import com.sonara.app.spatialcover.SpatialCoverResolveState
-import com.sonara.app.spatialcover.SpatialDepthModel
-import com.sonara.app.spatialcover.SpatialMattingModel
 import com.sonara.app.playback.StreamQuality
 import com.sonara.app.playback.NowPlayingConfig
 import com.sonara.app.playback.MaterialPlayerBackground
@@ -83,7 +75,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
@@ -119,8 +110,7 @@ internal object PlayerNavigationGeometry {
     val bottomSpacing = (8f * .82f).dp
     val miniGap = 12.dp
     val miniHeight = 60.dp
-    val searchGap = 8.dp
-    fun bodyWidth(width: Dp) = width - outerInset * 2 - barHeight - searchGap
+    fun bodyWidth(width: Dp) = width - outerInset * 2
 }
 
 @Composable
@@ -288,55 +278,6 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
     } else {
         null
     }
-    val spatialCoverEligible = shouldShowSpatialCoverButton(
-        spatialCoverEnabled = appearance.spatialCover,
-        appleMusicAnimatedCoverEnabled = appearance.appleMusicAnimatedCover,
-        motionVideoPath = amMotionPath,
-    )
-    val selectedDepthModel = SpatialDepthModel.byId(appearance.spatialCoverDepthModel)
-    val selectedMattingModel = SpatialMattingModel.byId(appearance.spatialCoverMattingModel)
-    var spatialCoverRequested by remember(song.key, spatialCoverEligible, selectedDepthModel, selectedMattingModel) {
-        mutableStateOf(false)
-    }
-    var spatialCoverState by remember(song.key, spatialCoverEligible, selectedDepthModel, selectedMattingModel) {
-        mutableStateOf<SpatialCoverResolveState>(SpatialCoverResolveState.Idle)
-    }
-    LaunchedEffect(song.artwork, spatialCoverEligible, selectedDepthModel, selectedMattingModel, spatialCoverRequested) {
-        if (!spatialCoverEligible || !spatialCoverRequested || song.artwork.isBlank()) {
-            spatialCoverState = SpatialCoverResolveState.Idle
-            return@LaunchedEffect
-        }
-        SpatialCoverManager.resolve(
-            context = context,
-            artworkUri = song.artwork,
-            depthModel = selectedDepthModel,
-            mattingModel = selectedMattingModel,
-            songTitle = song.title,
-            songArtist = song.artist,
-            songAlbum = song.album,
-            songAlbumArtist = song.albumArtist,
-            onState = { state ->
-                spatialCoverState = state
-                when (state) {
-                    is SpatialCoverResolveState.MissingModels -> {
-                        spatialCoverRequested = false
-                        Toast.makeText(
-                            context,
-                            tr("spatial_models_missing_toast", "请先下载 ONNX Runtime 运行库与空间模型"),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                        onOpenChange(false)
-                        openPage("spatial_cover_downloads")
-                    }
-                    is SpatialCoverResolveState.Failed -> {
-                        spatialCoverRequested = false
-                        Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
-                    }
-                    else -> Unit
-                }
-            },
-        )
-    }
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val hostActiveCoverTheme = resolveActiveCoverTheme(
         appearance.coverTheme,
@@ -348,9 +289,7 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             (hostActiveCoverTheme == CoverTheme.TILED && appearance.tiledParallax)
         )
     val spatialLyricsActive = appearance.spatialLyrics && open && foreground && lyricsOpen && !queueOpen && !shareActive
-    val spatialCoverActive = spatialCoverEligible && spatialCoverRequested &&
-        spatialCoverState is SpatialCoverResolveState.Ready && open && foreground && !compactOpen && !shareActive
-    val spatialActive = spatialLyricsActive || spatialCoverActive || stageGyroParallaxActive
+    val spatialActive = spatialLyricsActive || stageGyroParallaxActive
     val spatialTilt = rememberSpatialGyroTilt(enabled = spatialActive)
     val canPrepareBackground = foreground && miniVisible && !open
     var prepareBackground by remember { mutableStateOf(false) }
@@ -516,9 +455,6 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
                         oneUi = activeOneUi,
                         onLyricMenuExpanded = { lyricMenuOpen = it },
                         miuixBackdrop = miuixBackdrop, onMore = onMoreActions,
-                        spatialCoverRequested = spatialCoverRequested,
-                        spatialCoverState = spatialCoverState,
-                        onToggleSpatialCover = { spatialCoverRequested = !spatialCoverRequested },
                         motionVideoPath = amMotionPath,
                         motionVideoAllowed = foreground && !shareActive,
                         prepareStage = prepareBackground && foreground && miniVisible,
@@ -648,9 +584,6 @@ private fun FullPlayer(model: AuraViewModel, progress: Float, expansion: State<F
                        coverPalette: AuraCorePalette,
                        onLyricMenuExpanded: (Boolean) -> Unit,
                        miuixBackdrop: top.yukonga.miuix.kmp.blur.Backdrop, onMore: () -> Unit,
-                       spatialCoverRequested: Boolean,
-                       spatialCoverState: SpatialCoverResolveState,
-                       onToggleSpatialCover: () -> Unit,
                        motionVideoPath: String? = null,
                        motionVideoAllowed: Boolean = false,
                        prepareStage: Boolean = false,
@@ -733,9 +666,6 @@ private fun FullPlayer(model: AuraViewModel, progress: Float, expansion: State<F
             queueCount = model.queue.size,
             queueBlend = queueBlend,
             motionVideoPath = motionVideoPath,
-            spatialTilt = if (spatialCoverRequested) spatialTilt.value else Offset.Zero,
-            spatialCoverRequested = spatialCoverRequested,
-            spatialCoverState = spatialCoverState,
             mixVisual = mixVisual,
             shareTransition = shareTransition,
             activeInk = activeInk,
@@ -780,7 +710,6 @@ private fun FullPlayer(model: AuraViewModel, progress: Float, expansion: State<F
             oneUi = oneUi,
             active = active,
             mixVisual = mixVisual,
-            spatialCoverState = spatialCoverState,
             motionVideoPath = motionVideoPath,
             motionVideoAllowed = motionVideoAllowed,
             model = model,
@@ -799,7 +728,6 @@ private fun FullPlayer(model: AuraViewModel, progress: Float, expansion: State<F
                 miuixBackdrop = miuixBackdrop,
                 menuTint = menuTint,
                 mixVisual = mixVisual,
-                spatialCoverState = spatialCoverState,
                 spatialTilt = spatialTilt,
                 motionVideoPath = motionVideoPath,
                 motionVideoAllowed = motionVideoAllowed,
@@ -853,14 +781,11 @@ private fun FullPlayer(model: AuraViewModel, progress: Float, expansion: State<F
             menuTint = menuTint,
             miniColor = miniColor,
             mixVisual = mixVisual,
-            spatialCoverRequested = spatialCoverRequested,
-            spatialCoverState = spatialCoverState,
             tiledChromeAlpha = tiledChromeVis.value,
             tiledWallDragging = tiledWallDragging,
             textHeight = textHeight,
             onTextHeightChange = { textHeight = it },
             queueBlend = queueBlend,
-            onToggleSpatialCover = onToggleSpatialCover,
             onMore = onMore,
             onLyricMenuExpanded = onLyricMenuExpanded,
         )
@@ -925,15 +850,9 @@ private class FullPlayerMetrics(
     val miniShift: Float,
     val miniAlpha: Float,
     val baseCoverRadius: Dp,
-    val spatialCoverAllowed: Boolean,
-    val hasCubeOnTitleRow: Boolean,
     val buttonSize: Dp,
-    val cubeGap: Dp,
     val coverThemeHeaderTopPad: Dp,
     val coverThemeHeaderTop: Dp,
-    private val spatialCoverRequested: Boolean,
-    private val requestedSpatialTilt: Offset,
-    private val spatialCoverReady: Boolean,
     val effLyricsProgress: Float,
     private val mixActive: Boolean,
     val shareActive: Boolean,
@@ -953,13 +872,11 @@ private class FullPlayerMetrics(
     val stageRevealAlpha: Float get() = if (coverflowActive) smoothstep01(.16f, .90f, coverflowReveal) else 0f
     val stageHeroContentAlpha: Float get() = if (coverflowActive) smoothstep01(.68f, .90f, coverflowReveal) else 1f
     val coverflowSharedVis: Float get() = if (coverflowActive) 1f - smoothstep01(.76f, .97f, coverflowReveal) else 1f
-    val spatialCoverRendering: Boolean get() = spatialCoverAllowed && spatialCoverRequested && p < .99f && e > .25f
-    val spatialCoverTilt: Offset get() = if (spatialCoverRendering) requestedSpatialTilt else Offset.Zero
     val motionOverlayAlpha: Float get() = computeMotionCoverOverlayAlpha(
         expansion = e,
         lyricsProgress = effLyricsProgress,
         mixActive = mixActive,
-        spatialActive = spatialCoverRendering && spatialCoverReady,
+        spatialActive = false,
     )
 
     fun controlSize(cardSize: Dp, normalSize: Dp): Dp =
@@ -987,9 +904,6 @@ private fun rememberFullPlayerMetrics(
     queueCount: Int,
     queueBlend: Float,
     motionVideoPath: String?,
-    spatialTilt: Offset,
-    spatialCoverRequested: Boolean,
-    spatialCoverState: SpatialCoverResolveState,
     mixVisual: com.sonara.app.auramix.AuraMixVisualTransition?,
     shareTransition: LyricShareTransitionState?,
     activeInk: Color,
@@ -1163,20 +1077,9 @@ private fun rememberFullPlayerMetrics(
         oneUi != null -> OneUiCardRadius
         else -> 24.dp
     }
-    val spatialCoverAllowed = shouldShowSpatialCoverButton(
-        spatialCoverEnabled = appearance.spatialCover,
-        appleMusicAnimatedCoverEnabled = appearance.appleMusicAnimatedCover,
-        motionVideoPath = motionVideoPath,
-    )
     val buttonSize = CoverThemeHeaderTouchHeight
-    val cubeGap = CoverThemeSpatialCubeGap
     val coverThemeHeaderTopPad = coverThemeHeaderTopPadding(landscape || compactWindow)
     val coverThemeHeaderTop = effectiveStatus + coverThemeHeaderTopPad
-    val requestedSpatialTilt = if (spatialCoverAllowed && spatialCoverRequested && p < .99f) {
-        scaleSpatialParallaxTilt(spatialTilt, appearance.spatialCoverSensitivity)
-    } else {
-        Offset.Zero
-    }
     val effLyricsProgress = if (landscapeGeom != null) showSmallLandscapeCover else p
     val shareActive = shareTransition?.active == true
     val shareP = if (shareActive) shareTransition.progress.coerceIn(0f, 1f) else 0f
@@ -1248,15 +1151,9 @@ private fun rememberFullPlayerMetrics(
         miniShift = miniShift,
         miniAlpha = miniAlpha,
         baseCoverRadius = baseCoverRadius,
-        spatialCoverAllowed = spatialCoverAllowed,
-        hasCubeOnTitleRow = spatialCoverAllowed,
         buttonSize = buttonSize,
-        cubeGap = cubeGap,
         coverThemeHeaderTopPad = coverThemeHeaderTopPad,
         coverThemeHeaderTop = coverThemeHeaderTop,
-        spatialCoverRequested = spatialCoverRequested,
-        requestedSpatialTilt = requestedSpatialTilt,
-        spatialCoverReady = spatialCoverState is SpatialCoverResolveState.Ready,
         effLyricsProgress = effLyricsProgress,
         mixActive = mixVisual != null,
         shareActive = shareActive,
@@ -1356,7 +1253,6 @@ private fun FullPlayerArtworkLayer(
     oneUi: PlayerOneUiColors?,
     active: Boolean,
     mixVisual: com.sonara.app.auramix.AuraMixVisualTransition?,
-    spatialCoverState: SpatialCoverResolveState,
     motionVideoPath: String?,
     motionVideoAllowed: Boolean,
     model: AuraViewModel,
@@ -1424,9 +1320,6 @@ private fun FullPlayerArtworkLayer(
             transitionKey = song.key,
             mixVisual = mixVisual,
             placeholderTint = m.activeInk.copy(alpha = .3f),
-            spatialState = spatialCoverState,
-            spatialActive = m.spatialCoverRendering && m.coverflowReveal < 0.5f,
-            spatialTilt = m.spatialCoverTilt,
             immersiveFeather = immFeather,
             immersiveHorizontal = landscapeGeom != null,
             motionVideoPath = motionVideoPath,
@@ -1527,9 +1420,6 @@ private fun FullPlayerArtworkLayer(
             slideDistancePx = portraitSlideDistancePx,
             mixVisual = mixVisual,
             placeholderTint = m.activeInk.copy(alpha = .3f),
-            spatialState = spatialCoverState,
-            spatialActive = m.spatialCoverRendering && m.coverflowSharedVis > 0.05f,
-            spatialTilt = m.spatialCoverTilt,
             motionVideoPath = motionVideoPath,
             motionPlaying = motionVideoAllowed && m.motionOverlayAlpha > 0.01f && m.coverflowSharedVis > 0.05f && mixVisual == null,
             motionOverlayAlpha = m.motionOverlayAlpha * m.coverflowSharedVis,
@@ -1550,7 +1440,6 @@ private fun FullPlayerCoverThemeStageLayer(
     miuixBackdrop: top.yukonga.miuix.kmp.blur.Backdrop,
     menuTint: Color,
     mixVisual: com.sonara.app.auramix.AuraMixVisualTransition?,
-    spatialCoverState: SpatialCoverResolveState,
     spatialTilt: State<Offset>,
     motionVideoPath: String?,
     motionVideoAllowed: Boolean,
@@ -1588,7 +1477,6 @@ private fun FullPlayerCoverThemeStageLayer(
         derivedStateOf { !metrics.shareActive && metrics.e >= 0.985f && metrics.p < 0.01f }
     }
     val stageMotionVisible by remember { derivedStateOf { metrics.stageRevealAlpha > 0.30f } }
-    val stageSpatialCoverRendering by remember { derivedStateOf { metrics.spatialCoverRendering } }
     val stageParams = CoverThemeStageParams(
         model = model,
         song = song,
@@ -1602,8 +1490,6 @@ private fun FullPlayerCoverThemeStageLayer(
         activeInk = m.activeInk,
         secondaryInk = m.secondaryInk,
         mixVisual = mixVisual,
-        spatialCoverState = spatialCoverState,
-        spatialCoverRendering = stageSpatialCoverRendering,
         spatialTilt = spatialTilt,
         motionVideoPath = motionVideoPath,
         motionVideoAllowed = motionVideoAllowed && stageMotionVisible,
@@ -1616,7 +1502,6 @@ private fun FullPlayerCoverThemeStageLayer(
         rightInset = m.effectiveRightInset,
         bottomInset = m.effectiveBottomInset,
         headerTopPadding = m.coverThemeHeaderTopPad,
-        reserveSpatialCubeSlot = m.hasCubeOnTitleRow,
         maxWidth = m.w,
         maxHeight = m.h,
         heroContentAlpha = heroContentAlpha,
@@ -2059,14 +1944,11 @@ private fun FullPlayerMetadataAndActionsLayer(
     menuTint: Color,
     miniColor: Color,
     mixVisual: com.sonara.app.auramix.AuraMixVisualTransition?,
-    spatialCoverRequested: Boolean,
-    spatialCoverState: SpatialCoverResolveState,
     tiledChromeAlpha: Float,
     tiledWallDragging: Boolean,
     textHeight: Int,
     onTextHeightChange: (Int) -> Unit,
     queueBlend: Float,
-    onToggleSpatialCover: () -> Unit,
     onMore: () -> Unit,
     onLyricMenuExpanded: (Boolean) -> Unit,
 ) {
@@ -2138,7 +2020,7 @@ private fun FullPlayerMetadataAndActionsLayer(
         0.dp
     }
     val dockMetaW = if (coverThemeDockLayout != null) {
-        val cubeReserve = if (m.hasCubeOnTitleRow) m.buttonSize + m.cubeGap else 0.dp
+        val cubeReserve = 0.dp
         (dockMetaRowW - cubeReserve).coerceAtLeast(24.dp)
     } else {
         0.dp
@@ -2166,7 +2048,7 @@ private fun FullPlayerMetadataAndActionsLayer(
         expandedTextY + (compactTextY - expandedTextY) * m.p
     }
     val fullTextWidth = if (landscapeGeom != null) {
-        val cubeReserve = if (m.hasCubeOnTitleRow) m.buttonSize + m.cubeGap else 0.dp
+        val cubeReserve = 0.dp
         val normalMetaW = if (coverThemeDockLayout != null) {
             dockMetaW
         } else {
@@ -2176,7 +2058,7 @@ private fun FullPlayerMetadataAndActionsLayer(
         lerp(normalMetaW, compactMetaW, m.p)
     } else {
         val compactTextX = m.smallX + m.small + 12.dp * PlayerPaddingScale
-        val cubeReserve = if (m.hasCubeOnTitleRow) m.buttonSize + m.cubeGap else 0.dp
+        val cubeReserve = 0.dp
         val expandedTextWidth = when {
             coverThemeDockLayout != null -> dockMetaW
             m.squareCardFullscreen -> (m.fullCard.width - 84.dp - cubeReserve).coerceAtLeast(24.dp)
@@ -2332,52 +2214,6 @@ private fun FullPlayerMetadataAndActionsLayer(
             }
             moreX = bigX + (compactX - bigX) * m.p
             moreY = bigY + (compactY - bigY) * m.p
-        }
-        val cubeModeVis = (1f - (m.p / 0.72f).coerceIn(0f, 1f))
-        val cubeRevealVis = if (m.usesStageDock) m.stageRevealAlpha else 1f
-        val cubeCombinedVis = cubeModeVis * cubeRevealVis
-        if (m.hasCubeOnTitleRow && cubeCombinedVis > 0.001f) {
-            val cubeX: Dp
-            val cubeY: Dp
-            if (coverThemeDockLayout != null) {
-                cubeX = dockMetaX + dockMetaRowW - m.buttonSize
-                cubeY = dockMetaY + (dockMetaH - m.buttonSize) / 2f
-            } else if (landscapeGeom != null) {
-                cubeX = landscapeGeom.rightPaneX + landscapeGeom.rightPaneWidth - m.buttonSize * 2 - m.cubeGap
-                cubeY = landscapeGeom.controlStackTop + (measuredTextHeight - m.buttonSize) / 2
-            } else if (m.squareCardFullscreen) {
-                cubeX = m.fullCard.left + m.fullCard.width - 16.dp - m.buttonSize * 2 - m.cubeGap
-                cubeY = m.titleY + (measuredTextHeight - m.buttonSize) / 2
-            } else if (immGeom != null) {
-                cubeX = m.portraitColX + m.portraitColW - m.buttonSize * 2 - m.cubeGap
-                cubeY = m.titleY + (measuredTextHeight - m.buttonSize) / 2
-            } else {
-                cubeX = m.portraitColX + m.portraitColW - m.buttonSize
-                cubeY = m.titleY + (measuredTextHeight - m.buttonSize) / 2
-            }
-            val cubeBlur = ((1f - cubeCombinedVis) * 14f).dp + m.shareChromeBlur
-            val cubeGenerating = spatialCoverState is SpatialCoverResolveState.Generating
-            PlayerSpatialCubeButton(
-                active = spatialCoverRequested,
-                generating = cubeGenerating,
-                expressive = expressive,
-                oneUi = oneUi,
-                miuixBackdrop = miuixBackdrop,
-                menuTint = menuTint,
-                inkColor = m.activeInk,
-                enabled = !m.shareActive && !tiledWallDragging && cubeCombinedVis > 0.1f,
-                onClick = onToggleSpatialCover,
-                modifier = Modifier
-                    .offset(cubeX, cubeY)
-                    .size(m.buttonSize)
-                    .graphicsLayer {
-                        val visScale = cubeCombinedVis * tiledChromeAlpha
-                        this.alpha = m.alpha * m.shareChromeAlpha * visScale
-                        scaleX = 0.84f + 0.16f * visScale
-                        scaleY = scaleX
-                    }
-                    .blur(cubeBlur, BlurredEdgeTreatment.Unbounded),
-            )
         }
         val moreVis = if (landscapeGeom != null) (1f - m.p * (1f - m.controlsVisibility)) else 1f
         if (moreVis > 0.001f) {
@@ -2623,7 +2459,8 @@ private fun PlayerTransportSection(
     Row(
         modifier = modifier.fillMaxWidth().height(rowHeight),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        // md3 AM transport is a centered cluster, not a space-evenly spread.
+        horizontalArrangement = Arrangement.Center,
     ) {
         if (expressive != null) {
             MaterialExpressiveTransportButton(
@@ -2683,16 +2520,18 @@ private fun PlayerTransportSection(
             )
         } else {
             val ink = LocalPlayerSurfaceStyle.current.activeInk
-            PlayerButton(R.drawable.ic_player_previous, tr("previous_track", "上一首"), ink, 48.dp * scale, 76.dp * scale, model::previous)
+            // md3 AM sizes: skip glyph 38dp, play glyph 54dp (PlayerButton applies
+            // PlayerIconScale 0.85 internally, so pass 45/64 to land on 38/54).
+            PlayerButton(R.drawable.ic_player_previous, tr("previous_track", "上一首"), ink, 45.dp * scale, 64.dp * scale, model::previous)
             PlayerButton(
                 if (model.playbackRequested) R.drawable.ic_player_pause else R.drawable.ic_player_play,
                 if (model.playbackRequested) tr("pause", "暂停") else tr("play", "播放"),
                 ink,
-                60.dp * .88f * scale,
-                96.dp * scale,
+                64.dp * scale,
+                80.dp * scale,
                 model::togglePlayback,
             )
-            PlayerButton(R.drawable.ic_player_next, tr("next_track", "下一首"), ink, 48.dp * scale, 76.dp * scale, model::next)
+            PlayerButton(R.drawable.ic_player_next, tr("next_track", "下一首"), ink, 45.dp * scale, 64.dp * scale, model::next)
         }
     }
 }
@@ -2847,72 +2686,6 @@ private fun PlayerMoreActionButton(
     }
 }
 
-@Composable
-private fun PlayerSpatialCubeButton(
-    active: Boolean,
-    generating: Boolean,
-    expressive: PlayerExpressiveColors?,
-    oneUi: PlayerOneUiColors?,
-    miuixBackdrop: top.yukonga.miuix.kmp.blur.Backdrop,
-    menuTint: Color,
-    inkColor: Color,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val iconAlpha by animateFloatAsState(
-        targetValue = when {
-            generating -> 0.52f
-            active -> 1f
-            else -> 0.56f
-        },
-        animationSpec = tween(220),
-        label = "spatialCubeIconAlpha",
-    )
-    val isDarkSurface = LocalPlayerSurfaceStyle.current.isDark
-    val bgTint = when {
-        expressive != null && active -> expressive.primaryContainer
-        expressive != null -> expressive.surfaceContainerHigh
-        oneUi != null && active -> oneUi.chip
-        oneUi != null -> oneUi.cardAlt
-        active -> inkColor.copy(alpha = if (isDarkSurface) 0.24f else 0.14f)
-        else -> menuTint
-    }
-    val tintColor = when {
-        expressive != null && active -> expressive.onPrimaryContainer
-        expressive != null -> inkColor
-        oneUi != null && active -> oneUi.onChip
-        oneUi != null -> inkColor
-        else -> inkColor
-    }.copy(alpha = iconAlpha)
-    Box(
-        modifier
-            .clip(RoundedCornerShape(50))
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .size(46.dp * .85f * .92f)
-                .then(
-                    if (expressive != null || oneUi != null) {
-                        Modifier.clip(CircleShape).background(bgTint)
-                    } else {
-                        Modifier.playerMenuMaterial(miuixBackdrop, bgTint, 50.dp)
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                painterResource(R.drawable.ic_player_cube),
-                tr("player_spatial_cover", "空间封面效果"),
-                Modifier.size(21.dp * PlayerIconScale),
-                colorFilter = ColorFilter.tint(tintColor),
-            )
-        }
-    }
-}
-
 internal fun shouldUseImmersiveCover(
     immersiveCoverSetting: Boolean,
     appleMusicAnimatedCoverEnabled: Boolean,
@@ -2922,29 +2695,6 @@ internal fun shouldUseImmersiveCover(
 ): Boolean =
     (immersiveCoverSetting || (appleMusicAnimatedCoverEnabled && appleMusicAnimatedCoverAvailable)) &&
         !fullscreen
-
-internal fun shouldShowSpatialCoverButton(
-    spatialCoverEnabled: Boolean,
-    appleMusicAnimatedCoverEnabled: Boolean,
-    motionVideoPath: String?,
-): Boolean = spatialCoverEnabled && !(appleMusicAnimatedCoverEnabled && !motionVideoPath.isNullOrBlank())
-
-internal fun immersiveCoverBottomCornerRadius(
-    miniCorner: Dp,
-    lyricsCorner: Dp,
-    expansion: Float,
-    lyricsProgress: Float,
-): Dp = lerp(
-    miniCorner,
-    lerp(0.dp, lyricsCorner, lyricsProgress.coerceIn(0f, 1f)),
-    expansion.coerceIn(0f, 1f),
-)
-
-private fun coverSmoothstep(edge0: Float, edge1: Float, x: Float): Float {
-    if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
-    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
-}
 
 internal fun computeMotionCoverOverlayAlpha(
     expansion: Float,
@@ -2967,38 +2717,12 @@ internal fun Cover(uri: String, modifier: Modifier, radius: Dp, bottomRadius: Dp
                   mixVisual: com.sonara.app.auramix.AuraMixVisualTransition? = null,
                   placeholderTint: Color = Color.White.copy(alpha = .3f),
                   showPlaceholderBackground: Boolean = true,
-                  spatialState: SpatialCoverResolveState = SpatialCoverResolveState.Idle,
-                  spatialActive: Boolean = false,
-                  spatialTilt: Offset = Offset.Zero,
                   immersiveFeather: Float = 0f,
                   immersiveHorizontal: Boolean = false,
                   motionVideoPath: String? = null,
                   motionPlaying: Boolean = animate,
                   motionOverlayAlpha: Float = 1f) {
     val progress = mixVisual?.progress?.coerceIn(0f, 1f)
-    val isGenerating = spatialActive && spatialState is SpatialCoverResolveState.Generating && mixVisual == null
-    val generatingProgress = (spatialState as? SpatialCoverResolveState.Generating)?.progress ?: 0f
-    val spatialAssets = (spatialState as? SpatialCoverResolveState.Ready)?.assets
-    val coverBlurDp by animateFloatAsState(
-        targetValue = if (isGenerating) 22f else 0f,
-        animationSpec = tween(durationMillis = if (isGenerating) 380 else 440, easing = FastOutSlowInEasing),
-        label = "spatialCoverComputeBlur",
-    )
-    val progressOverlayAlpha by animateFloatAsState(
-        targetValue = if (isGenerating) 1f else 0f,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "spatialProgressOverlayAlpha",
-    )
-    val animatedGenProgress by animateFloatAsState(
-        targetValue = generatingProgress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        label = "spatialGenProgressBar",
-    )
-    val showSpatial by animateFloatAsState(
-        targetValue = if (spatialActive && spatialAssets != null && mixVisual == null) 1f else 0f,
-        animationSpec = tween(320, easing = FastOutSlowInEasing),
-        label = "spatialCoverCrossfade",
-    )
     val feather = immersiveFeather.coerceIn(0f, 1f)
     val coverBackdrop = rememberMiuixBackdrop { drawContent() }
     val featherMask = if (feather > 0.001f) {
@@ -3031,33 +2755,19 @@ internal fun Cover(uri: String, modifier: Modifier, radius: Dp, bottomRadius: Dp
     }
     val coverShape = RoundedCornerShape(topStart = radius, topEnd = topEndRadius, bottomStart = bottomRadius, bottomEnd = bottomEndRadius)
     val placeholderColor = if (showPlaceholderBackground) Color.White.copy(alpha = .12f * (1f - feather)) else Color.Transparent
-    val adaptIrregular = LocalAdaptIrregularCovers.current && feather <= 0.001f && !immersiveHorizontal && uri.isNotBlank()
-    val cachedRatio = rememberCoverAspectRatio(uri, enabled = adaptIrregular)
-    var measuredRatio by remember(uri, adaptIrregular) { mutableStateOf<Float?>(null) }
-    val coverAspectRatio = measuredRatio ?: cachedRatio
     Box(
         modifier,
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier
-                .then(if (adaptIrregular) Modifier.fitCoverAspectRatio(coverAspectRatio) else Modifier.fillMaxSize())
+                .fillMaxSize()
                 .then(if (onClick == null) Modifier else Modifier.playerSurfaceClick(onClick, coverShape))
                 .then(featherMask),
             contentAlignment = Alignment.Center,
         ) {
         if (mixVisual == null) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (coverBlurDp > 0.01f) {
-                            Modifier.clip(coverShape).blur(coverBlurDp.dp, BlurredEdgeTreatment(coverShape))
-                        } else {
-                            Modifier
-                        },
-                    ),
-            ) {
+            Box(Modifier.fillMaxSize()) {
                 val advancedMaterial = com.sonara.app.ui.LocalAdvancedMaterialEnabled.current
                 Box(
                     Modifier
@@ -3073,7 +2783,6 @@ internal fun Cover(uri: String, modifier: Modifier, radius: Dp, bottomRadius: Dp
                             shape = coverShape,
                             placeholderBackgroundColor = placeholderColor,
                             slideDistancePx = slideDistancePx,
-                            onAspectRatioResolved = if (adaptIrregular) ({ measuredRatio = it }) else null,
                         )
                     } else if (showPlaceholderBackground) {
                         Box(
@@ -3089,19 +2798,10 @@ internal fun Cover(uri: String, modifier: Modifier, radius: Dp, bottomRadius: Dp
                     if (!motionVideoPath.isNullOrBlank()) {
                         AnimatedMotionCoverVideo(
                             videoPath = motionVideoPath,
-                            playing = motionPlaying && !(spatialActive && spatialAssets != null),
+                            playing = motionPlaying,
                             visibleAlpha = motionOverlayAlpha,
                             modifier = Modifier.fillMaxSize().clip(coverShape),
                         )
-                    }
-                    if (spatialAssets != null && showSpatial > 0.001f) {
-                        Box(Modifier.fillMaxSize().clip(coverShape).graphicsLayer { this.alpha = showSpatial }) {
-                            SpatialCoverRenderer(
-                                assets = spatialAssets,
-                                tiltProvider = { spatialTilt },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
                     }
                 }
                 if (feather > 0.01f && advancedMaterial) {
@@ -3129,51 +2829,6 @@ internal fun Cover(uri: String, modifier: Modifier, radius: Dp, bottomRadius: Dp
                                 )
                             },
                     )
-                }
-            }
-            if (progressOverlayAlpha > 0.01f) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .clip(coverShape)
-                        .background(Color.Black.copy(alpha = 0.36f * progressOverlayAlpha))
-                        .graphicsLayer { this.alpha = progressOverlayAlpha },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            tr("spatial_generating_label", "正在计算空间效果"),
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
-                        Text(
-                            "${(animatedGenProgress * 100f).roundToInt().coerceIn(0, 100)}%",
-                            color = Color.White.copy(alpha = 0.9f),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Box(
-                            Modifier
-                                .width(120.dp)
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(Color.White.copy(alpha = 0.28f)),
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth(animatedGenProgress.coerceIn(0.04f, 1f))
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Color.White),
-                            )
-                        }
-                    }
                 }
             }
         } else {

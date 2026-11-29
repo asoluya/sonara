@@ -16,7 +16,7 @@ object NavigationScaleSettings {
 
 
     private fun factor(enabled: Boolean, value: Int) = if (enabled) 1f + value.coerceIn(MIN, MAX) / 10000f else 1f
-    fun supports(style: NavigationStyle) = style != NavigationStyle.HYPER_OS
+    fun supports(style: NavigationStyle) = true
 }
 object NavigationCornerSettings {
     data class Settings(val enabled: Boolean = false, val value: Int = 0) {

@@ -13,20 +13,17 @@ class PlayerLayoutGeometryTest {
         assertEquals(screenCorner, playerMorphCornerRadius(1f, miniCorner, screenCorner))
     }
 
-    @Test fun transitionBlurStaysBelowUnchangedMiniMaterialForAllNavigationStyles() {
-        for ((style, radius) in listOf("liquid_glass" to 3f, "harmony_os_floating" to 5.22f,
-                "hyper_os_floating" to 4.32f)) {
-            for (percent in listOf(0, 25, 100, 160, 244, 300)) {
-                val mini = playerMiniBlurRadius(style, percent)
-                assertEquals(radius * percent / 100f, mini.value, .0001f)
-                for (expansion in listOf(-.1f, 0f, .1f, .34f, .8f, 1f, 1.1f)) {
-                    val transition = playerTransitionBlurRadius(mini, expansion)
-                    assertTrue(transition >= 0.dp)
-                    if (percent == 0) assertEquals(0.dp, transition)
-                    else assertTrue(transition < mini)
-                }
-                assertEquals(0.dp, playerTransitionBlurRadius(mini, 0f))
+    @Test fun transitionBlurStaysBelowUnchangedMiniMaterial() {
+        for (percent in listOf(0, 25, 100, 160, 244, 300)) {
+            val mini = playerMiniBlurRadius(percent)
+            assertEquals(4.32f * percent / 100f, mini.value, .0001f)
+            for (expansion in listOf(-.1f, 0f, .1f, .34f, .8f, 1f, 1.1f)) {
+                val transition = playerTransitionBlurRadius(mini, expansion)
+                assertTrue(transition >= 0.dp)
+                if (percent == 0) assertEquals(0.dp, transition)
+                else assertTrue(transition < mini)
             }
+            assertEquals(0.dp, playerTransitionBlurRadius(mini, 0f))
         }
     }
 
@@ -145,11 +142,6 @@ class PlayerLayoutGeometryTest {
         assertEquals(0f, computeMotionCoverOverlayAlpha(expansion = 1f, lyricsProgress = 1f, mixActive = false, spatialActive = false), 0.0001f)
         assertEquals(0f, computeMotionCoverOverlayAlpha(expansion = 1f, lyricsProgress = 0f, mixActive = true, spatialActive = false), 0.0001f)
         assertEquals(0f, computeMotionCoverOverlayAlpha(expansion = 1f, lyricsProgress = 0f, mixActive = false, spatialActive = true), 0.0001f)
-
-        assertTrue(shouldShowSpatialCoverButton(spatialCoverEnabled = true, appleMusicAnimatedCoverEnabled = false, motionVideoPath = null))
-        assertTrue(shouldShowSpatialCoverButton(spatialCoverEnabled = true, appleMusicAnimatedCoverEnabled = true, motionVideoPath = null))
-        assertFalse(shouldShowSpatialCoverButton(spatialCoverEnabled = true, appleMusicAnimatedCoverEnabled = true, motionVideoPath = "/cache/am/cover.mp4"))
-        assertFalse(shouldShowSpatialCoverButton(spatialCoverEnabled = false, appleMusicAnimatedCoverEnabled = false, motionVideoPath = null))
 
         val landscape = computeLandscapePlayerGeometry(
             width = 860.dp,

@@ -57,10 +57,9 @@ internal fun resolveSoftGlassHeaderTabsColors(
 internal fun SoftGlassHeaderTabs(
     tabs: List<String>,
     selected: Int,
-    navigationStyle: String = "",
     material: NavigationMaterial? = null,
     onSelected: (Int) -> Unit,
-) = SoftGlassHeaderTabs(tabs, selected, 1f, navigationStyle = navigationStyle, material = material, onSelected = onSelected)
+) = SoftGlassHeaderTabs(tabs, selected, 1f, material = material, onSelected = onSelected)
 
 @Composable
 internal fun SoftGlassHeaderTabs(
@@ -69,20 +68,10 @@ internal fun SoftGlassHeaderTabs(
     widthScale: Float,
     finalWidthScale: Float = 1f,
     scrollable: Boolean = false,
-    navigationStyle: String = "",
     material: NavigationMaterial? = null,
     onSelected: (Int) -> Unit,
 ) {
     when (LocalAppUiStyle.current) {
-        AppUiStyle.MATERIAL -> {
-            MaterialExpressiveSegmentedTabs(
-                tabs = tabs,
-                selected = selected,
-                scrollable = scrollable,
-                onSelected = onSelected,
-            )
-            return
-        }
         AppUiStyle.ONE -> {
             OneUiSegmentedTabs(
                 tabs = tabs,
@@ -99,7 +88,7 @@ internal fun SoftGlassHeaderTabs(
     val dark = scheme.surface.luminance() < .5f
     val colorStyle = LocalAppInterfaceStyle.current == AppInterfaceStyle.COLOR
     val glassSpec = material?.let {
-        resolveFloatingGlassMaterialSpec(navigationStyle, it, dark, colorStyle)
+        resolveFloatingGlassMaterialSpec(it, dark, colorStyle)
     }
     val colors = resolveSoftGlassHeaderTabsColors(
         surface = scheme.surface,

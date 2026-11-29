@@ -121,7 +121,7 @@ data class Appearance(
     val color: String = "system",
     val customColor: Int = 0xFF7962D9.toInt(),
     val palette: Int = 0,
-    val colorSpec: Int = 0,
+    val colorSpec: Int = 1,
     val homeContent: String = "local",
     val whitelist: Boolean = false,
     val durationFilter: Boolean = false,
@@ -129,7 +129,6 @@ data class Appearance(
     val blacklist: Set<String> = emptySet(),
     val filenameBlockRules: FilenameBlockRules = FilenameBlockRules(),
     val disableAdvancedMaterial: Boolean = false,
-    val adaptIrregularCovers: Boolean = false,
     /** Pure local player mode: hides and disables every cloud feature. */
     val cloudDisabled: Boolean = false,
     val showVipBadge: Boolean = false,
@@ -237,7 +236,7 @@ class AuraSettings(context: Context) {
             ),
             color = prefs.getString("color", "system")!!,
             customColor = prefs.getInt("customColor", 0xFF7962D9.toInt()),
-            palette = prefs.getInt("palette", 0), colorSpec = prefs.getInt("colorSpec", 0),
+            palette = prefs.getInt("palette", 0), colorSpec = prefs.getInt("colorSpec", 1),
             homeContent = normalizeHomeContent(prefs.getString("homeContent", null)),
             whitelist = prefs.getBoolean("whitelist", false),
             durationFilter = prefs.getBoolean("durationFilter", false),
@@ -249,7 +248,6 @@ class AuraSettings(context: Context) {
                 patterns = prefs.getString("filenameBlockPatterns", "").orEmpty(),
             ),
             disableAdvancedMaterial = prefs.getBoolean("disableAdvancedMaterial", false),
-            adaptIrregularCovers = prefs.getBoolean("adaptIrregularCovers", false),
             cloudDisabled = prefs.getBoolean("cloudDisabled", false),
             showVipBadge = prefs.getBoolean("showVipBadge", prefs.getBoolean("neteaseShowVipBadge", false)),
             kugouAutoCheckIn = prefs.getBoolean("kugouAutoCheckIn", true),
@@ -301,7 +299,6 @@ class AuraSettings(context: Context) {
             .putString("filenameBlockKeywords", v.filenameBlockRules.keywords)
             .putString("filenameBlockPatterns", v.filenameBlockRules.patterns)
             .putBoolean("disableAdvancedMaterial", v.disableAdvancedMaterial)
-            .putBoolean("adaptIrregularCovers", v.adaptIrregularCovers)
             .putBoolean("cloudDisabled", v.cloudDisabled)
             .putBoolean("showVipBadge", v.showVipBadge)
             .putBoolean("kugouAutoCheckIn", v.kugouAutoCheckIn)
@@ -382,7 +379,6 @@ class AuraSettings(context: Context) {
         /** 将持久化或外部传入的界面风格值规范化为已支持的选项。 */
         @JvmStatic
         fun normalizeUiStyle(raw: String?): String = when (raw) {
-            "material" -> "material"
             "one" -> "one"
             else -> "hyper"
         }

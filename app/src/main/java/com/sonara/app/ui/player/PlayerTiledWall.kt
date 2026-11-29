@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -28,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -56,24 +54,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import com.sonara.app.AuraViewModel
 import com.sonara.app.R
-import com.sonara.app.auramix.AuraMixVisualTransition
-import com.sonara.app.data.Song
 import com.sonara.app.lyrics.scaleSpatialParallaxTilt
-import com.sonara.app.playback.CoverAnimation
-import com.sonara.app.playback.NowPlayingConfig
-import com.sonara.app.spatialcover.SpatialCoverResolveState
 import com.sonara.app.ui.LocalAdvancedMaterialEnabled
 import com.sonara.app.ui.tr
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Precision
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur as backdropBlur
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.highlight.Highlight
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
@@ -84,7 +71,6 @@ import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop as rememberMiuixLayerBackdrop
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -339,8 +325,6 @@ internal fun PlayerTiledStage(
     val activeInk = params.activeInk
     val secondaryInk = params.secondaryInk
     val mixVisual = params.mixVisual
-    val spatialCoverState = params.spatialCoverState
-    val spatialCoverRendering = params.spatialCoverRendering
     val spatialTilt = params.spatialTilt
     val parallaxTilt by remember(spatialTilt, appearance.tiledParallaxSensitivity) {
         derivedStateOf { scaleSpatialParallaxTilt(spatialTilt.value, appearance.tiledParallaxSensitivity) }
@@ -980,16 +964,9 @@ internal fun PlayerTiledStage(
                         mixVisual = mixVisual,
                         placeholderTint = activeInk.copy(alpha = 0.3f),
                         showPlaceholderBackground = false,
-                        spatialState = spatialCoverState,
-                        spatialActive = spatialCoverRendering && !isDragging,
-                        spatialTilt = if (spatialCoverRendering && !isDragging) {
-                            scaleSpatialParallaxTilt(spatialTilt.value, appearance.spatialCoverSensitivity)
-                        } else {
-                            Offset.Zero
-                        },
                         motionVideoPath = motionVideoPath,
                         motionPlaying = motionVideoAllowed && mixVisual == null && !isDragging,
-                        motionOverlayAlpha = if (mixVisual == null && !spatialCoverRendering) 1f else 0f,
+                        motionOverlayAlpha = if (mixVisual == null) 1f else 0f,
                     )
                 }
             }

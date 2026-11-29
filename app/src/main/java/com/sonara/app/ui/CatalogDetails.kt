@@ -826,12 +826,7 @@ internal fun CatalogDetailPage(
             }
         } else item("album_header") {
             Column(Modifier.fillMaxWidth().padding(top = padding.calculateTopPadding(), start = margin, end = margin)) {
-                val adaptIrregular = LocalAdaptIrregularCovers.current && collection.artwork.isNotBlank()
-                val headerArtModifier = if (adaptIrregular) {
-                    Modifier.widthIn(max = 420.dp).fillMaxWidth().heightIn(max = 420.dp)
-                } else {
-                    Modifier.widthIn(max = 420.dp).fillMaxWidth().aspectRatio(1f)
-                }
+                val headerArtModifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().aspectRatio(1f)
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Artwork(collection.artwork, headerArtModifier) }
                 Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {

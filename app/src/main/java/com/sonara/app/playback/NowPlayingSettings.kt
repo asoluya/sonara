@@ -102,10 +102,12 @@ data class NowPlayingConfig(
     val coverAnimation: CoverAnimation = CoverAnimation.DEFAULT,
     val immersiveCover: Boolean = false,
     val appleMusicAnimatedCover: Boolean = false,
-    val albumAnimatedCover: Boolean = false,
-    val appleMusicAlbumRecordLabel: Boolean = false,
-    val appleMusicArtistArtwork: Boolean = false,
-    val artistAnimatedCover: Boolean = false,
+    // Artist/album Apple Music extras are hardwired on (their settings page
+    // was removed); these fields stay as always-true constants.
+    val albumAnimatedCover: Boolean = true,
+    val appleMusicAlbumRecordLabel: Boolean = true,
+    val appleMusicArtistArtwork: Boolean = true,
+    val artistAnimatedCover: Boolean = true,
     val artistWordmarkLogo: Boolean = true,
     val coverTheme: CoverTheme = CoverTheme.SQUARE,
     val tiledSwitchDwellSeconds: Float = 2.0f,

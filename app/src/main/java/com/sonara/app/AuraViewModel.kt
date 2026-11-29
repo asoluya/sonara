@@ -67,9 +67,6 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     var audioCacheMaxMb by mutableIntStateOf(playbackPreferences.audioCacheMaxMb); private set
     var showTranslation by mutableStateOf(playbackPreferences.translation); private set
     var showPronunciation by mutableStateOf(playbackPreferences.pronunciation); private set
-    var lyricTranslationSource by mutableStateOf(playbackPreferences.translationSource); private set
-    var hasDualTranslationSources by mutableStateOf(false); private set
-    private var resolvedLyricsVariant: com.sonara.app.lyrics.ResolvedLyrics? = null
     private val lyricPreferences = com.sonara.app.lyrics.LyricPreferences(application)
     var lyricSize by mutableStateOf(lyricPreferences.size); private set
     fun changeLyricSize(value: com.sonara.app.lyrics.LyricSize) {
@@ -103,8 +100,6 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     var lyricsLoading by mutableStateOf(false); private set
     private val lyricRepository = com.sonara.app.lyrics.LyricsRepository(
         context = application,
-        llmConfigProvider = { app.llmTranslation.current },
-        llmApiKeyProvider = { app.llmTranslation.apiKeyFor() },
     )
     private var lyricJob: Job? = null
     private var lyricKey: String? = null
@@ -349,16 +344,6 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         runKugouAutoCheckIn()
         refreshDownloadedSongs()
         downloadsPreferences.registerOnSharedPreferenceChangeListener(downloadsListener)
-        viewModelScope.launch {
-            app.llmTranslation.revision.drop(1).collect {
-                lyricRepository.clear()
-                com.sonara.app.lyrics.LlmTranslator.clearMemoryCache()
-                current?.let { activeSong ->
-                    lyricKey = null
-                    loadLyrics(activeSong)
-                }
-            }
-        }
         viewModelScope.launch {
             @OptIn(FlowPreview::class)
             queries.debounce(300).collectLatest { request ->
@@ -687,14 +672,12 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             val detail = withContext(Dispatchers.IO) { com.sonara.app.playback.AudioDetails.inspect(app, song) }
             if (current?.key == song.key) { localAudioBase = detail; localAudioDetails = detail.withFormat(audioFormat) }
         }
-        lyricKey = song?.key; lyricJob?.cancel(); lyrics = emptyList(); resolvedLyricsVariant = null; hasDualTranslationSources = false; lyricsLoading = song != null
+        lyricKey = song?.key; lyricJob?.cancel(); lyrics = emptyList(); lyricsLoading = song != null
         if (song == null) return
         lyricJob = viewModelScope.launch {
             try {
                 lyricRepository.resolveLyrics(song).collect { resolved ->
-                    resolvedLyricsVariant = resolved
-                    hasDualTranslationSources = resolved.hasDualTranslationSources
-                    lyrics = resolved.select(lyricTranslationSource)
+                    lyrics = resolved.displayLines
                     if (lyrics.isNotEmpty()) lyricsLoading = false
                 }
             } catch (e: CancellationException) { throw e }
@@ -705,21 +688,6 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     fun lyricsOptions(translation: Boolean, pronunciation: Boolean) {
         showTranslation = translation; showPronunciation = pronunciation
         playbackPreferences.translation = translation; playbackPreferences.pronunciation = pronunciation
-    }
-    fun changeLyricTranslationSource(source: com.sonara.app.playback.LyricTranslationSource) {
-        lyricTranslationSource = source
-        playbackPreferences.translationSource = source
-        resolvedLyricsVariant?.let { lyrics = it.select(source) }
-    }
-    fun notifyLlmTranslationCacheChanged(songKey: String? = null) {
-        com.sonara.app.lyrics.LlmTranslator.clearMemoryCache()
-        if (songKey == null) lyricRepository.clear() else lyricRepository.invalidate(songKey)
-        current?.let { activeSong ->
-            if (songKey == null || activeSong.key == songKey) {
-                lyricKey = null
-                loadLyrics(activeSong)
-            }
-        }
     }
     fun seekTo(value: Long) { controller?.seekTo(value.coerceIn(0L, duration.coerceAtLeast(0))); position = value.coerceIn(0L, duration.coerceAtLeast(0)) }
     fun queueTo(index: Int) { controller?.let { if (index in 0 until it.mediaItemCount) { it.seekToDefaultPosition(index); it.play() } } }

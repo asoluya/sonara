@@ -2,7 +2,8 @@
 // Copyright 2026 btm_m
 package com.sonara.app.ui
 
-import android.view.HapticFeedbackConstants
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -20,13 +21,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -43,20 +42,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableIntState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,19 +75,15 @@ import androidx.compose.ui.layout.VerticalAlignmentLine
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.sonara.app.ui.navigation.DampedDragAnimation
-import com.sonara.app.ui.navigation.HostTab
 import com.sonara.app.ui.player.PlayerExpressiveColors
 import dev.pascal.oneuikit.BoSwitchView
 import dev.pascal.oneuikit.DragOnlySeekBar
@@ -857,211 +846,7 @@ internal fun OneUiSegmentedTabs(
 /**
  * One UI 9 底部浮动胶囊导航栏：使用 [OneUiPalette] 的 `card` 容器与 `chip`/`accentDeep` 选中高亮。
  */
-@Composable
-internal fun OneUiNavigationBar(
-    tabs: List<HostTab>,
-    selectedIndex: MutableIntState,
-    showIcons: Boolean,
-    showLabels: Boolean,
-    isDarkTheme: Boolean,
-    tabImageVector: ((Int) -> ImageVector)?,
-    tabIconContent: (@Composable (Int, Color) -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    if (tabs.isEmpty()) return
-    val view = LocalView.current
-    val density = LocalDensity.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val palette = LocalAuraOneUiPalette.current ?: remember(context, isDarkTheme) {
-        OneUiPalette(context = context, forceDark = isDarkTheme, useMonet = false)
-    }
-    val tabCount = tabs.size.coerceAtLeast(1)
-    val currentSelected = selectedIndex.intValue.coerceIn(0, tabCount - 1)
-    val latestTabs by rememberUpdatedState(tabs)
-    val latestSelected by rememberUpdatedState(currentSelected)
-    val dragAnimation = remember(tabCount) {
-        DampedDragAnimation(
-            animationScope = scope,
-            initialValue = currentSelected.toFloat(),
-            valueRange = 0f..(tabCount - 1).toFloat(),
-            visibilityThreshold = 0.001f,
-            initialScale = 1f,
-            pressedScale = 0.97f,
-            onDragStopped = {
-                val target = targetValue.roundToInt().coerceIn(0, tabCount - 1)
-                animateToValue(target.toFloat())
-                if (target != latestSelected) {
-                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                    latestTabs[target].onClick()
-                }
-            },
-            onDrag = { size, amount ->
-                val slot = size.width.toFloat() / tabCount
-                if (slot > 0f) updateValue((targetValue + amount.x / slot).coerceIn(0f, (tabCount - 1).toFloat()))
-            },
-            awaitTargetBeforeRelease = false,
-            followFingerImmediately = true,
-            onDragStarted = { size, pos ->
-                val slot = size.width.toFloat() / tabCount
-                if (slot > 0f) updateValue((pos.x / slot - .5f).coerceIn(0f, (tabCount - 1).toFloat()))
-            },
-            onTap = { size, pos ->
-                val slot = size.width.toFloat() / tabCount
-                if (slot > 0f) {
-                    val target = (pos.x / slot).toInt().coerceIn(0, tabCount - 1)
-                    animateToValue(target.toFloat())
-                    if (target != latestSelected) {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        latestTabs[target].onClick()
-                    }
-                }
-            },
-            onDragCancelled = { animateToValue(latestSelected.toFloat()) },
-        )
-    }
-    LaunchedEffect(dragAnimation, currentSelected) {
-        if (!dragAnimation.isDragging) dragAnimation.animateToValue(currentSelected.toFloat())
-    }
-    val containerColor = Color(palette.card)
-    val pillColor = Color(palette.chip)
-    val activeContent = Color(palette.accentDeep)
-    val inactiveContent = Color(palette.subText)
 
-    BoxWithConstraints(
-        modifier = modifier
-            .shadow(
-                elevation = 8.dp,
-                shape = CircleShape,
-                clip = false,
-                ambientColor = Color.Black.copy(alpha = if (palette.dark) .52f else .14f),
-                spotColor = Color.Black.copy(alpha = if (palette.dark) .52f else .14f),
-            )
-            .clip(CircleShape)
-            .background(containerColor, CircleShape)
-            .border(BorderStroke(0.75.dp, Color(palette.divider)), CircleShape),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        val innerPadding = 4.dp
-        val innerWidthPx = with(density) { (maxWidth - innerPadding * 2).toPx().coerceAtLeast(0f) }
-        val tabWidthPx = innerWidthPx / tabCount
-        val tabWidth = with(density) { tabWidthPx.toDp() }
-        Box(Modifier.fillMaxSize().padding(innerPadding)) {
-            Box(
-                Modifier
-                    .width(tabWidth)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        translationX = dragAnimation.value * tabWidthPx
-                        scaleX = dragAnimation.scaleX
-                        scaleY = dragAnimation.scaleY
-                    }
-                    .clip(CircleShape)
-                    .background(pillColor, CircleShape)
-            )
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                tabs.forEachIndexed { index, tab ->
-                    val selected = index == currentSelected
-                    val contentColor = if (selected) activeContent else inactiveContent
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clickable(interactionSource = null, indication = null, role = Role.Tab) {
-                                if (index != latestSelected) {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                    dragAnimation.animateToValue(index.toFloat())
-                                    latestTabs[index].onClick()
-                                }
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        if (showIcons || tab.iconOnly) {
-                            when {
-                                tabImageVector != null -> Image(
-                                    imageVector = tabImageVector(index),
-                                    contentDescription = tab.label,
-                                    colorFilter = ColorFilter.tint(contentColor),
-                                    modifier = Modifier.size(if (showLabels && !tab.iconOnly) 21.dp else 24.dp),
-                                )
-                                tabIconContent != null -> tabIconContent(index, contentColor)
-                            }
-                        }
-                        if (showLabels && !tab.iconOnly) {
-                            Spacer(Modifier.height(1.dp))
-                            BasicText(
-                                text = tab.label,
-                                maxLines = 1,
-                                style = TextStyle(
-                                    color = contentColor,
-                                    fontSize = if (showIcons) 11.sp else 13.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    textAlign = TextAlign.Center,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-            Box(Modifier.fillMaxSize().then(dragAnimation.modifier))
-        }
-    }
-}
-
-@Composable
-internal fun OneUiSearchButton(
-    size: Dp,
-    primary: Boolean,
-    closeProgress: Float,
-    icon: ImageVector? = null,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    motionAlpha: Float = 1f,
-    onClick: () -> Unit,
-) {
-    val palette = rememberActiveOneUiPalette()
-    val containerColor = if (primary) Color(palette.accentDeep) else Color(palette.card)
-    val contentColor = if (primary) Color(palette.onAccent) else Color(palette.text)
-    Box(
-        modifier = modifier
-            .requiredSize(size)
-            .graphicsLayer { alpha = motionAlpha }
-            .shadow(
-                elevation = 6.dp,
-                shape = CircleShape,
-                clip = false,
-                ambientColor = Color.Black.copy(alpha = if (palette.dark) .46f else .14f),
-                spotColor = Color.Black.copy(alpha = if (palette.dark) .46f else .14f),
-            )
-            .clip(CircleShape)
-            .background(containerColor, CircleShape)
-            .then(
-                if (!primary) Modifier.border(0.75.dp, Color(palette.divider), CircleShape) else Modifier
-            )
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = LocalIndication.current,
-                role = Role.Button,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon ?: MiuixIcons.Regular.Search,
-            if (closeProgress < .5f) tr("category_search_open", "搜索音乐") else null,
-            Modifier.size(22.dp).graphicsLayer { alpha = 1f - closeProgress },
-            tint = contentColor,
-        )
-        Icon(
-            MiuixIcons.Regular.Close,
-            if (closeProgress >= .5f) tr("category_search_close", "关闭搜索") else null,
-            Modifier.size(22.dp).graphicsLayer { alpha = closeProgress },
-            tint = contentColor,
-        )
-    }
-}
 
 @Composable
 internal fun OneUiCheckbox(

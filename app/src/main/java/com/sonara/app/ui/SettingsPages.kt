@@ -36,21 +36,7 @@ fun SettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) ->
         item {
             Group(tr("appearance", "外观")) {
                 Preference(tr("theme_color", "主题与颜色")) { open("theme") }
-                val navOptions = listOf(
-                    tr("nav_hyper", "HyperOS 悬浮导航栏"),
-                    tr("nav_harmony", "HarmonyOS 悬浮导航栏"),
-                    tr("nav_liquid", "液态玻璃导航栏"),
-                    tr("nav_material", "Material 导航栏"),
-                    tr("nav_one", "One UI 导航栏"),
-                )
-                val navValues = listOf("hyper_os_floating", "harmony_os_floating", "liquid_glass", "material", "one")
-                GlassDropdownPreference(tr("navigation_style", "底部导航栏样式"),
-                    navOptions,
-                    navValues.indexOf(value.navigation).coerceAtLeast(0),
-                    backdrop = LocalToolbarBackdrop.current) { index -> model.updateSettings { it.copy(navigation = navValues[index]) } }
-                BlurAnimatedVisibility(visible = value.navigation !in setOf("material", "one"), label = "nav-material-setting") {
-                    Preference(tr("nav_material_title", "底部导航栏材质参数调整")) { open("navigation_material") }
-                }
+                Preference(tr("nav_material_title", "底部导航栏材质参数调整")) { open("navigation_material") }
                 SliderPreference(tr("nav_vertical_offset", "底部导航栏垂直偏移"), value.navigationOffsetDp.toFloat(),
                     NAVIGATION_OFFSET_DP_RANGE.first.toFloat()..NAVIGATION_OFFSET_DP_RANGE.last.toFloat(),
                     "${value.navigationOffsetDp} dp", steps = NAVIGATION_OFFSET_DP_RANGE.last - NAVIGATION_OFFSET_DP_RANGE.first - 1,
@@ -65,12 +51,6 @@ fun SettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) ->
                 SwitchPreference(tr("predictive_back", "预测性返回动画"), checked = value.predictive, onCheckedChange = { checked -> model.updateSettings { it.copy(predictive = checked) } })
                 SliderPreference(tr("back_maximum", "预测性返回动画最大进度"), value.maxBackProgress, .1f..1f,
                     "${(value.maxBackProgress * 100).roundToInt()}%", value.predictive, steps = 89, defaultValue = .9f) { progress -> model.updateSettings { it.copy(maxBackProgress = progress) } }
-                SwitchPreference(
-                    title = tr("adapt_irregular_covers", "适配不规则封面"),
-                    summary = tr("adapt_irregular_covers_summary", "非 1:1 比例的封面将按原图比例自适应容器尺寸，不再强制裁剪为正方形"),
-                    checked = value.adaptIrregularCovers,
-                    onCheckedChange = { checked -> model.updateSettings { it.copy(adaptIrregularCovers = checked) } },
-                )
             }
         }
         item {
@@ -79,20 +59,12 @@ fun SettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) ->
                     tr("disable_cloud_summary", "开启后隐藏并关闭酷狗音乐等所有云端功能，成为纯本地播放器"),
                     checked = value.cloudDisabled, onCheckedChange = { checked -> model.updateSettings { it.copy(cloudDisabled = checked) } })
                 Preference(tr("local", "本地")) { open("local_settings") }
-                Preference(tr("artist_and_album", "艺术家与专辑")) { open("artist_album_settings") }
-                val llmState by model.app.llmTranslation.state.collectAsState()
-                Preference(
-                    tr("llm_translation", "大模型翻译"),
-                    summary = if (llmState.enabled) {
-                        llmState.activeModel().ifBlank { tr("llm_translation_enabled_summary", "使用兼容大模型智能翻译歌词") }
-                    } else null,
-                ) { open("llm_translation") }
             }
         }
         item {
             Group(tr("information", "信息")) {
                 Preference(tr("about", "关于")) { open("about") }
-                Preference(tr("software_update", "软件更新")) { open("software_update") }
+                Preference(tr("software_update", "更新")) { open("software_update") }
                 Preference(tr("donate", "捐赠")) { open("donate") }
             }
         }
@@ -122,7 +94,7 @@ internal fun BlacklistDialog(model: AuraViewModel, close: () -> Unit) {
         titleTextAlign = TextAlign.Start, summaryTextAlign = TextAlign.Start, onDismissRequest = close) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
             if (folders.isEmpty()) item { Text(tr("blacklist_empty", "尚未添加文件夹"), color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(vertical = 18.dp)) }
-            items(folders.sorted()) { folder ->
+            items(folders.sorted(), key = { it }) { folder ->
                 val volume = folder.substringBefore(':', "")
                 val path = folder.substringAfter(':', folder)
                 val storage = if (volume == "external_primary") tr("internal_storage", "内部存储") else tr("storage_card", "存储卡")
@@ -158,8 +130,8 @@ fun ThemePage(model: AuraViewModel, padding: PaddingValues) {
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Group(tr("theme", "主题")) {
-                val styleOptions = listOf(tr("style_hyper", "Hyper"), tr("style_material", "Material"), tr("style_one", "One"))
-                val styleValues = listOf("hyper", "material", "one")
+                val styleOptions = listOf(tr("style_hyper", "Hyper"), tr("style_one", "One"))
+                val styleValues = listOf("hyper", "one")
                 GlassDropdownPreference(tr("interface_style", "界面风格"), styleOptions,
                     styleValues.indexOf(value.uiStyle).coerceAtLeast(0), backdrop = LocalToolbarBackdrop.current) { index ->
                     model.updateSettings { it.copy(uiStyle = styleValues[index]) }

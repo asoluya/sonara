@@ -59,8 +59,10 @@ internal class DampedDragAnimation(
     private val onTap: (DampedDragAnimation.(size: IntSize, position: Offset) -> Unit)? = null,
     private val onDragStarted: (DampedDragAnimation.(size: IntSize, position: Offset) -> Unit)? = null,
     private val onDragCancelled: (DampedDragAnimation.() -> Unit)? = null,
+    private val valueDampingRatio: Float = 1f,
+    private val valueStiffness: Float = 1000f,
 ) {
-    private val valueAnimationSpec = spring(1f, 1000f, visibilityThreshold)
+    private val valueAnimationSpec = spring(valueDampingRatio, valueStiffness, visibilityThreshold)
     private val velocityAnimationSpec = spring(0.5f, 300f, visibilityThreshold * 10f)
     private val pressProgressAnimationSpec = spring(1f, 1000f, 0.001f)
     private val scaleXAnimationSpec = spring(0.6f, 250f, 0.001f)
@@ -83,6 +85,8 @@ internal class DampedDragAnimation(
     val scaleX: Float get() = scaleXAnimation.value
     val scaleY: Float get() = scaleYAnimation.value
     val velocity: Float get() = velocityAnimation.value
+    /** Live velocity of the value animation itself (units/sec); drives the indicator stretch. */
+    val animationVelocity: Float get() = valueAnimation.velocity
 
     val modifier: Modifier = Modifier.pointerInput(Unit) {
         inspectDragGestures(

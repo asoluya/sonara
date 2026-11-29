@@ -19,12 +19,8 @@ internal fun portraitControlColumnRange(width: Dp, outerMargin: Dp): Pair<Dp, Dp
 }
 
 /** Existing mini-player material recipe; shared with the page blur cap, not a new setting. */
-internal fun playerMiniBlurRadius(style: String, blurPercent: Int): Dp =
-    (when (style) {
-        "liquid_glass" -> 3f
-        "harmony_os_floating" -> 18f * .29f
-        else -> 18f * .24f
-    }).dp * blurPercent / 100f
+internal fun playerMiniBlurRadius(blurPercent: Int): Dp =
+    (18f * .24f).dp * blurPercent / 100f
 
 /** Page content stays sharper than the mini-player glass for the entire reversible morph. */
 internal fun playerTransitionBlurRadius(miniBlurRadius: Dp, expansion: Float): Dp =

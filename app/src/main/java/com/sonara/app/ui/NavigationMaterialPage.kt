@@ -72,14 +72,9 @@ internal fun NavigationMaterialPage(model: AuraViewModel, padding: PaddingValues
                     { store.update(style) { value -> value.copy(thickness = it) } }, store::save)
                 MaterialPercent(tr("nav_material_highlight", "高光强度"), material.highlight, 200, defaults.highlight,
                     { store.update(style) { value -> value.copy(highlight = it) } }, store::save)
-                if (style == NavigationStyle.HYPER_OS_FLOATING) {
-                    MaterialPercent(tr("nav_material_selection", "选中胶囊不透明度"), material.selectionOpacity, 300, defaults.selectionOpacity,
-                        { store.update(style) { value -> value.copy(selectionOpacity = it) } }, store::save)
-                } else {
-                    MaterialPercent(tr("nav_material_press", "按压折射增强"), material.pressBoost, 200, defaults.pressBoost,
-                        { store.update(style) { value -> value.copy(pressBoost = it) } }, store::save)
-                }
-                SwitchPreference(tr("nav_material_dispersion", "色散"), checked = material.dispersion ?: (style == NavigationStyle.LIQUID_GLASS),
+                MaterialPercent(tr("nav_material_selection", "选中胶囊不透明度"), material.selectionOpacity, 300, defaults.selectionOpacity,
+                    { store.update(style) { value -> value.copy(selectionOpacity = it) } }, store::save)
+                SwitchPreference(tr("nav_material_dispersion", "色散"), checked = material.dispersion ?: false,
                     onCheckedChange = { checked -> store.update(style) { it.copy(dispersion = checked) }; store.save() })
                 Preference(tr("nav_material_reset", "恢复默认参数")) { confirmReset = true }
             }

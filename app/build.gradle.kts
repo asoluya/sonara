@@ -81,20 +81,14 @@ android {
         }
     }
     buildTypes {
+        debug {
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
-        }
-    }
-    packaging {
-        jniLibs {
-            excludes += listOf(
-                "**/libonnxruntime.so",
-                "**/libonnxruntime4j_jni.so",
-            )
         }
     }
 }
@@ -105,7 +99,6 @@ dependencies {
     implementation("com.mocharealm.accompanist:lyrics-core:0.4.7")
     // 必须与 miuix-ui 0.9.5-rc02 传递带入的版本一致（见下方 constraints 说明）。
     implementation("com.materialkolor:material-color-utilities:6.0.0")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.31.0")
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc02")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-rc02")
     implementation("top.yukonga.miuix.kmp:miuix-icons-android:0.9.5-rc02")

@@ -493,7 +493,6 @@ internal fun AnimatedPlayerArtwork(
     shape: Shape = RectangleShape,
     placeholderBackgroundColor: Color = Color.Transparent,
     slideDistancePx: Float? = null,
-    onAspectRatioResolved: ((Float) -> Unit)? = null,
 ) {
     var current by remember { mutableStateOf(artwork) }
     var currentKey by remember { mutableStateOf(transitionKey) }
@@ -599,13 +598,6 @@ internal fun AnimatedPlayerArtwork(
                 .zIndex(if (previousOnTop) 0f else 1f)
                 .frame(true),
             contentScale = ContentScale.Crop,
-            onSuccess = { state ->
-                com.sonara.app.ui.recordCoverAspectRatio(
-                    current,
-                    state.result.image.width.toFloat(),
-                    state.result.image.height.toFloat(),
-                )?.let { ratio -> onAspectRatioResolved?.invoke(ratio) }
-            },
         )
     }
 }
