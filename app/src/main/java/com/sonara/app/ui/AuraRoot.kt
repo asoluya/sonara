@@ -218,11 +218,11 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     var closing by remember { mutableStateOf(false) }
     var closingIndex by remember { mutableIntStateOf(-1) }
     // Motion bookkeeping for the r11 draw gates and glass freeze. The top stack
-    // page writes stackTopMotion from its own composition (its AnimatedVisibility
-    // transition is only visible there); the AnimatedContent lambda writes
-    // tabTransitionActive the same way. Both are read at draw phase by the gates
-    // below and via derivedStateOf by the glass freeze — never in a composition
-    // that would loop on them.
+    // page publishes stackTopMotion (seamless pages from their AnimatedVisibility
+    // composition, plain pages from a snapshotFlow effect since r16); the
+    // AnimatedContent lambda writes tabTransitionActive from its composition.
+    // Both are read at draw phase by the gates below and via derivedStateOf by
+    // the glass freeze — never in a composition that would loop on them.
     var stackTopMotion by remember { mutableStateOf(false) }
     var tabTransitionActive by remember { mutableStateOf(false) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
@@ -356,9 +356,10 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                 try {
                     if (entry != null) entry.close(if (entry.gesturing) entry.releaseVelocity else 0f,
                         if (entry.gesturing) entry.progress.value else null)
-                    // r15: the exit is a plain 280ms fade-out tween (see
-                    // the page AnimatedVisibility below); 300ms lets it
-                    // finish before the page is removed from the stack.
+                    // The exit is a plain 280ms fade-out tween (r15 spec;
+                    // driven by the page item's own Animatable since r16);
+                    // 300ms lets it finish before the page is removed from
+                    // the stack.
                     else delay(300)
                     seamless.entries.remove(index)
                     if (pages.lastIndex == index) pages.removeAt(index)
@@ -572,26 +573,50 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                             index == pages.lastIndex - 1 && (backState.isSwiping || topEntry != null) -> gestureBlur
                             else -> 0f
                         }, animationSpec = if (!revealing && index == pages.lastIndex - 1 && (backState.isSwiping || topEntry != null)) snap() else SonaraMotion.standardSpring())
-                        val visible = remember { MutableTransitionState(false).apply { targetState = true } }
-                        if (closingIndex == index) visible.targetState = false
                         val seamlessLyricEntry = stackPage == "lyricShare" && lyricShareTransition.active
-                        AnimatedVisibility(visibleState = visible,
-                            // r15: the stack transition is a plain crossfade
-                            // and nothing else — no slide, no scale, no card
-                            // corners/shadow, no under-page parallax or dim.
-                            // Opacity stays on the fadeTween caliber (r12:
-                            // transparency is never sprung), 280ms both ways.
-                            enter = if (entry != null || seamlessLyricEntry) EnterTransition.None else fadeIn(SonaraMotion.fadeTween(280)),
-                            exit = if (entry != null) ExitTransition.None else fadeOut(SonaraMotion.fadeTween(280)),
-                            modifier = Modifier.fillMaxSize()) {
-                            if (isTop) {
-                                // Publish this page's transition state for the r11
-                                // draw gates and the glass freeze; this item is the
-                                // only composition that can see the transition.
-                                val motion = transition.isRunning || closingIndex == index || backState.isSwiping
-                                if (stackTopMotion != motion) stackTopMotion = motion
+                        // r16: plain stack pages (no seamless entry, not the
+                        // lyric-share sheet) no longer borrow AnimatedVisibility's
+                        // MutableTransitionState machine for the r15 fade. On
+                        // device (r15) that path re-ran the full 280ms fade
+                        // in/out in a loop — settings and search alternated with
+                        // the page beneath for several cycles before settling.
+                        // The item now owns its alpha in an Animatable: exactly
+                        // one 0→1 run per stack entry, one 1→0 run when
+                        // dismissPage marks the page closing (its 300ms removal
+                        // delay still covers the 280ms fade-out). The visual
+                        // spec is unchanged — a plain crossfade and nothing
+                        // else: no slide, no scale, no card corners/shadow, no
+                        // under-page parallax or dim; opacity stays on the
+                        // fadeTween caliber (r12: transparency is never
+                        // sprung), 280ms both ways.
+                        val plainFade = entry == null && stackPage != "lyricShare"
+                        val fadeAlpha = remember { Animatable(0f) }
+                        if (plainFade) {
+                            LaunchedEffect(Unit) {
+                                fadeAlpha.animateTo(1f, SonaraMotion.fadeTween(280))
                             }
+                            LaunchedEffect(closingIndex == index) {
+                                if (closingIndex == index) fadeAlpha.animateTo(0f, SonaraMotion.fadeTween(280))
+                            }
+                            if (isTop) {
+                                // Publish motion for the r11 draw gates and the
+                                // glass freeze from an effect, not from inside
+                                // the page's composition: the old in-composition
+                                // write fed shell recompositions back into the
+                                // item while its transition was live.
+                                LaunchedEffect(fadeAlpha) {
+                                    snapshotFlow {
+                                        (fadeAlpha.value > .001f && fadeAlpha.value < .999f) ||
+                                            closingIndex == index || backState.isSwiping
+                                    }.collect { motion ->
+                                        if (stackTopMotion != motion) stackTopMotion = motion
+                                    }
+                                }
+                            }
+                        }
+                        val pageContent: @Composable () -> Unit = {
                             Box(Modifier.fillMaxSize().graphicsLayer {
+                                if (plainFade) alpha = fadeAlpha.value
                                 // Draw-phase blur: per-frame radius changes must not recompose
                                 // the page (recomposition re-records its glass backdrop).
                                 val radius = coveredBlurState.value.dp.toPx()
@@ -616,6 +641,28 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                 SeamlessPageFrame(entry) {
                                     DetailPage(stackPage, model, if (isTop) dismissPage else ({}), open, isActive = isTop && closingIndex != index, onEnterOobe = onEnterOobe, requestPermission = requestPermission)
                                 }
+                            }
+                        }
+                        if (plainFade) {
+                            pageContent()
+                        } else {
+                            val visible = remember { MutableTransitionState(false).apply { targetState = true } }
+                            if (closingIndex == index) visible.targetState = false
+                            AnimatedVisibility(visibleState = visible,
+                                // Seamless entries and the lyric-share sheet run
+                                // their own transition engines; this shell only
+                                // holds the composition for the stack lifetime.
+                                enter = if (entry != null || seamlessLyricEntry) EnterTransition.None else fadeIn(SonaraMotion.fadeTween(280)),
+                                exit = if (entry != null) ExitTransition.None else fadeOut(SonaraMotion.fadeTween(280)),
+                                modifier = Modifier.fillMaxSize()) {
+                                if (isTop) {
+                                    // Publish this page's transition state for the r11
+                                    // draw gates and the glass freeze; this item is the
+                                    // only composition that can see the transition.
+                                    val motion = transition.isRunning || closingIndex == index || backState.isSwiping
+                                    if (stackTopMotion != motion) stackTopMotion = motion
+                                }
+                                pageContent()
                             }
                         }
                     }
@@ -1266,7 +1313,18 @@ internal fun AuraBottomBar(selected: MutableIntState, model: AuraViewModel, back
     val allLabels = mapOf(0 to tr("home", "首页"), 1 to tr("mine", "我的"), 3 to tr("search", "搜索"))
     val labels = tabIds.map { allLabels.getValue(it) }
     val navSelected = remember { mutableIntStateOf(0) }
-    navSelected.intValue = tabIds.indexOf(selected.intValue).coerceAtLeast(0)
+    // r16: tapping 搜索 moves the host bar's selection pill imperatively (its
+    // drag animation) without ever changing `selected`, so after returning
+    // from the search page the pill stayed parked on 搜索 — navSelected's
+    // value never changed, and the bar only re-syncs its pill when that value
+    // changes. Track the search pick explicitly: navSelected follows it while
+    // the search page is up, and flips back to the real tab once the bar has
+    // settled at the base layer, which re-syncs the pill to the actual tab.
+    var searchPicked by remember { mutableStateOf(false) }
+    val atBase = secondaryProgress < .01f
+    LaunchedEffect(atBase) { if (atBase) searchPicked = false }
+    navSelected.intValue = if (searchPicked) tabIds.indexOf(3).coerceAtLeast(0)
+        else tabIds.indexOf(selected.intValue).coerceAtLeast(0)
     BoxWithConstraints(Modifier.offset(y = -settings.navigationOffsetDp.dp).then(modifier).fillMaxWidth().height(100.dp + navInset)) {
         val barWidth = com.sonara.app.ui.player.PlayerNavigationGeometry.bodyWidth(maxWidth)
         val widthFactor = barWidth.value / (maxWidth.value * .53f * .82f)
@@ -1285,7 +1343,8 @@ internal fun AuraBottomBar(selected: MutableIntState, model: AuraViewModel, back
         }) {
             CustomNavigation(view, tabs = labels.mapIndexed { index, label -> HostTab(label, "aura.${tabIds[index]}") {
                 if (secondaryProgress < .01f) {
-                    if (tabIds[index] == 3) onSearch() else selected.intValue = tabIds[index]
+                    if (tabIds[index] == 3) { searchPicked = true; onSearch() }
+                    else { searchPicked = false; selected.intValue = tabIds[index] }
                 }
             } }, selectedIndex = navSelected, blurRadius = 18, labelMode = settings.labels,
                 navigationStyle = navigationStyle, advancedMaterial = LocalAdvancedMaterialEnabled.current, colorMode = settings.theme,
