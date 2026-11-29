@@ -223,7 +223,7 @@ class AuraSettings(context: Context) {
         return Appearance(
             navigation = prefs.getString("navigation", "hyper_os_floating")!!,
             navigationOffsetDp = prefs.getInt("navigationOffsetDp", 0).coerceIn(NAVIGATION_OFFSET_DP_RANGE),
-            labels = prefs.getString("labels", "icon_and_text")!!,
+            labels = prefs.getString("labels", "icon_only")!!,
             predictive = prefs.getBoolean("predictive", true),
             maxBackProgress = prefs.getFloat("backMaximum", .9f).coerceIn(.1f, 1f),
             theme = prefs.getString("theme", "system")!!,

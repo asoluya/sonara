@@ -76,46 +76,56 @@ private fun loginErrorText(e: Exception, generic: String): String = when {
  */
 @Composable
 internal fun KugouLoginDialog(model: AuraViewModel, onDismiss: () -> Unit) {
-    var mode by remember { mutableStateOf(KugouLoginMode.QR) }
     val onSuccess: (CloudAccount) -> Unit = { account ->
         model.onKugouLoginSuccess(account)
         onDismiss()
     }
     WindowDialog(show = true, onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = tr("kugou_login_title", "酷狗音乐登录"),
-                style = MiuixTheme.textStyles.title4,
-                fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KugouModeTab(tr("kugou_mode_qr", "扫码"), mode == KugouLoginMode.QR, Modifier.weight(1f)) {
-                    mode = KugouLoginMode.QR
-                }
-                KugouModeTab(tr("kugou_mode_captcha", "短信"), mode == KugouLoginMode.CAPTCHA, Modifier.weight(1f)) {
-                    mode = KugouLoginMode.CAPTCHA
-                }
-                KugouModeTab(tr("kugou_mode_qq", "QQ"), mode == KugouLoginMode.QQ, Modifier.weight(1f)) {
-                    mode = KugouLoginMode.QQ
-                }
-                KugouModeTab(tr("kugou_mode_wx", "微信"), mode == KugouLoginMode.WX, Modifier.weight(1f)) {
-                    mode = KugouLoginMode.WX
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            when (mode) {
-                KugouLoginMode.QR -> KugouAppQrPane(model, onSuccess)
-                KugouLoginMode.CAPTCHA -> KugouCaptchaPane(model, onSuccess)
-                KugouLoginMode.QQ -> KugouQqQrPane(model, onSuccess)
-                KugouLoginMode.WX -> KugouWxQrPane(model, onSuccess)
-            }
+            KugouLoginContent(model, onSuccess)
             Spacer(Modifier.height(16.dp))
             GlassDialogButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
                 Text(tr("cancel", "取消"))
             }
         }
+    }
+}
+
+/**
+ * The tabbed login body (title, mode tabs, panes) without any dialog chrome,
+ * so hosts that cannot show a [WindowDialog] (the OOBE flow lives outside the
+ * main shell's popup host) can embed it as a regular page instead.
+ */
+@Composable
+internal fun KugouLoginContent(model: AuraViewModel, onSuccess: (CloudAccount) -> Unit) {
+    var mode by remember { mutableStateOf(KugouLoginMode.QR) }
+    Text(
+        text = tr("kugou_login_title", "酷狗音乐登录"),
+        style = MiuixTheme.textStyles.title4,
+        fontWeight = FontWeight.SemiBold,
+        color = MiuixTheme.colorScheme.onSurface,
+    )
+    Spacer(Modifier.height(12.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        KugouModeTab(tr("kugou_mode_qr", "扫码"), mode == KugouLoginMode.QR, Modifier.weight(1f)) {
+            mode = KugouLoginMode.QR
+        }
+        KugouModeTab(tr("kugou_mode_captcha", "短信"), mode == KugouLoginMode.CAPTCHA, Modifier.weight(1f)) {
+            mode = KugouLoginMode.CAPTCHA
+        }
+        KugouModeTab(tr("kugou_mode_qq", "QQ"), mode == KugouLoginMode.QQ, Modifier.weight(1f)) {
+            mode = KugouLoginMode.QQ
+        }
+        KugouModeTab(tr("kugou_mode_wx", "微信"), mode == KugouLoginMode.WX, Modifier.weight(1f)) {
+            mode = KugouLoginMode.WX
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    when (mode) {
+        KugouLoginMode.QR -> KugouAppQrPane(model, onSuccess)
+        KugouLoginMode.CAPTCHA -> KugouCaptchaPane(model, onSuccess)
+        KugouLoginMode.QQ -> KugouQqQrPane(model, onSuccess)
+        KugouLoginMode.WX -> KugouWxQrPane(model, onSuccess)
     }
 }
 

@@ -717,10 +717,14 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             }.orEmpty()
             // The Kugou server exposes no per-quality detail catalogue: every
             // StreamQuality level can be requested and the resolver falls back
-            // when a level is unavailable. Details describe the live stream.
+            // when a level is unavailable. Offer the full ladder in the menu;
+            // only the live stream's level carries measured details.
             if (current?.key == song.key) {
-                qualityDetails = streamFallback
                 availableQualities = com.sonara.app.playback.StreamQuality.entries
+                qualityDetails = availableQualities.map { level ->
+                    streamFallback.firstOrNull { it.quality == level }
+                        ?: com.sonara.app.playback.CloudQuality(level, com.sonara.app.playback.AudioDetails())
+                }
             }
             qualityLoading = false
         }

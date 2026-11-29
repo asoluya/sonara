@@ -350,6 +350,15 @@ private fun LazyListScope.cloudGeneralItems(model: AuraViewModel) {
                 tr("quality_lossless", "无损"),
                 tr("cellular_quality_follow", "跟随默认音质"),
             )
+            val defaultQualityOptions = com.sonara.app.playback.StreamQuality.entries
+            GlassDropdownPreference(
+                title = tr("default_quality", "默认音质"),
+                items = defaultQualityOptions.map { com.sonara.app.ui.player.qualityName(it) },
+                selectedIndex = defaultQualityOptions.indexOf(model.cloudQuality).coerceAtLeast(0),
+                backdrop = LocalToolbarBackdrop.current,
+            ) { index ->
+                model.changeCloudQuality(defaultQualityOptions[index])
+            }
             GlassDropdownPreference(
                 title = tr("cellular_quality", "移动网络音质"),
                 items = cellularLabels,

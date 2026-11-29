@@ -40,10 +40,10 @@ enum class LabelMode(val preferenceValue: String, val displayName: String) {
     TEXT_ONLY("text_only", "仅文本");
 
     companion object {
-        const val DEFAULT_VALUE = "icon_and_text"
+        const val DEFAULT_VALUE = "icon_only"
 
         @JvmStatic
         fun fromPreference(value: String?): LabelMode =
-            entries.firstOrNull { it.preferenceValue == value } ?: ICON_AND_TEXT
+            entries.firstOrNull { it.preferenceValue == value } ?: ICON_ONLY
     }
 }

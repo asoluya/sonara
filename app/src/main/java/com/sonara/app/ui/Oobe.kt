@@ -549,6 +549,13 @@ private fun OobePreparationPage(
         }
     }
 
+    if (showKugouLogin) {
+        // The OOBE flow lives outside the main shell's popup host, so a
+        // WindowDialog never appears here; show the login as a full page.
+        OobeKugouLoginPage(model) { showKugouLogin = false }
+        return
+    }
+
     AppPage(
         title = "",
         onBack = back,
@@ -629,7 +636,26 @@ private fun OobePreparationPage(
             item { OobeLanguageCard(model) }
         }
     }
-    if (showKugouLogin) KugouLoginDialog(model) { showKugouLogin = false }
+}
+
+@Composable
+private fun OobeKugouLoginPage(model: AuraViewModel, back: () -> Unit) {
+    AppPage(
+        title = "",
+        onBack = back,
+        navigationIcon = { OobeBackButton(back) },
+        compactTopBar = true,
+    ) { padding, _ ->
+        Column(
+            pageContentModifier()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            KugouLoginContent(model) { back() }
+        }
+    }
 }
 
 private fun hasPermission(context: Context, permission: String): Boolean =
