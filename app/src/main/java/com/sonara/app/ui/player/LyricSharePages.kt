@@ -561,7 +561,7 @@ internal fun LyricShareRoute(model: AuraViewModel, onBack: () -> Unit, isActive:
                 val previewFamily = draftFontFamily
                 if (previewFamily != null) {
                     Text(
-                        text = song?.title?.ifBlank { "Aura Player" } ?: "Aura Player",
+                        text = song?.title?.ifBlank { "Sonara" } ?: "Sonara",
                         color = MiuixTheme.colorScheme.onSurface,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,

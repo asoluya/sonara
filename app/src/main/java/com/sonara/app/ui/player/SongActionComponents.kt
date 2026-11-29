@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sonara.app.AuraViewModel
 import com.sonara.app.data.Song
-import com.sonara.app.data.isQq
 import com.sonara.app.data.qqMid
 import com.sonara.app.download.MusicDownloads
 import com.sonara.app.playback.*
@@ -258,69 +257,3 @@ internal fun SheetDropdown(
     })
 }
 
-/** The clicked song owns its request and confirmation, independently of playback. */
-@Composable
-internal fun SongDownloadPreference(
-    model: AuraViewModel,
-    song: Song,
-    active: Boolean,
-    backdrop: Backdrop?,
-    expressive: PlayerExpressiveColors? = null,
-    position: SheetItemPosition = SheetItemPosition.SINGLE,
-) {
-    val context = LocalContext.current
-    var levels by remember(song.key) { mutableStateOf<List<CloudQuality>>(emptyList()) }
-    var loading by remember(song.key) { mutableStateOf(true) }
-    var failed by remember(song.key) { mutableStateOf(false) }
-    var retry by remember(song.key) { mutableIntStateOf(0) }
-    var selected by remember(song.key) { mutableStateOf<CloudQuality?>(null) }
-    var downloadFailed by remember(song.key) { mutableStateOf(false) }
-    // Reading completed-download preferences invalidates both the menu and confirmation.
-    val downloadRevision = remember { mutableIntStateOf(0) }
-    DisposableEffect(context) {
-        val prefs = MusicDownloads.completedPreferences(context)
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> downloadRevision.intValue++ }
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-    LaunchedEffect(active, song.key, retry) {
-        if (!active || !song.cloud) return@LaunchedEffect
-        loading = true; failed = false
-        try {
-            levels = if (song.isQq) model.app.qq.qualityDetails(song.qqMid()) else model.app.api.qualityDetails(song.id)
-        }
-        catch (e: CancellationException) { throw e }
-        catch (_: Exception) { failed = true }
-        finally { loading = false }
-    }
-    val actual = if (model.current?.key == song.key) streamQuality(model.streamInfo) else streamQuality(PlaybackStreams.forSong(song))
-    val options = (levels + listOfNotNull(actual)).distinctBy { it.quality }
-    val revision = downloadRevision.intValue
-    fun downloaded(quality: StreamQuality) = MusicDownloads.isDownloaded(context, song, quality)
-    val current = options.firstOrNull { it.quality == model.quality } ?: options.lastOrNull()
-    fun label(value: CloudQuality) = (if (downloaded(value.quality)) tr("downloaded", "已下载") + " · " else "") + cloudDownloadText(value, song)
-    SheetDropdown(MiuixIcons.Regular.Download, tr("download", "下载"),
-        current?.let(::label) ?: if (loading) tr("loading", "加载中…") else tr("select_quality", "选择音质"), backdrop,
-        DropdownEntry(buildList {
-            addAll(qualityDropdownItems(options, current?.quality ?: model.quality, ::label) {
-                selected = it; downloadFailed = false
-            })
-            if (loading && isEmpty()) add(DropdownItem(tr("loading", "加载中…"), enabled = false))
-            if (failed || !loading && options.isEmpty()) add(DropdownItem(tr("quality_retry", "获取音质失败，点击重试"), onClick = { retry++ }))
-        }), expressive = expressive, position = position)
-    val choice = selected
-    WindowDialog(choice != null,
-        title = (if (choice != null && downloaded(choice.quality)) tr("download_again", "是否再次下载") else tr("download_confirm", "即将下载")) + " ${song.title}",
-        titleTextAlign = TextAlign.Start, summaryTextAlign = TextAlign.Start,
-        summary = if (downloadFailed) tr("download_unavailable", "下载失败，此音质可能需要会员或购买，请选择其他音质重试") else choice?.let { cloudDownloadText(it, song) },
-        onDismissRequest = { if (!model.downloadBusy) selected = null }) {
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlassDialogButton({ selected = null }, Modifier.weight(1f), enabled = !model.downloadBusy) { Text(tr("cancel", "取消")) }
-            GlassDialogButton({ if (choice != null) model.download(song, choice.quality) {
-                if (it) selected = null else downloadFailed = true
-            } }, Modifier.weight(1f), enabled = !model.downloadBusy && choice != null, colors = ButtonDefaults.buttonColorsPrimary()) {
-                Text(if (model.downloadBusy) tr("preparing_download", "正在准备…") else tr("download", "下载"))
-            }
-        }
-    }
-}

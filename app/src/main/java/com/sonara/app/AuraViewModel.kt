@@ -26,19 +26,7 @@ import kotlinx.coroutines.flow.*
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 
-internal const val HEARTBEAT_PLAYBACK_MODE = 3
-internal const val ROAMING_PLAYBACK_MODE = 4
-
 class AuraViewModel(application: Application) : AndroidViewModel(application) {
-    private data class HeartbeatQueue(
-        val items: List<MediaItem>, val index: Int, val positionMs: Long, val content: CloudPlaylistContent?,
-    )
-
-    private companion object {
-        var originalHeartbeatQueue: HeartbeatQueue? = null
-        var roamingModeActive: Boolean = false
-        var lastExitedRoamingAtMs: Long = 0L
-    }
 
     val app = application as AuraApplication
     val settings get() = app.settings
@@ -46,10 +34,6 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     val songSort = SongSortSettings(application)
     val playlistSort = PlaylistSortSettings(application)
     var sortedSongs by mutableStateOf<List<Song>>(emptyList()); private set
-    var roamingPreviewSong by mutableStateOf<Song?>(null); private set
-    private var roamingBatch: List<Song> = emptyList()
-    private var roamingRefreshJob: Job? = null
-    private var roamingLoadMoreJob: Job? = null
     private var sortJob: Job? = null
     fun sortSongs(order: SongSort) { songSort.update(order); updateSortedSongs() }
     fun playlistSortOrder(collectionKey: String): SongSort = playlistSort.orderFor(collectionKey)
@@ -67,64 +51,17 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     var scanning by mutableStateOf(false); private set
     var hasPermission by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
-    var account by mutableStateOf<CloudAccount?>(null); private set
-    var savedAccounts by mutableStateOf<List<StoredCloudAccount>>(emptyList()); private set
-    var cloudPlaylists by mutableStateOf<List<CloudPlaylist>>(emptyList()); private set
-    var cloudPlaylistsLoading by mutableStateOf(false); private set
-    var cloudPlaylistsFailed by mutableStateOf(false); private set
-    var cloudPlaylistsHasMore by mutableStateOf(false); private set
-    var cloudHomeItems by mutableStateOf<List<CloudHomeItem>>(emptyList()); private set
-    var cloudDiscoverAlbums by mutableStateOf<List<CloudHomeItem>>(emptyList()); private set
-    var cloudDiscoverAlbumsRefreshing by mutableStateOf(false); private set
-    var cloudHomeCharts by mutableStateOf<List<NeteaseChartItem>>(NeteaseChartCatalog.defaultHomeItems()); private set
-    var cloudChartsByGroup by mutableStateOf<Map<NeteaseChartGroup, List<NeteaseChartItem>>>(NeteaseChartCatalog.defaultGroupedItems()); private set
-    var cloudChartsLoading by mutableStateOf(false); private set
-    var cloudChartsFailed by mutableStateOf(false); private set
-    var cloudRecommendedPlaylists by mutableStateOf<List<CloudHomeItem>>(emptyList()); private set
-    var cloudFollowedAlbums by mutableStateOf<List<CloudHomeItem>>(emptyList()); private set
-    var cloudHomeLoading by mutableStateOf(false); private set
-    var cloudHomeFailed by mutableStateOf(false); private set
-    var cloudRecentSongs by mutableStateOf<List<Song>>(emptyList()); private set
-    var cloudRankPreviewSongs by mutableStateOf<List<Song>>(emptyList()); private set
-    var cloudDailySongs by mutableStateOf<List<Song>>(emptyList()); private set
-    var cloudPublicBanners by mutableStateOf<List<CloudHomeItem>>(emptyList()); private set
-    var heartbeatLoading by mutableStateOf(false); private set
-    var listeningRankWeek by mutableStateOf(false); private set
-    private var cloudHomeJob: Job? = null
-    private var cloudChartsJob: Job? = null
-    private var cloudChartsHydrated = false
-    private var cloudHomePlayJob: Job? = null
-    private var dailySongsJob: Deferred<List<Song>?>? = null
-    private var dailySongsUserId: Long? = null
-    private var cloudHomeUserId: Long? = null
-    private var cloudHomeLoadedAtMs: Long = 0L
-    private var cloudRecommendedSinglesCache: List<Song> = emptyList()
-    private var cloudRecommendedSinglesUserId: Long? = null
-    private var rankPreviewJob: Job? = null
-    private var heartbeatJob: Job? = null
-    private var tasteProfile: NeteaseTasteProfile? = null
-    private var tasteProfileJob: Deferred<NeteaseTasteProfile?>? = null
-    private var tasteProfileKey: Pair<Int, Long>? = null
-    private var tasteProfileStoreRevision: Int = -1
-    private var discoverAlbumsJob: Job? = null
-    private var cloudPlaylistOffset = 0
-    private var cloudPlaylistRetryReset = false
-    private var cloudPlaylistRetryRefresh = false
-    private var cloudPlaylistJob: Job? = null
     var cloudCollection by mutableStateOf<CloudPlaylistContent?>(null); private set
     private val cloudContents = linkedMapOf<Long, CloudPlaylistContent>()
     private var cloudQueue: CloudPlaylistContent? = null
     var cloudBusy by mutableStateOf(false); private set
-    var loginMessage by mutableStateOf(""); private set
-    var smsRemaining by mutableIntStateOf(0); private set
     var current by mutableStateOf<Song?>(null); private set
     var playing by mutableStateOf(false); private set
     var playbackRequested by mutableStateOf(false); private set
     val playbackPreferences = com.sonara.app.playback.PlaybackPreferences(application)
-    var neteaseQuality by mutableStateOf(playbackPreferences.neteaseQuality); private set
-    var qqQuality by mutableStateOf(playbackPreferences.qqQuality); private set
+    var cloudQuality by mutableStateOf(playbackPreferences.cloudQuality); private set
     val quality: com.sonara.app.playback.StreamQuality
-        get() = if (current?.isQq == true) qqQuality else neteaseQuality
+        get() = cloudQuality
     var cellularQuality by mutableStateOf(playbackPreferences.cellularQuality); private set
     var wifiOnlyMotionCover by mutableStateOf(playbackPreferences.wifiOnlyMotionCover); private set
     var audioCacheMaxMb by mutableIntStateOf(playbackPreferences.audioCacheMaxMb); private set
@@ -192,117 +129,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     var searchHits by mutableStateOf<List<MusicSearchHit>>(emptyList()); private set
     private val queries = MutableStateFlow(MusicSearchRequest())
     private var searchRevision = 0
-    var cloudLikedIds by mutableStateOf<Set<Long>>(emptySet()); private set
-    var cloudLikesReady by mutableStateOf(false); private set
-    private var likesJob: Job? = null
-    private val liking = mutableSetOf<Long>()
-    var followedArtistStates by mutableStateOf<Map<Long, Boolean>>(emptyMap()); private set
-    private val followingArtists = mutableSetOf<Long>()
-    var subscribedAlbums by mutableStateOf<List<CatalogAlbum>>(emptyList()); private set
-    var subscribedAlbumStates by mutableStateOf<Map<String, Boolean>>(emptyMap()); private set
-    private val subscribingAlbums = mutableSetOf<String>()
-    var subscribedAlbumsLoading by mutableStateOf(false); private set
-    var subscribedAlbumsFailed by mutableStateOf(false); private set
-    var subscribedAlbumsHasMore by mutableStateOf(false); private set
-    private var subscribedAlbumOffset = 0
-    private var subscribedAlbumJob: Job? = null
-    private val albumTracksCache = object : LinkedHashMap<Long, List<Song>>(128, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, List<Song>>?) = size > 256
-    }
-    private val attemptedAlbumTrackIds = mutableSetOf<Long>()
     private var cloudGeneration = 0
     val cloudEnabled get() = !settings.value.cloudDisabled
-    var qqAccount by mutableStateOf<CloudAccount?>(null); private set
-    var savedQqAccounts by mutableStateOf<List<StoredCloudAccount>>(emptyList()); private set
-    var qqPlaylists by mutableStateOf<List<CloudPlaylist>>(emptyList()); private set
-    var qqRecommended by mutableStateOf<List<CloudPlaylist>>(emptyList()); private set
-    var qqLoading by mutableStateOf(false); private set
-    var qqBusy by mutableStateOf(false); private set
-    var qqFailed by mutableStateOf(false); private set
-    var qqMessage by mutableStateOf(""); private set
-    private var qqJob: Job? = null
-    private var qqAccountJob: Job? = null
-    private var qqGeneration = 0
-    fun refreshQq() {
-        if (!cloudEnabled || qqLoading) return
-        val generation = qqGeneration
-        val api = qqApiSnapshot()
-        qqLoading = true; qqFailed = false
-        qqJob = viewModelScope.launch {
-            try {
-                val hasUser = qqAccount != null || app.qq.userUin().isNotBlank() || app.qqCookie.isNotBlank()
-                val mine = async { if (hasUser) runCatching { api.playlists().items }.getOrNull() else emptyList() }
-                val rec = async { runCatching { api.recommendedPlaylists() }.getOrNull() }
-                val mineList = mine.await(); val recList = rec.await()
-                ensureActive()
-                if (generation != qqGeneration) return@launch
-                if (mineList == null && recList == null) { qqFailed = true; qqMessage = tr("qq_request_failed", "QQ音乐请求失败，请检查网络或服务地址") }
-                else { qqPlaylists = mineList.orEmpty(); qqRecommended = recList.orEmpty() }
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (generation == qqGeneration) qqFailed = true }
-            finally { if (generation == qqGeneration) qqLoading = false }
-        }
-    }
-    fun completeQqOfficialLogin(sessionCookie: String, onSuccess: () -> Unit = {}) {
-        if (!cloudEnabled || qqBusy) return
-        qqAccountJob?.cancel(); qqJob?.cancel(); qqLoading = false
-        val generation = ++qqGeneration
-        qqBusy = true
-        qqAccountJob = viewModelScope.launch {
-            try {
-                val user = QqMusicApi({ "" }, { "" }, { sessionCookie }).account()
-                ensureActive()
-                if (generation != qqGeneration) return@launch
-                clearQqAccountContent()
-                if (app.qqEndpoint.isNotBlank()) app.useQqOfficialService()
-                app.saveQqAccount(user, sessionCookie)
-                syncSavedQqAccounts()
-                qqAccount = user
-                qqMessage = tr("login_success", "登录成功")
-                refreshQq()
-                onSuccess()
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                if (generation != qqGeneration) return@launch
-                qqMessage = if (e is CloudApiException && e.status == 301) tr("session_expired", "登录已过期，请重新登录")
-                else tr("qq_login_failed", "QQ音乐登录验证失败，请重试")
-            } finally { if (generation == qqGeneration) qqBusy = false }
-        }
-    }
-    fun logoutQq() {
-        resetQqAccountWork()
-        app.clearQqSession()
-        syncSavedQqAccounts()
-        android.webkit.CookieManager.getInstance().removeAllCookies(null)
-        qqAccount = null; qqPlaylists = emptyList()
-        qqMessage = ""
-    }
-    fun useQqOfficialService() {
-        val changed = app.qqEndpoint.isNotBlank()
-        if (changed) resetQqAccountWork()
-        app.useQqOfficialService()
-        syncSavedQqAccounts()
-        if (changed) { qqAccount = null; qqPlaylists = emptyList() }
-        qqMessage = tr("qq_official_mode", "已切换为QQ音乐官方连接")
-        refreshQq()
-    }
-    fun configureQq(endpoint: String, uin: String, cookie: String): Boolean = runCatching {
-        val normalized = endpoint.trim().takeIf { it.isNotEmpty() }?.let { NeteaseApi.normalizeEndpoint(it) }.orEmpty()
-        resetQqAccountWork()
-        app.saveQq(normalized, uin, cookie)
-        syncSavedQqAccounts()
-        qqAccount = null
-        qqMessage = tr("api_saved", "服务地址已保存")
-        if (cookie.isNotBlank() || uin.isNotBlank()) validateQqAccount()
-        refreshQq()
-    }.onFailure { qqMessage = tr("invalid_api", "请输入 HTTPS 地址；自建局域网服务可使用 HTTP") }.isSuccess
 
-    private fun syncSavedQqAccounts() { savedQqAccounts = app.savedQqAccounts() }
 
-    private fun qqApiSnapshot(): QqMusicApi {
-        val endpoint = app.qqEndpoint; val uin = app.qqUin; val cookie = app.qqCookie
-        return QqMusicApi({ endpoint }, { uin }, { cookie })
-    }
 
     // ------------------------------------------------------------ Kugou source
     var kugouAccount by mutableStateOf<CloudAccount?>(null); private set
@@ -385,89 +215,14 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         runKugouAutoCheckIn()
     }
 
-    private fun validateQqAccount() {
-        if (!cloudEnabled) return
-        qqAccountJob?.cancel()
-        val generation = qqGeneration
-        val cookie = app.qqCookie
-        val api = qqApiSnapshot()
-        qqAccountJob = viewModelScope.launch {
-            try {
-                val user = api.account()
-                ensureActive()
-                if (generation != qqGeneration) return@launch
-                if (cookie.isNotBlank()) app.saveQqAccount(user, cookie)
-                syncSavedQqAccounts()
-                qqAccount = user
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                if (generation == qqGeneration && e is CloudApiException && e.status == 301) {
-                    resetQqAccountWork()
-                    app.clearQqSession()
-                    syncSavedQqAccounts()
-                    qqAccount = null
-                    qqMessage = tr("session_expired", "登录已过期，请重新登录")
-                }
-            }
-        }
-    }
 
-    fun switchQqCloudAccount(userId: Long) {
-        if (!cloudEnabled || savedQqAccounts.none { it.userId == userId } ||
-            qqAccount?.userId == userId && app.qqCookie.isNotBlank()) return
-        resetQqAccountWork()
-        qqAccount = app.switchQqAccount(userId)?.toAccount()
-        syncSavedQqAccounts()
-        qqMessage = ""
-        android.webkit.CookieManager.getInstance().removeAllCookies(null)
-        refreshQq()
-        validateQqAccount()
-    }
 
-    fun deleteQqCloudAccount(userId: Long) {
-        val wasActive = app.activeStoredQqAccount()?.userId == userId
-        if (wasActive) resetQqAccountWork()
-        val next = app.removeQqAccount(userId)
-        syncSavedQqAccounts()
-        if (wasActive) {
-            qqAccount = next?.toAccount()
-            android.webkit.CookieManager.getInstance().removeAllCookies(null)
-            qqMessage = if (next == null) tr("logged_out", "已退出登录") else ""
-            refreshQq()
-            if (next != null) validateQqAccount()
-        }
-    }
 
-    private fun resetQqAccountWork() {
-        qqGeneration++
-        qqAccountJob?.cancel(); qqJob?.cancel()
-        qqBusy = false; qqLoading = false; qqFailed = false
-        clearQqAccountContent()
-    }
 
-    private fun clearQqAccountContent() {
-        qqPlaylists = emptyList(); qqRecommended = emptyList()
-        val ids = collectionDestinations.filterValues { it.cloud?.playlist?.provider == PROVIDER_QQ }.keys.toSet()
-        ids.forEach { collectionDestinations.remove(it)?.cloud?.job?.cancel() }
-        cloudContents.filterValues { it.playlist.provider == PROVIDER_QQ }.keys.toList().forEach { cloudContents.remove(it)?.job?.cancel() }
-        if (cloudQueue?.playlist?.provider == PROVIDER_QQ) { cloudQueue?.job?.cancel(); cloudQueue = null }
-        if (activeCollectionId in ids) {
-            val previous = collectionDestinations.maxByOrNull { it.key }?.value
-            collection = previous?.collection; cloudCollection = previous?.cloud; activeCollectionId = previous?.id ?: 0L
-        }
-        controller?.let { player ->
-            if (player.currentMediaItem?.mediaId?.startsWith("cloud:qq:") == true) player.pause()
-            for (index in player.mediaItemCount - 1 downTo 0) {
-                if (player.getMediaItemAt(index).mediaId.startsWith("cloud:qq:")) player.removeMediaItem(index)
-            }
-        }
-        if (searchCloud && settings.value.cloudSearchSource in setOf("qq", "kugou")) submitSearch()
-    }
     /** Pure local mode: stop every cloud job, drop cloud queue entries and forget in-memory cloud state. */
     private fun shutdownCloud() {
-        leaveHeartbeat()
         cloudGeneration++
-        cloudJob?.cancel(); qqGeneration++; qqAccountJob?.cancel(); qqJob?.cancel(); qqLoading = false; qqBusy = false
+        cloudJob?.cancel()
         kugouGeneration++; kugouJob?.cancel(); kugouLoading = false
         queries.value.takeIf { it.cloud }?.let { searchCloud = false; submitSearch() }
         controller?.let { player ->
@@ -478,14 +233,12 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         resetCloudPaging()
-        cloudPlaylists = emptyList(); qqPlaylists = emptyList(); qqRecommended = emptyList(); cloudBusy = false
+        kugouRecommended = emptyList(); kugouRanks = emptyList(); cloudBusy = false
     }
     private var controller: MediaController? = null
     private val knownSongs = mutableMapOf<String, Song>()
     private val artistArtworkCache = mutableStateMapOf<Long, String>()
     private val songArtistCache = mutableMapOf<String, List<SongArtist>>()
-    private val cloudCreditsSongSeeds = mutableMapOf<Long, Song>()
-    private val songCreditsCache = mutableMapOf<Long, SongCreditsData>()
     private val prefetchedArtists = mutableSetOf<Long>()
     private var lastCurrentKey: String? = null
     private val future = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
@@ -505,8 +258,6 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             queue = (0 until player.mediaItemCount).map { songFor(player.getMediaItemAt(it)) }
             queueIndex = player.currentMediaItemIndex
             playbackMode = when {
-                originalHeartbeatQueue != null -> HEARTBEAT_PLAYBACK_MODE
-                roamingModeActive -> ROAMING_PLAYBACK_MODE
                 player.repeatMode == Player.REPEAT_MODE_ONE -> 2
                 player.shuffleModeEnabled -> 1
                 else -> 0
@@ -521,11 +272,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             playbackRequested = player.playWhenReady && player.playbackState != Player.STATE_ENDED
             buffering = player.playbackState == Player.STATE_BUFFERING
             playbackSpeed = player.playbackParameters.speed
-            cloudQueue?.takeIf { originalHeartbeatQueue == null && !roamingModeActive && !it.failed && player.currentMediaItemIndex >= player.mediaItemCount - 5 }
+            cloudQueue?.takeIf { !it.failed && player.currentMediaItemIndex >= player.mediaItemCount - 5 }
                 ?.let { loadCloudSongs(it) }
-            if (roamingModeActive && player.currentMediaItemIndex >= player.mediaItemCount - 2) {
-                loadMoreRoamingSongs(player)
-            }
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             knownSongs[mediaItem?.mediaId]?.let(history::record)
@@ -555,7 +303,6 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         refreshLibrary()
-        restoreAccount()
         refreshKugou()
         runKugouAutoCheckIn()
         refreshDownloadedSongs()
@@ -578,7 +325,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 try {
                     if (request.query.isBlank()) { searchHits = emptyList(); searchResults = emptyList(); searchHasMore = false }
                     else {
-                        val page = if (request.cloud) cloudSearch(request.query, request.category, 0, request.source) else localSearch(request)
+                        val page = if (request.cloud) cloudSearch(request.query, request.category, 0) else localSearch(request)
                         ensureActive()
                         if (request != queries.value) return@collectLatest
                         searchHits = page.items; searchHasMore = page.hasMore; cloudSearchOffset = page.nextOffset
@@ -643,13 +390,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val before = settings.value
         settings.update(transform)
         val after = settings.value
-        if (before.heartbeatEnabled && !after.heartbeatEnabled) leaveHeartbeat()
         if (!before.cloudDisabled && after.cloudDisabled) shutdownCloud()
-        else if (before.cloudDisabled && !after.cloudDisabled) { restoreAccount(); refreshQq(); refreshKugou(); runKugouAutoCheckIn() }
-        if (before.cloudSearchSource != after.cloudSearchSource && searchCloud) {
-            if (after.cloudSearchSource in setOf("qq", "kugou") && searchCategory !in listOf(SearchCategory.ALL, SearchCategory.SONG)) searchCategory = SearchCategory.ALL
-            submitSearch()
-        }
+        else if (before.cloudDisabled && !after.cloudDisabled) { refreshKugou(); runKugouAutoCheckIn() }
         if (before.whitelist != after.whitelist || before.blacklist != after.blacklist || before.filenameBlockRules != after.filenameBlockRules ||
             before.durationFilter != after.durationFilter || before.minimumSeconds != after.minimumSeconds) refreshLibrary(debounce = true)
     }
@@ -810,13 +552,6 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     fun play(queue: List<Song>, start: Int = 0, shuffle: Boolean = false, sourceId: Long = 0L) {
         if (queue.isEmpty()) return
         val player = controller ?: run { error = tr("player_connecting", "播放服务正在连接，请稍后重试"); return }
-        cancelHeartbeat()
-        originalHeartbeatQueue = null
-        roamingModeActive = false
-        lastExitedRoamingAtMs = 0L
-        roamingRefreshJob?.cancel()
-        roamingLoadMoreJob?.cancel()
-        if (playbackMode == HEARTBEAT_PLAYBACK_MODE || playbackMode == ROAMING_PLAYBACK_MODE) playbackMode = 0
         cloudQueue = null
         knownSongs.putAll(queue.associateBy { it.key })
         val items = queue.map { mediaItem(it, sourceId) }
@@ -843,7 +578,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         manualQuality: Boolean = false,
         qualityOverride: com.sonara.app.playback.StreamQuality? = null,
     ): MediaItem {
-        val targetQuality = qualityOverride ?: if (song.isQq) qqQuality else neteaseQuality
+        val targetQuality = qualityOverride ?: cloudQuality
         val uri = if (song.cloud) {
             val base = android.net.Uri.parse(song.uri)
             base.buildUpon().clearQuery().apply {
@@ -883,17 +618,15 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private fun songFor(item: MediaItem): Song = knownSongs.getOrPut(item.mediaId) {
         val md = item.mediaMetadata
         val cloud = item.mediaId.startsWith("cloud:")
-        val isQq = item.mediaId.startsWith("cloud:qq:")
         val isKugou = item.mediaId.startsWith("cloud:kugou:")
         val itemUri = item.localConfiguration?.uri
         val cleanUri = when {
             !cloud -> item.mediaId.removePrefix("local:")
             itemUri != null && itemUri.scheme == "aura" -> itemUri.buildUpon().clearQuery().build().toString()
-            isQq -> "aura://qqmusic/${item.mediaId.removePrefix("cloud:qq:")}"
             isKugou -> "aura://kugou/${item.mediaId.removePrefix("cloud:kugou:")}"
-            else -> "aura://netease/${item.mediaId.removePrefix("cloud:")}"
+            else -> item.mediaId
         }
-        val numericId = item.mediaId.removePrefix("cloud:kugou:").removePrefix("cloud:qq:").removePrefix("cloud:").toLongOrNull()
+        val numericId = item.mediaId.removePrefix("cloud:kugou:").removePrefix("cloud:").toLongOrNull()
             ?: item.mediaId.hashCode().toLong()
         Song(numericId,
             md.title?.toString().orEmpty(), md.artist?.toString().orEmpty(), md.albumTitle?.toString().orEmpty(),
@@ -902,7 +635,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             uri = cleanUri,
             artwork = md.artworkUri?.toString().orEmpty(), cloud = cloud,
             artists = decodeSongArtists(md.extras?.getString("artists")),
-            provider = if (isQq) PROVIDER_QQ else if (isKugou) PROVIDER_KUGOU else "",
+            provider = if (isKugou) PROVIDER_KUGOU else "",
             sourceId = if (isKugou) item.mediaId.removePrefix("cloud:kugou:") else "")
     }
     private fun loadLyrics(song: Song?) {
@@ -954,31 +687,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     } }
     fun cyclePlaybackMode() {
         val player = controller ?: return
-        when {
-            originalHeartbeatQueue != null -> leaveHeartbeat()
-            heartbeatLoading -> cancelHeartbeat().also { setListRepeat(player) }
-            roamingModeActive -> {
-                roamingModeActive = false
-                lastExitedRoamingAtMs = android.os.SystemClock.elapsedRealtime()
-                playbackMode = 0
-                setListRepeat(player)
-            }
-            playbackMode == 0 -> { player.repeatMode = Player.REPEAT_MODE_ALL; player.shuffleModeEnabled = true }
-            playbackMode == 1 -> { player.shuffleModeEnabled = false; player.repeatMode = Player.REPEAT_MODE_ONE }
-            lastExitedRoamingAtMs > 0L && android.os.SystemClock.elapsedRealtime() - lastExitedRoamingAtMs <= 10_000L -> {
-                lastExitedRoamingAtMs = 0L
-                roamingModeActive = true
-                playbackMode = ROAMING_PLAYBACK_MODE
-                setListRepeat(player)
-            }
-            cloudEnabled && settings.value.heartbeatEnabled && account != null && current?.netease == true -> {
-                lastExitedRoamingAtMs = 0L
-                enterHeartbeat(player)
-            }
-            else -> {
-                lastExitedRoamingAtMs = 0L
-                setListRepeat(player)
-            }
+        when (playbackMode) {
+            0 -> { player.repeatMode = Player.REPEAT_MODE_ALL; player.shuffleModeEnabled = true }
+            1 -> { player.shuffleModeEnabled = false; player.repeatMode = Player.REPEAT_MODE_ONE }
+            else -> setListRepeat(player)
         }
     }
 
@@ -1003,51 +715,32 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                         codec = stream.codec, sampleRate = stream.sampleRate, bits = stream.bits, bitrate = stream.bitrate)))
                 }
             }.orEmpty()
-            try {
-                val fetched = if (song.isQq) app.qq.qualityDetails(song.qqMid()) else app.api.qualityDetails(song.id)
-                // The stream endpoint can already have resolved a usable level while
-                // detail returns no catalogue (this is common for guest/DRM tracks).
-                val levels = if (fetched.isNotEmpty()) fetched else streamFallback
-                if (current?.key == song.key) { qualityDetails = levels; availableQualities = levels.map { it.quality } }
+            // The Kugou server exposes no per-quality detail catalogue: every
+            // StreamQuality level can be requested and the resolver falls back
+            // when a level is unavailable. Details describe the live stream.
+            if (current?.key == song.key) {
+                qualityDetails = streamFallback
+                availableQualities = com.sonara.app.playback.StreamQuality.entries
             }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) {
-                if (current?.key == song.key) {
-                    qualityError = true
-                    if (qualityDetails.isEmpty() && streamFallback.isNotEmpty()) {
-                        qualityDetails = streamFallback
-                        availableQualities = streamFallback.map { it.quality }
-                    }
-                }
-            }
-            finally { if (current?.key == song.key) qualityLoading = false }
+            qualityLoading = false
         }
     }
     fun selectQuality(value: com.sonara.app.playback.StreamQuality) {
         val player = controller
         val activeSong = current
-        val activeIsQq = activeSong?.isQq == true
-        val activeDefault = if (activeIsQq) qqQuality else neteaseQuality
         val currentUriQuality = player?.currentMediaItem?.localConfiguration?.uri?.getQueryParameter("quality")
         val actualLevel = streamInfo?.level
         val metered = com.sonara.app.data.NetworkTrafficPolicy.isMetered(app)
         val cappedByCellular = metered && cellularQuality != null && value.ordinal > cellularQuality!!.ordinal
-        val needsReload = activeDefault != value ||
+        val needsReload = cloudQuality != value ||
             (activeSong?.cloud == true && (currentUriQuality != value.level || (actualLevel != null && actualLevel != value.level))) ||
             cappedByCellular
         if (!needsReload) return
-        if (activeIsQq) {
-            qqQuality = value
-            playbackPreferences.qqQuality = value
-        } else {
-            neteaseQuality = value
-            playbackPreferences.neteaseQuality = value
-        }
+        cloudQuality = value
+        playbackPreferences.cloudQuality = value
         if (player == null) return
         activeSong?.let { active ->
-            if (active.isQq) com.sonara.app.playback.PlaybackStreams.qqRecords.remove(active.qqMid())
-            else if (active.isKugou) com.sonara.app.playback.PlaybackStreams.kugouRecords.remove(active.kugouHash().lowercase())
-            else if (active.netease) com.sonara.app.playback.PlaybackStreams.records.remove(active.id)
+            if (active.isKugou) com.sonara.app.playback.PlaybackStreams.kugouRecords.remove(active.kugouHash().lowercase())
             streamInfo = null
         }
         val index = player.currentMediaItemIndex
@@ -1056,33 +749,24 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         // Replace cloud URIs so ExoPlayer resolves the newly requested level, preserving queue/time.
         val items = (0 until player.mediaItemCount).map { i ->
             val itemSong = songFor(player.getMediaItemAt(i))
-            mediaItem(itemSong, manualQuality = itemSong.isQq == activeIsQq, qualityOverride = if (itemSong.isQq == activeIsQq) value else null)
+            mediaItem(itemSong, manualQuality = itemSong.cloud, qualityOverride = if (itemSong.cloud) value else null)
         }
         if (items.isNotEmpty()) { player.setMediaItems(items, index.coerceIn(items.indices), pos); player.prepare(); player.playWhenReady = resume }
     }
-    fun changeNeteaseQuality(value: com.sonara.app.playback.StreamQuality) {
-        if (neteaseQuality == value) return
-        neteaseQuality = value
-        playbackPreferences.neteaseQuality = value
-        applyDefaultQualityToQueue(targetIsQq = false, value = value)
+    fun changeCloudQuality(value: com.sonara.app.playback.StreamQuality) {
+        if (cloudQuality == value) return
+        cloudQuality = value
+        playbackPreferences.cloudQuality = value
+        applyDefaultQualityToQueue(value)
     }
-    fun changeQqQuality(value: com.sonara.app.playback.StreamQuality) {
-        if (qqQuality == value) return
-        qqQuality = value
-        playbackPreferences.qqQuality = value
-        applyDefaultQualityToQueue(targetIsQq = true, value = value)
-    }
-    private fun applyDefaultQualityToQueue(targetIsQq: Boolean, value: com.sonara.app.playback.StreamQuality) {
+    private fun applyDefaultQualityToQueue(value: com.sonara.app.playback.StreamQuality) {
         val player = controller ?: return
         if (player.mediaItemCount == 0) return
         val index = player.currentMediaItemIndex
         val currentSong = player.currentMediaItem?.let(::songFor)
-        val currentMatches = currentSong?.cloud == true && currentSong.isQq == targetIsQq
-        if (currentMatches) {
-            currentSong?.let { active ->
-                if (active.isQq) com.sonara.app.playback.PlaybackStreams.qqRecords.remove(active.qqMid())
-                else if (active.isKugou) com.sonara.app.playback.PlaybackStreams.kugouRecords.remove(active.kugouHash().lowercase())
-                else if (active.netease) com.sonara.app.playback.PlaybackStreams.records.remove(active.id)
+        if (currentSong?.cloud == true) {
+            currentSong.let { active ->
+                if (active.isKugou) com.sonara.app.playback.PlaybackStreams.kugouRecords.remove(active.kugouHash().lowercase())
                 streamInfo = null
             }
             val pos = player.currentPosition
@@ -1094,7 +778,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             for (i in 0 until player.mediaItemCount) {
                 val itemSong = songFor(player.getMediaItemAt(i))
-                if (itemSong.cloud && itemSong.isQq == targetIsQq) {
+                if (itemSong.cloud) {
                     player.replaceMediaItem(i, mediaItem(itemSong, qualityOverride = value))
                 }
             }
@@ -1150,94 +834,21 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         playbackPreferences.sleepDeadline = if (minutes > 0) android.os.SystemClock.elapsedRealtime() + minutes * 60_000L else 0L
         sleepRemaining = if (minutes > 0) minutes * 60_000L else 0L
     }
-    fun download(song: Song, quality: com.sonara.app.playback.StreamQuality, complete: (Boolean) -> Unit) {
-        if (!song.netease || downloadBusy) { if (song.isQq) complete(false); return }
-        downloadBusy = true
-        viewModelScope.launch {
-            try {
-                val source = app.api.downloadSource(song.id, quality)
-                withContext(Dispatchers.IO) { com.sonara.app.download.MusicDownloads.enqueue(app, song, source) }
-                complete(true)
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { complete(false) }
-            finally { downloadBusy = false }
-        }
-    }
-    fun downloadSongs(
-        tracks: List<Song>,
-        quality: com.sonara.app.playback.StreamQuality,
-        complete: (succeeded: Int, failed: Int) -> Unit,
-    ) {
-        val targets = tracks.filter { it.netease }.distinctBy { it.key }
-        if (targets.isEmpty() || downloadBusy) {
-            complete(0, if (targets.isEmpty()) tracks.size else 0)
-            return
-        }
-        downloadBusy = true
-        viewModelScope.launch {
-            var succeeded = 0
-            var failed = 0
-            try {
-                for (song in targets) {
-                    try {
-                        val source = app.api.downloadSource(song.id, quality)
-                        withContext(Dispatchers.IO) { com.sonara.app.download.MusicDownloads.enqueue(app, song, source) }
-                        succeeded++
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        failed++
-                    }
-                }
-                complete(succeeded, failed)
-            } finally {
-                downloadBusy = false
-            }
-        }
-    }
     fun openSongAlbum(song: Song) = openSongCatalog(song, false)
     fun openSongArtist(song: Song) = openSongCatalog(song, true)
     fun openSongArtist(song: Song, artist: SongArtist) {
         if (song.cloud && artist.artwork.isNotBlank()) artistArtworkCache[artist.id] = artist.artwork
         openSongArtist(song.copy(artist = artist.name, artistId = artist.id, artists = listOf(artist)))
     }
-    fun rememberSongForCredits(song: Song) {
-        if (song.cloud && song.id > 0L) cloudCreditsSongSeeds[song.id] = song
-    }
-    fun findCloudSongForCredits(songId: Long): Song? {
-        if (songId <= 0L) return null
-        return cloudCreditsSongSeeds[songId]
-            ?: current?.takeIf { it.cloud && it.id == songId }
-            ?: knownSongs["cloud:$songId"]
-            ?: queue.firstOrNull { it.cloud && it.id == songId }
-            ?: collection?.songs?.firstOrNull { it.cloud && it.id == songId }
-            ?: cloudCollection?.songs?.firstOrNull { it.cloud && it.id == songId }
-            ?: cloudRecentSongs.firstOrNull { it.cloud && it.id == songId }
-            ?: cloudRankPreviewSongs.firstOrNull { it.cloud && it.id == songId }
-    }
-    suspend fun loadSongCredits(songId: Long, forceRefresh: Boolean = false): SongCreditsData {
-        if (!forceRefresh) songCreditsCache[songId]?.let { return it }
-        if (findCloudSongForCredits(songId)?.isQq == true) throw java.io.IOException("UNSUPPORTED")
-        val data = app.api.songCredits(songId, findCloudSongForCredits(songId))
-        songCreditsCache[songId] = data
-        return data
-    }
+    /** Artists for a song: local songs match the local library; cloud songs carry their credits inline. */
     suspend fun resolveSongArtists(song: Song): List<SongArtist> = coroutineScope {
-        val credits = if (song.cloud) songArtistCache[song.key] ?: song.artists.ifEmpty {
-            try { app.api.songArtists(song.id) }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { emptyList() }
-        }.ifEmpty { song.creditedArtists() }.also { if (it.all { artist -> artist.id > 0 }) songArtistCache[song.key] = it }
-        else song.creditedArtists()
+        val credits = song.creditedArtists()
         credits.map { artist -> async {
             if (!song.cloud) {
                 val local = songs.firstOrNull { it.artist.equals(artist.name, ignoreCase = true) }
                 artist.copy(id = local?.artistId ?: artist.id, artwork = local?.artwork.orEmpty())
             } else {
-                val cached = artistArtworkCache[artist.id]
-                val artwork = cached ?: artist.artwork.takeIf(String::isNotBlank) ?: if (artist.id > 0) try {
-                    app.api.artistArtwork(artist.id)
-                } catch (e: CancellationException) { throw e } catch (_: Exception) { "" } else ""
+                val artwork = artistArtworkCache[artist.id] ?: artist.artwork
                 if (artwork.isNotBlank()) {
                     artistArtworkCache[artist.id] = artwork
                     if (prefetchedArtists.add(artist.id)) SingletonImageLoader.get(app).enqueue(
@@ -1256,13 +867,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             val tracks = songs.filter { if (artist) if (id > 0) it.artistId == id else it.creditedArtists().any { credit -> credit.name.equals(title, true) }
                 else if (id > 0) it.albumId == id else it.album == title }
             pushCollection(MusicCollection(nextKey, title, song.artist, tracks, song.artwork), null)
-        } else if (id > 0) {
-            val source = if (artist) "artist" else "album"
-            val artwork = if (artist) artistArtworkCache[id].orEmpty() else song.artwork
-            val content = CloudPlaylistContent(CloudPlaylist(id, title, 0, artwork), source)
-            pushCollection(MusicCollection(nextKey, title, song.artist, emptyList(), artwork), content)
-            loadCloudSongs(content)
         }
+        // Cloud (Kugou) songs have no album/artist catalogue pages in the local server API.
     }
     private fun pushCollection(value: MusicCollection, content: CloudPlaylistContent?) {
         val id = ++collectionSerial
@@ -1274,8 +880,6 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val removed = collectionDestinations.remove(id)
         val cloud = removed?.cloud
         if (cloud != null && collectionDestinations.values.none { it.cloud === cloud }) {
-            cloud.albumsJob?.cancel()
-            cloud.albumTracksJob?.cancel()
             if (cloud !== cloudQueue && cloud.source != "playlist") cloud.job?.cancel()
         }
         val previous = collectionDestinations.maxByOrNull { it.key }?.value
@@ -1283,11 +887,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun openDirectory(value: MusicDirectory) { directory = value }
     fun closeDirectory() { directory = null }
-    private fun contentKey(playlist: CloudPlaylist) = when (playlist.provider) {
-        PROVIDER_QQ -> -playlist.id
-        PROVIDER_KUGOU -> playlist.id + 4_000_000_000_000_000L
-        else -> playlist.id
-    }
+    private fun contentKey(playlist: CloudPlaylist) = playlist.id + 4_000_000_000_000_000L
     fun openCloudPlaylist(playlist: CloudPlaylist) {
         if (!cloudEnabled) return
         val contentKey = contentKey(playlist)
@@ -1303,158 +903,11 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             val old = cloudContents.entries.firstOrNull { it.value !== content && it.value !== cloudQueue } ?: break
             old.value.job?.cancel(); cloudContents.remove(old.key)
         }
-        pushCollection(MusicCollection(when (playlist.provider) {
-            PROVIDER_QQ -> "cloud:qq:${playlist.id}"
-            PROVIDER_KUGOU -> "cloud:kugou:pl:${playlist.id}"
-            else -> "cloud:${playlist.id}"
-        }, playlist.name, "", content.songs, playlist.artwork), content)
+        pushCollection(MusicCollection("cloud:kugou:pl:${playlist.id}", playlist.name, "", content.songs, playlist.artwork), content)
         if (content.songs.isEmpty() && !content.failed) loadCloudSongs(content)
     }
 
-    fun openCloudHomeItem(item: CloudHomeItem) {
-        if (item.actionId <= 0L) return
-        when (item.actionType.ifBlank { item.kind }) {
-            "playlist" -> openCloudPlaylist(CloudPlaylist(item.actionId, item.title, 0, item.artwork))
-            "album" -> openSongAlbum(Song(item.actionId, "", "", item.title, albumId = item.actionId, uri = "", artwork = item.artwork, cloud = true))
-            "artist" -> openSongArtist(Song(item.actionId, "", item.title, "", artistId = item.actionId, uri = "", artwork = item.artwork, cloud = true))
-            "song" -> viewModelScope.launch { runCatching { app.api.songDetail(item.actionId) }.getOrNull()?.let { play(listOf(it)) } }
-        }
-    }
-    fun playCloudHomeItem(item: CloudHomeItem) {
-        if (!cloudEnabled) return
-        when (item.actionType.ifBlank { item.kind }) {
-            "playlist" -> {
-                val playlist = CloudPlaylist(item.actionId, item.title, 0, item.artwork)
-                val key = contentKey(playlist)
-                val cached = cloudContents[key]?.takeIf {
-                    it.songs.isNotEmpty() && !(it.loadedAt > 0 && System.currentTimeMillis() - it.loadedAt > CloudMetadataCache.FRESH_MS)
-                }
-                if (cached != null) {
-                    playCollection(cached.songs, 0, cached)
-                    return
-                }
-                val content = CloudPlaylistContent(playlist)
-                cloudContents[key] = content
-                val generation = cloudGeneration
-                cloudHomePlayJob?.cancel()
-                cloudHomePlayJob = viewModelScope.launch {
-                    try {
-                        val page = app.api.playlistSongs(playlist.id)
-                        ensureActive()
-                        if (generation != cloudGeneration) return@launch
-                        content.songs = page.items
-                        content.offset = page.nextOffset
-                        content.loadedAt = System.currentTimeMillis()
-                        content.hasMore = page.hasMore
-                        page.total?.let { content.total = it }
-                        if (page.total == null) content.total = maxOf(content.total, content.songs.size)
-                        knownSongs.putAll(page.items.associateBy { it.key })
-                        if (page.items.isNotEmpty()) playCollection(page.items, 0, content)
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { if (generation == cloudGeneration) cloudFailure(e) }
-                }
-            }
-            "album" -> {
-                val generation = cloudGeneration
-                cloudHomePlayJob?.cancel()
-                cloudHomePlayJob = viewModelScope.launch {
-                    try {
-                        val catalog = app.api.albumPage(item.actionId)
-                        ensureActive()
-                        if (generation == cloudGeneration && catalog.page.items.isNotEmpty()) play(catalog.page.items, 0)
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { if (generation == cloudGeneration) cloudFailure(e) }
-                }
-            }
-            "song" -> {
-                val generation = cloudGeneration
-                cloudHomePlayJob?.cancel()
-                cloudHomePlayJob = viewModelScope.launch {
-                    runCatching { app.api.songDetail(item.actionId) }.getOrNull()?.let {
-                        if (generation == cloudGeneration) play(listOf(it))
-                    }
-                }
-            }
-        }
-    }
-    fun openCloudChart(chart: NeteaseChartItem, title: String) {
-        if (!cloudEnabled) return
-        val resolvedTitle = title.ifBlank { chart.spec.defaultTitle }
-        when (chart.spec.source) {
-            NeteaseChartSource.PLAYLIST -> {
-                openCloudPlaylist(CloudPlaylist(chart.spec.id, resolvedTitle, 0, chart.artwork))
-            }
-            NeteaseChartSource.STYLE_TAG -> {
-                val playlist = CloudPlaylist(chart.spec.id, resolvedTitle, 0, chart.artwork)
-                val cacheKey = -(1_000_000_000_000L + chart.spec.id)
-                cloudContents[cacheKey]?.let { old ->
-                    if (!old.loading && old.loadedAt > 0 && System.currentTimeMillis() - old.loadedAt > CloudMetadataCache.FRESH_MS) {
-                        cloudContents.remove(cacheKey)
-                    }
-                }
-                val content = cloudContents.getOrPut(cacheKey) { CloudPlaylistContent(playlist, source = "style_chart") }
-                while (cloudContents.size > 8) {
-                    val old = cloudContents.entries.firstOrNull { it.value !== content && it.value !== cloudQueue } ?: break
-                    old.value.job?.cancel(); cloudContents.remove(old.key)
-                }
-                pushCollection(
-                    MusicCollection("cloud:style:${chart.spec.id}", resolvedTitle, "", content.songs, chart.artwork),
-                    content,
-                )
-                if (content.songs.isEmpty() && !content.failed) loadCloudSongs(content)
-            }
-        }
-    }
 
-    fun playCloudChart(chart: NeteaseChartItem, title: String) {
-        if (!cloudEnabled) return
-        val resolvedTitle = title.ifBlank { chart.spec.defaultTitle }
-        when (chart.spec.source) {
-            NeteaseChartSource.PLAYLIST -> {
-                playCloudHomeItem(
-                    CloudHomeItem(
-                        id = chart.spec.id,
-                        title = resolvedTitle,
-                        artwork = chart.artwork,
-                        kind = "playlist",
-                        actionType = "playlist",
-                        actionId = chart.spec.id,
-                    ),
-                )
-            }
-            NeteaseChartSource.STYLE_TAG -> {
-                val playlist = CloudPlaylist(chart.spec.id, resolvedTitle, 0, chart.artwork)
-                val cacheKey = -(1_000_000_000_000L + chart.spec.id)
-                val cached = cloudContents[cacheKey]?.takeIf {
-                    it.songs.isNotEmpty() && !(it.loadedAt > 0 && System.currentTimeMillis() - it.loadedAt > CloudMetadataCache.FRESH_MS)
-                }
-                if (cached != null) {
-                    playCollection(cached.songs, 0, cached)
-                    return
-                }
-                val content = CloudPlaylistContent(playlist, source = "style_chart")
-                cloudContents[cacheKey] = content
-                val generation = cloudGeneration
-                cloudHomePlayJob?.cancel()
-                cloudHomePlayJob = viewModelScope.launch {
-                    try {
-                        val page = app.api.styleChartSongs(chart.spec.id)
-                        ensureActive()
-                        if (generation != cloudGeneration) return@launch
-                        content.songs = page.items
-                        content.offset = page.nextOffset
-                        content.loadedAt = System.currentTimeMillis()
-                        content.hasMore = page.hasMore
-                        page.total?.let { content.total = it }
-                        if (page.total == null) content.total = maxOf(content.total, content.songs.size)
-                        knownSongs.putAll(page.items.associateBy { it.key })
-                        if (page.items.isNotEmpty()) playCollection(page.items, 0, content)
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { if (generation == cloudGeneration) cloudFailure(e) }
-                }
-            }
-        }
-    }
 
     fun loadMoreCloudSongs() { cloudCollection?.let { loadCloudSongs(it) } }
     fun loadMoreCloudSongsFor(content: CloudPlaylistContent) { loadCloudSongs(content) }
@@ -1463,7 +916,6 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         if (old.loading) return
         val content = CloudPlaylistContent(old.playlist, old.source)
         if (old.source == "playlist") cloudContents[contentKey(old.playlist)] = content
-        else if (old.source == "style_chart") cloudContents[-(1_000_000_000_000L + old.playlist.id)] = content
         cloudCollection = content
         collectionDestinations[activeCollectionId]?.cloud = content
         loadCloudSongs(content, refresh = true)
@@ -1471,34 +923,12 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadCloudSongs(content: CloudPlaylistContent, refresh: Boolean = false) {
         if (!cloudEnabled || content.loading || !content.hasMore) return
         val generation = cloudGeneration
-        val rankType = if (listeningRankWeek) 1 else 0
         content.loading = true; content.failed = false
         content.job = viewModelScope.launch {
             try {
-                val catalog = when (content.source) {
-                    "album" -> app.api.albumPage(content.playlist.id)
-                    "artist" -> app.api.artistPage(content.playlist.id, content.offset)
-                    else -> null
-                }
-                val page = catalog?.page ?: when (content.source) {
-                    "rank" -> app.api.listeningRank(content.playlist.id, rankType).let { CloudPage(it, it.size, false, it.size) }
-                    "radio" -> app.api.radioPrograms(content.playlist.id, content.offset)
-                    "style_chart" -> app.api.styleChartSongs(content.playlist.id, content.offset, refresh = refresh)
-                    else -> when (content.playlist.provider) {
-                        PROVIDER_QQ -> app.qq.playlistSongs(content.playlist.id, refresh = refresh)
-                        PROVIDER_KUGOU -> app.kugou.playlistSongs(content.playlist.id, content.offset)
-                        else -> app.api.playlistSongs(content.playlist.id, content.offset, refresh = refresh)
-                    }
-                }
+                val page = app.kugou.playlistSongs(content.playlist.id, content.offset)
                 ensureActive()
                 if (generation != cloudGeneration) return@launch
-                if (content.source == "rank" && rankType == 0) cloudRankPreviewSongs = page.items
-                if (catalog != null) collectionDestinations.values.filter { it.cloud === content }.forEach { destination ->
-                    destination.collection = destination.collection.copy(
-                        title = catalog.title.ifBlank { destination.collection.title }, artwork = catalog.artwork.ifBlank { destination.collection.artwork })
-                    if (destination.id == activeCollectionId) collection = destination.collection
-                }
-                catalog?.info?.let { content.catalog = it }
                 val existing = content.songs.mapTo(hashSetOf()) { it.key }
                 val newSongs = page.items.distinctBy { it.key }.filterNot { it.key in existing }
                 content.songs = content.songs + newSongs
@@ -1508,18 +938,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 page.total?.let { content.total = it }
                 if (page.total == null) content.total = maxOf(content.total, content.songs.size)
                 knownSongs.putAll(newSongs.associateBy { it.key })
-                if (content.source == "album" && page.items.isNotEmpty()) {
-                    albumTracksCache[content.playlist.id] = page.items
-                    val update = mapOf(content.playlist.id to page.items)
-                    collectionDestinations.values.mapNotNull { it.cloud }
-                        .filter { it.source == "artist" }
-                        .distinct()
-                        .forEach { applyAlbumTracksBatch(it, update) }
-                } else if (content.source == "artist" && catalog?.info != null) {
-                    hydrateArtistAlbumTracks(content)
-                }
-                if (originalHeartbeatQueue == null && cloudQueue === content && newSongs.isNotEmpty()) {
-                    val srcId = content.playlist.id.takeIf { content.source in setOf("playlist", "album") } ?: 0L
+                if (cloudQueue === content && newSongs.isNotEmpty()) {
+                    val srcId = content.playlist.id.takeIf { content.source == "playlist" } ?: 0L
                     controller?.addMediaItems(newSongs.map { mediaItem(it, srcId) })
                 }
             } catch (e: CancellationException) { throw e }
@@ -1527,7 +947,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 if (generation == cloudGeneration) { content.failed = true; cloudFailure(e) }
             }
             finally { content.loading = false }
-            // An unavailable slice can be empty despite further IDs being available.
+            // An unavailable slice can be empty despite further pages being available.
             if (!content.failed && content.hasMore && (content.songs.isEmpty() ||
                     cloudQueue === content && queueIndex >= queue.size - 5)) loadCloudSongs(content)
         }
@@ -1547,17 +967,11 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     /** Cloud search uses its own provider preference, independent of the Cloud tab's display. */
-    private suspend fun cloudSearch(query: String, category: SearchCategory, offset: Int, source: String): CloudPage<MusicSearchHit> {
+    /** Cloud search is Kugou-only now; it serves song results (ALL/SONG categories). */
+    private suspend fun cloudSearch(query: String, category: SearchCategory, offset: Int): CloudPage<MusicSearchHit> {
         if (!cloudEnabled) return CloudPage(emptyList(), 0, false)
-        if (source == "kugou") {
-            if (category != SearchCategory.ALL && category != SearchCategory.SONG) return CloudPage(emptyList(), 0, false)
-            return app.kugou.search(query, offset).let { page ->
-                CloudPage(page.items.map { MusicSearchHit(it.id, SearchCategory.SONG, it.title, it.artist, it.artwork, it) }, page.nextOffset, page.hasMore, page.total)
-            }
-        }
-        if (source != "qq") return app.api.searchCategory(query, category, offset)
         if (category != SearchCategory.ALL && category != SearchCategory.SONG) return CloudPage(emptyList(), 0, false)
-        return qqApiSnapshot().search(query, offset).let { page ->
+        return app.kugou.search(query, offset).let { page ->
             CloudPage(page.items.map { MusicSearchHit(it.id, SearchCategory.SONG, it.title, it.artist, it.artwork, it) }, page.nextOffset, page.hasMore, page.total)
         }
     }
@@ -1568,7 +982,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     fun search(query: String) { if (query != searchQuery) { searchQuery = query; submitSearch() } }
     fun changeSearchScope(cloud: Boolean) {
         searchCloud = cloud
-        if (cloud && settings.value.cloudSearchSource in setOf("qq", "kugou") && searchCategory !in listOf(SearchCategory.ALL, SearchCategory.SONG)) searchCategory = SearchCategory.ALL
+        if (cloud && searchCategory !in listOf(SearchCategory.ALL, SearchCategory.SONG)) searchCategory = SearchCategory.ALL
         if (!cloud && searchCategory.apiType > 100) searchCategory = SearchCategory.ALL
         submitSearch()
     }
@@ -1576,7 +990,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private fun submitSearch() {
         searchJob?.cancel(); searchHits = emptyList(); searchResults = emptyList(); searchHasMore = false
         searching = searchQuery.isNotBlank()
-        queries.value = MusicSearchRequest(searchQuery, searchCloud, searchCategory, settings.value.cloudSearchSource, ++searchRevision)
+        queries.value = MusicSearchRequest(searchQuery, searchCloud, searchCategory, "kugou", ++searchRevision)
     }
     fun loadMoreSearch() {
         if (searching || !searchHasMore || !searchCloud) return
@@ -1584,7 +998,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         searchJob = viewModelScope.launch {
             searching = true
             try {
-                val page = cloudSearch(request.query, request.category, cloudSearchOffset, request.source)
+                val page = cloudSearch(request.query, request.category, cloudSearchOffset)
                 if (request == queries.value) {
                     cloudSearchOffset = page.nextOffset; searchHasMore = page.hasMore
                     searchHits = (searchHits + page.items).distinctBy { it.key }
@@ -1601,222 +1015,26 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             SearchCategory.SONG, SearchCategory.LYRICS -> hit.song?.let { song -> play(searchResults, searchResults.indexOf(song)) }
             SearchCategory.ALBUM -> openSongAlbum(hit.song ?: Song(0, "", hit.subtitle, hit.title, hit.id, hit.artistId, uri = "", artwork = hit.artwork, cloud = hit.cloud))
             SearchCategory.ARTIST -> openSongArtist(hit.song ?: Song(0, "", hit.title, "", artistId = hit.id, uri = "", artwork = hit.artwork, cloud = hit.cloud))
-            SearchCategory.VOICE -> viewModelScope.launch { try { app.api.voiceSong(hit.id)?.let { play(listOf(it)) } }
-                catch (e: CancellationException) { throw e } catch (e: Exception) { cloudFailure(e) } }
-            SearchCategory.BLOG -> {
-                val content = CloudPlaylistContent(CloudPlaylist(hit.id, hit.title, 0, hit.artwork), "radio")
-                pushCollection(MusicCollection("cloud:radio:${hit.id}", hit.title, hit.subtitle, emptyList(), hit.artwork), content)
-                loadCloudSongs(content)
-            }
             else -> Unit
         }
     }
-    fun isFavorite(song: Song): Boolean = if (song.netease) song.id in cloudLikedIds else song.key in history.favorites()
-    fun toggleFavorite(song: Song) {
-        if (!song.netease) { history.toggle(song); return }
-        val user = account ?: run { error = tr("login_required", "请先登录网易云音乐"); return }
-        if (!liking.add(song.id)) return
-        val generation = cloudGeneration
-        viewModelScope.launch {
-            try {
-                likesJob?.join()
-                if (generation != cloudGeneration || account?.userId != user.userId) return@launch
-                if (!cloudLikesReady) { cloudLikedIds = app.api.likedSongIds(user.userId); cloudLikesReady = true }
-                if (generation != cloudGeneration || account?.userId != user.userId) return@launch
-                val like = song.id !in cloudLikedIds
-                app.api.likeSong(song.id, like)
-                if (generation != cloudGeneration || account?.userId != user.userId) return@launch
-                cloudLikedIds = if (like) cloudLikedIds + song.id else cloudLikedIds - song.id
-                val liked = cloudPlaylists.firstOrNull { it.specialType == 5 && it.creatorId == user.userId }
-                if (liked != null) {
-                    cloudPlaylists = cloudPlaylists.map { if (it.id == liked.id) it.copy(count = (it.count + if (like) 1 else -1).coerceAtLeast(0)) else it }
-                    cloudContents.remove(liked.id)
-                    collectionDestinations.values.mapNotNull { it.cloud }.filter { it.source == "playlist" && it.playlist.id == liked.id }.distinct().forEach { content ->
-                        content.songs = if (like) (listOf(song) + content.songs).distinctBy { it.key } else content.songs.filterNot { it.id == song.id }
-                        content.total = (content.total + if (like) 1 else -1).coerceAtLeast(0)
-                    }
-                    withContext(Dispatchers.IO) { app.api.invalidatePlaylist(liked.id) }
-                }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if (generation == cloudGeneration) cloudFailure(e) }
-            finally { liking.remove(song.id) }
-        }
-    }
-    fun isArtistFollowed(artistId: Long): Boolean? = followedArtistStates[artistId]
-    suspend fun refreshArtistFollowed(artistId: Long): Boolean? {
-        val user = account ?: return null
-        if (!cloudEnabled || artistId <= 0L) return null
-        val generation = cloudGeneration
-        return try {
-            val followed = app.api.artistFollowed(artistId)
-            if (generation == cloudGeneration && account?.userId == user.userId) {
-                followedArtistStates = followedArtistStates + (artistId to followed)
-                followed
-            } else {
-                null
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-    }
-    fun toggleArtistFollow(artistId: Long, targetFollow: Boolean, onResult: (Boolean) -> Unit = {}) {
-        val user = account ?: run { onResult(false); return }
-        if (!cloudEnabled || artistId <= 0L) { onResult(false); return }
-        if (!followingArtists.add(artistId)) return
-        val generation = cloudGeneration
-        viewModelScope.launch {
-            try {
-                app.api.followArtist(artistId, targetFollow)
-                if (generation != cloudGeneration || account?.userId != user.userId) {
-                    onResult(false)
-                    return@launch
-                }
-                followedArtistStates = followedArtistStates + (artistId to targetFollow)
-                onResult(true)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (generation == cloudGeneration) cloudFailure(e)
-                onResult(false)
-            } finally {
-                followingArtists.remove(artistId)
-            }
-        }
-    }
-    fun addSongToCloudPlaylist(playlist: CloudPlaylist, song: Song, complete: (Boolean) -> Unit = {}) {
-        addSongsToCloudPlaylist(playlist, listOf(song), complete)
-    }
 
-    fun addSongsToCloudPlaylist(playlist: CloudPlaylist, tracks: List<Song>, complete: (Boolean) -> Unit = {}) {
-        val user = account ?: run { complete(false); return }
-        val neteaseSongs = tracks.filter { it.netease && it.id > 0L }.distinctBy { it.key }
-        val songIds = neteaseSongs.map { it.id }.distinct()
-        if (songIds.isEmpty() || playlist.creatorId != user.userId || playlist.specialType == 5) {
-            complete(false)
-            return
-        }
-        val generation = cloudGeneration
-        viewModelScope.launch {
-            try {
-                app.api.addSongsToPlaylist(playlist.id, songIds)
-                if (generation != cloudGeneration) { complete(false); return@launch }
-                cloudContents.remove(contentKey(playlist))
-                collectionDestinations.values.mapNotNull { it.cloud }
-                    .filter { it.source == "playlist" && it.playlist.id == playlist.id }
-                    .distinct()
-                    .forEach { content ->
-                        val existingKeys = content.songs.mapTo(hashSetOf()) { it.key }
-                        val appended = neteaseSongs.filterNot { it.key in existingKeys }
-                        if (appended.isNotEmpty()) {
-                            content.songs = appended + content.songs
-                            content.total += appended.size
-                        }
-                    }
-                cloudPlaylists = cloudPlaylists.map { entry ->
-                    if (entry.id == playlist.id) entry.copy(count = entry.count + songIds.size) else entry
-                }
-                complete(true)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                complete(false)
-            }
-        }
-    }
 
-    fun removeSongsFromCloudPlaylist(playlist: CloudPlaylist, tracks: List<Song>, complete: (Boolean) -> Unit = {}) {
-        val user = account ?: run { complete(false); return }
-        val ownerId = playlist.creatorId.takeIf { it > 0L }
-            ?: cloudPlaylists.firstOrNull { it.id == playlist.id }?.creatorId
-            ?: 0L
-        val songIds = tracks.filter { it.netease && it.id > 0L }.map { it.id }.distinct()
-        if (songIds.isEmpty() || ownerId != user.userId || playlist.provider == PROVIDER_QQ) {
-            complete(false)
-            return
-        }
-        val idSet = songIds.toHashSet()
-        val generation = cloudGeneration
-        viewModelScope.launch {
-            try {
-                app.api.removeSongsFromPlaylist(playlist.id, songIds)
-                if (generation != cloudGeneration) { complete(false); return@launch }
-                cloudContents.remove(contentKey(playlist))
-                collectionDestinations.values.mapNotNull { it.cloud }
-                    .filter { it.source == "playlist" && it.playlist.id == playlist.id }
-                    .distinct()
-                    .forEach { content ->
-                        val before = content.songs.size
-                        content.songs = content.songs.filterNot { it.id in idSet }
-                        val removedCount = (before - content.songs.size).coerceAtLeast(songIds.size)
-                        content.total = (content.total - removedCount).coerceAtLeast(content.songs.size)
-                    }
-                cloudPlaylists = cloudPlaylists.map { entry ->
-                    if (entry.id == playlist.id) entry.copy(count = (entry.count - songIds.size).coerceAtLeast(0)) else entry
-                }
-                if (playlist.specialType == 5) {
-                    cloudLikedIds = cloudLikedIds - idSet
-                }
-                complete(true)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                complete(false)
-            }
-        }
-    }
 
-    fun isOwnedNeteasePlaylist(content: CloudPlaylistContent?): Boolean {
-        val user = account ?: return false
-        if (content == null || content.source != "playlist" || content.playlist.provider == PROVIDER_QQ) return false
-        val ownerId = content.playlist.creatorId.takeIf { it > 0L }
-            ?: cloudPlaylists.firstOrNull { it.id == content.playlist.id }?.creatorId
-            ?: 0L
-        return ownerId == user.userId && ownerId > 0L
-    }
 
-    fun reorderCloudPlaylist(content: CloudPlaylistContent, orderedSongs: List<Song>) {
-        val user = account ?: return
-        if (content.source != "playlist" || content.playlist.provider == PROVIDER_QQ) return
-        val ownerId = content.playlist.creatorId.takeIf { it > 0L }
-            ?: cloudPlaylists.firstOrNull { it.id == content.playlist.id }?.creatorId
-            ?: 0L
-        if (ownerId != user.userId) return
-        val uniqueOrdered = orderedSongs.distinctBy { it.key }
-        val previousSongs = content.songs
-        content.songs = uniqueOrdered
-        cloudContents[contentKey(content.playlist)]?.let { cached ->
-            if (cached !== content) cached.songs = uniqueOrdered
-        }
-        val generation = cloudGeneration
-        viewModelScope.launch {
-            try {
-                val orderedIds = uniqueOrdered.map { it.id }.filter { it > 0L }
-                val allIds = if (!content.hasMore) {
-                    orderedIds
-                } else {
-                    val fullIds = app.api.playlistTrackIds(content.playlist.id)
-                    if (fullIds.isEmpty()) orderedIds
-                    else {
-                        val orderedSet = orderedIds.toHashSet()
-                        orderedIds + fullIds.filterNot { it in orderedSet }
-                    }
-                }
-                app.api.updatePlaylistSongOrder(content.playlist.id, allIds)
-                if (generation != cloudGeneration) return@launch
-                cloudContents.remove(contentKey(content.playlist))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (generation == cloudGeneration) {
-                    content.songs = previousSongs
-                    cloudFailure(e)
-                }
-            }
-        }
-    }
 
+    /** Album favorites are local-only now that the cloud subscribe APIs are gone. */
+    fun toggleAlbumFavorite(
+        collection: MusicCollection,
+        albumId: Long,
+        isQq: Boolean,
+        tracks: List<Song> = emptyList(),
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val target = !isAlbumFavorite(collection.key, albumId, isQq)
+        app.history.setFavoriteAlbum(collection.key, target)
+        onResult(true)
+    }
     fun addSongsToLocalPlaylist(playlistId: String, tracks: List<Song>) {
         val keys = tracks.filter { !it.cloud }.map { it.key }.distinct()
         if (keys.isEmpty()) return
@@ -1849,938 +1067,47 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         })
     }
 
-    suspend fun refreshCloudDailyCollectionNow() {
-        if (!cloudEnabled || account == null) return
-        val generation = cloudGeneration
-        val tracks = fetchCloudDailySongs(refresh = true)
-        if (generation != cloudGeneration) return
-        val artwork = tracks.firstOrNull { it.artwork.isNotBlank() }?.artwork.orEmpty()
-        collectionDestinations.values.filter { it.collection.key == "cloud:daily" }.forEach { destination ->
-            destination.collection = destination.collection.copy(
-                songs = tracks,
-                artwork = artwork.ifBlank { destination.collection.artwork },
-            )
-            if (destination.id == activeCollectionId) collection = destination.collection
-        }
-    }
 
-    fun refreshCloudDailyCollection() {
-        viewModelScope.launch { refreshCloudDailyCollectionNow() }
-    }
-    fun openListeningRank() {
-        val user = account ?: return
-        listeningRankWeek = false
-        val content = CloudPlaylistContent(CloudPlaylist(user.userId, tr("listening_rank", "听歌排行"), 0, ""), "rank")
-        pushCollection(MusicCollection("cloud:rank:${user.userId}", content.playlist.name, "", emptyList(), content.playlist.artwork), content)
-        loadCloudSongs(content)
-    }
-    fun changeListeningRankPeriod(week: Boolean) {
-        if (listeningRankWeek == week) return
-        val old = cloudCollection?.takeIf { it.source == "rank" } ?: return
-        listeningRankWeek = week
-        old.job?.cancel()
-        val content = CloudPlaylistContent(old.playlist, old.source)
-        cloudCollection = content
-        collectionDestinations[activeCollectionId]?.cloud = content
-        loadCloudSongs(content)
-    }
-    private fun cancelHeartbeat() {
-        heartbeatJob?.cancel()
-        heartbeatJob = null
-        heartbeatLoading = false
-    }
-    private fun enterHeartbeat(player: MediaController) {
-        val user = account ?: return
-        val startingItem = player.currentMediaItem ?: return
-        val generation = cloudGeneration
-        heartbeatLoading = true
-        heartbeatJob = viewModelScope.launch {
-            try {
-                var liked = cloudPlaylists.firstOrNull { it.specialType == 5 && it.creatorId == user.userId }
-                if (liked == null) liked = app.api.playlists(user.userId).items.firstOrNull { it.specialType == 5 && it.creatorId == user.userId }
-                val likedIds = if (liked != null) app.api.likedSongIds(user.userId) else emptySet()
-                val seed = current?.id?.takeIf { it in likedIds } ?: likedIds.randomOrNull()
-                if (liked == null || seed == null) {
-                    error = tr("heartbeat_needs_likes", "先收藏几首喜欢的音乐，再试试心动模式")
-                    setListRepeat(player)
-                    return@launch
-                }
-                val tracks = app.api.heartbeatSongs(liked.id, seed)
-                ensureActive()
-                if (generation != cloudGeneration || originalHeartbeatQueue != null || !settings.value.heartbeatEnabled ||
-                    player.currentMediaItem != startingItem || player.repeatMode != Player.REPEAT_MODE_ONE) return@launch
-                if (tracks.isEmpty()) {
-                    error = tr("heartbeat_empty", "暂时没有心动推荐")
-                    setListRepeat(player)
-                    return@launch
-                }
-                originalHeartbeatQueue = HeartbeatQueue(List(player.mediaItemCount, player::getMediaItemAt),
-                    player.currentMediaItemIndex, player.currentPosition.coerceAtLeast(0), cloudQueue)
-                cloudQueue = null
-                playbackMode = HEARTBEAT_PLAYBACK_MODE
-                setListRepeat(player)
-                knownSongs.putAll(tracks.associateBy { it.key })
-                player.setMediaItems(tracks.map(::mediaItem), 0, 0L)
-                player.prepare()
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                if (generation == cloudGeneration) { setListRepeat(player); cloudFailure(e) }
-            }
-            finally {
-                if (generation == cloudGeneration && isActive) { heartbeatJob = null; heartbeatLoading = false }
-            }
-        }
-    }
-    private fun leaveHeartbeat() {
-        cancelHeartbeat()
-        val original = originalHeartbeatQueue ?: return
-        val player = controller ?: return
-        originalHeartbeatQueue = null
-        val content = original.content ?: cloudQueue
-        cloudQueue = content
-        playbackMode = 0
-        setListRepeat(player)
-        val savedIds = original.items.mapTo(hashSetOf()) { it.mediaId }
-        val loadedWhileAway = content?.songs.orEmpty().filter { it.key !in savedIds }.map(::mediaItem)
-        player.setMediaItems(original.items + loadedWhileAway, original.index, original.positionMs)
-        player.prepare()
-    }
-    fun refreshRoamingPreview() {
-        if (!cloudEnabled || account == null) return
-        val generation = cloudGeneration
-        viewModelScope.launch {
-            val songs = cloudSection { app.api.personalFmSongs() }.orEmpty()
-            if (generation != cloudGeneration || songs.isEmpty()) return@launch
-            roamingBatch = songs
-            roamingPreviewSong = songs.firstOrNull()
-        }
-    }
-    fun startRoamingMode() {
-        val player = controller ?: run { error = tr("player_connecting", "播放服务正在连接，请稍后重试"); return }
-        if (!cloudEnabled || account == null) return
-        val generation = cloudGeneration
-        roamingRefreshJob?.cancel()
-        roamingLoadMoreJob?.cancel()
-        viewModelScope.launch {
-            val tracks = roamingBatch.ifEmpty { cloudSection { app.api.personalFmSongs() }.orEmpty() }
-            if (generation != cloudGeneration) return@launch
-            if (tracks.isEmpty()) {
-                error = tr("roaming_empty", "暂时没有漫游推荐")
-                return@launch
-            }
-            cancelHeartbeat()
-            originalHeartbeatQueue = null
-            cloudQueue = null
-            roamingModeActive = true
-            lastExitedRoamingAtMs = 0L
-            playbackMode = ROAMING_PLAYBACK_MODE
-            setListRepeat(player)
-            knownSongs.putAll(tracks.associateBy { it.key })
-            player.setMediaItems(tracks.map(::mediaItem), 0, 0L)
-            player.prepare()
-            player.play()
-            roamingBatch = emptyList()
-            roamingRefreshJob = viewModelScope.launch {
-                delay(30_000L)
-                if (generation == cloudGeneration) {
-                    refreshRoamingPreview()
-                }
-            }
-        }
-    }
-    private fun loadMoreRoamingSongs(player: Player) {
-        if (roamingLoadMoreJob?.isActive == true || !cloudEnabled || account == null) return
-        val generation = cloudGeneration
-        roamingLoadMoreJob = viewModelScope.launch {
-            try {
-                val tracks = cloudSection { app.api.personalFmSongs() }.orEmpty()
-                if (generation != cloudGeneration || !roamingModeActive || tracks.isEmpty()) return@launch
-                val existingIds = (0 until player.mediaItemCount).mapTo(hashSetOf()) { player.getMediaItemAt(it).mediaId }
-                val fresh = tracks.filter { it.key !in existingIds }
-                if (fresh.isNotEmpty()) {
-                    knownSongs.putAll(fresh.associateBy { it.key })
-                    player.addMediaItems(fresh.map(::mediaItem))
-                }
-            } finally {
-                if (generation == cloudGeneration) roamingLoadMoreJob = null
-            }
-        }
-    }
-    fun openCatalogAlbum(album: CatalogAlbum) = openSongAlbum(Song(0, "", album.artist, album.title, album.id, album.artistId, uri = "", artwork = album.artwork, cloud = true))
-    fun loadMoreSubscribedAlbums(reset: Boolean = false) {
-        if (subscribedAlbumsLoading || !reset && !subscribedAlbumsHasMore) return
-        val user = account ?: return
-        val generation = cloudGeneration
-        subscribedAlbumsLoading = true; subscribedAlbumsFailed = false
-        subscribedAlbumJob = viewModelScope.launch {
-            try {
-                val page = app.api.subscribedAlbums(if (reset) 0 else subscribedAlbumOffset)
-                if (generation == cloudGeneration && user.userId == account?.userId) {
-                    subscribedAlbums = ((if (reset) emptyList() else subscribedAlbums) + page.items).distinctBy { it.id }
-                    subscribedAlbumOffset = page.nextOffset; subscribedAlbumsHasMore = page.hasMore
-                }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if (generation == cloudGeneration) { subscribedAlbumsFailed = true; cloudFailure(e) } }
-            finally { if (generation == cloudGeneration) subscribedAlbumsLoading = false }
-        }
-    }
+    fun isFavorite(song: Song): Boolean = song.key in history.favorites()
+    fun toggleFavorite(song: Song) { history.toggle(song) }
     fun isAlbumFavorite(collectionKey: String, albumId: Long, isQq: Boolean): Boolean {
         val rev = app.history.revision
-        subscribedAlbumStates[collectionKey]?.let { return it }
-        if (!isQq && albumId > 0L && subscribedAlbums.any { it.id == albumId }) return true
         return rev >= 0 && collectionKey in app.history.favoriteAlbums()
     }
-    suspend fun refreshAlbumFavorite(collectionKey: String, albumId: Long, isQq: Boolean): Boolean? {
-        if (isQq || albumId <= 0L || !cloudEnabled) return null
-        val user = account ?: return null
-        val generation = cloudGeneration
-        return try {
-            val subscribed = app.api.albumSubscribed(albumId)
-            if (generation == cloudGeneration && account?.userId == user.userId) {
-                subscribedAlbumStates = subscribedAlbumStates + (collectionKey to subscribed)
-                app.history.setFavoriteAlbum(collectionKey, subscribed)
-                subscribed
-            } else {
-                null
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-    }
-    fun toggleAlbumFavorite(
-        collection: MusicCollection,
-        albumId: Long,
-        isQq: Boolean,
-        tracks: List<Song> = emptyList(),
-        onResult: (Boolean) -> Unit = {},
-    ) {
-        val key = collection.key
-        val target = !isAlbumFavorite(key, albumId, isQq)
-        if (!isQq && albumId > 0L && account != null && cloudEnabled) {
-            if (!subscribingAlbums.add(key)) return
-            val generation = cloudGeneration
-            val user = account
-            viewModelScope.launch {
-                try {
-                    app.api.subscribeAlbum(albumId, target)
-                    if (generation == cloudGeneration && account?.userId == user?.userId) {
-                        subscribedAlbumStates = subscribedAlbumStates + (key to target)
-                        app.history.setFavoriteAlbum(key, target)
-                        subscribedAlbums = if (target) {
-                            (listOf(CatalogAlbum(albumId, collection.title, collection.artwork, artistId = tracks.firstOrNull()?.artistId ?: 0L, artist = tracks.firstOrNull()?.artist.orEmpty())) + subscribedAlbums).distinctBy { it.id }
-                        } else {
-                            subscribedAlbums.filterNot { it.id == albumId }
-                        }
-                        onResult(true)
-                    } else onResult(false)
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { if (generation == cloudGeneration) cloudFailure(e); onResult(false) }
-                finally { subscribingAlbums.remove(key) }
-            }
-            return
-        }
-        if (isQq && qqAccount != null && cloudEnabled) {
-            val midOrId = key.removePrefix("qqalbum:").takeIf { it.isNotBlank() && it != key }
-                ?: albumId.takeIf { it > 0L }?.toString()
-            if (midOrId != null) {
-                if (!subscribingAlbums.add(key)) return
-                viewModelScope.launch {
-                    try {
-                        app.qq.subscribeAlbum(midOrId, target)
-                        subscribedAlbumStates = subscribedAlbumStates + (key to target)
-                        app.history.setFavoriteAlbum(key, target)
-                        onResult(true)
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { cloudFailure(e); onResult(false) }
-                    finally { subscribingAlbums.remove(key) }
-                }
-                return
-            }
-        }
-        app.history.setFavoriteAlbum(key, target)
-        subscribedAlbumStates = subscribedAlbumStates + (key to target)
-        onResult(true)
-    }
-    fun loadMoreArtistAlbums(content: CloudPlaylistContent) {
-        if (content.albumsLoading || !content.albumsHasMore) return
-        content.albumsLoading = true; content.albumsFailed = false
-        content.albumsJob = viewModelScope.launch {
-            try {
-                val page = app.api.artistAlbums(content.playlist.id, content.albumsOffset)
-                content.albums = applyCachedTracksToAlbums((content.albums + page.items).distinctBy { it.id })
-                content.albumsOffset = page.nextOffset; content.albumsHasMore = page.hasMore
-                hydrateArtistAlbumTracks(content)
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { content.albumsFailed = true; cloudFailure(e) }
-            finally { content.albumsLoading = false }
-        }
-    }
 
-    private fun applyCachedTracksToAlbums(albums: List<CatalogAlbum>): List<CatalogAlbum> = albums.map { album ->
-        if (album.tracks.isEmpty()) {
-            albumTracksCache[album.id]?.let { tracks ->
-                album.copy(tracks = tracks, count = album.count.takeIf { it > 0 } ?: tracks.size)
-            } ?: album
-        } else {
-            album
-        }
-    }
 
-    private fun applyAlbumTracksBatch(content: CloudPlaylistContent, batch: Map<Long, List<Song>>) {
-        if (batch.isEmpty()) return
-        fun enrich(albums: List<CatalogAlbum>): List<CatalogAlbum>? {
-            var changed = false
-            val updated = albums.map { album ->
-                val tracks = batch[album.id]
-                if (tracks != null && tracks.isNotEmpty() && album.tracks != tracks) {
-                    changed = true
-                    album.copy(tracks = tracks, count = album.count.takeIf { it > 0 } ?: tracks.size)
-                } else {
-                    album
-                }
-            }
-            return if (changed) updated else null
-        }
-        content.catalog?.let { info -> enrich(info.albums)?.let { content.catalog = info.copy(albums = it) } }
-        if (content.albums.isNotEmpty()) enrich(content.albums)?.let { content.albums = it }
-    }
 
-    private fun hydrateArtistAlbumTracks(content: CloudPlaylistContent) {
-        if (!cloudEnabled || content.source != "artist") return
-        content.catalog?.let { info ->
-            val enriched = applyCachedTracksToAlbums(info.albums)
-            if (enriched != info.albums) content.catalog = info.copy(albums = enriched)
-        }
-        if (content.albums.isNotEmpty()) {
-            val enriched = applyCachedTracksToAlbums(content.albums)
-            if (enriched != content.albums) content.albums = enriched
-        }
-        val combined = (content.albums + content.catalog?.albums.orEmpty()).distinctBy { it.id }
-        val indexById = combined.withIndex().associate { it.value.id to it.index }
-        val pending = combined.filter {
-            it.id > 0L &&
-                it.tracks.isEmpty() &&
-                !albumTracksCache.containsKey(it.id) &&
-                it.id !in attemptedAlbumTrackIds
-        }
-        if (pending.isEmpty()) return
-        val prioritized = pending.sortedWith(
-            compareBy<CatalogAlbum>(
-                { it.count != 0 && it.count !in 1..12 },
-                { indexById[it.id] ?: Int.MAX_VALUE },
-            )
-        ).take(12)
-        content.albumTracksJob?.cancel()
-        val generation = cloudGeneration
-        content.albumTracksJob = viewModelScope.launch {
-            for (chunk in prioritized.chunked(4)) {
-                ensureActive()
-                if (generation != cloudGeneration) return@launch
-                val results = chunk.map { album ->
-                    async(Dispatchers.IO) {
-                        val fetched = try {
-                            if (album.provider == PROVIDER_QQ) app.qq.albumTracks(album.id.toString())
-                            else app.api.albumTracks(album.id)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            emptyList()
-                        }
-                        album.id to fetched
-                    }
-                }.awaitAll()
-                ensureActive()
-                if (generation != cloudGeneration) return@launch
-                val batch = mutableMapOf<Long, List<Song>>()
-                for ((albumId, tracks) in results) {
-                    attemptedAlbumTrackIds.add(albumId)
-                    if (tracks.isNotEmpty()) {
-                        albumTracksCache[albumId] = tracks
-                        batch[albumId] = tracks
-                    }
-                }
-                if (batch.isNotEmpty()) {
-                    applyAlbumTracksBatch(content, batch)
-                }
-            }
-        }
-    }
-    fun configureApi(value: String): Boolean = runCatching {
-        cloudGeneration++
-        cloudJob?.cancel()
-        val changed = app.endpoint != NeteaseApi.normalizeEndpoint(value)
-        if (changed) clearCloudQueue()
-        app.saveEndpoint(value)
-        syncSavedAccounts()
-        if (changed) { account = null; cloudPlaylists = emptyList() }
-        loginMessage = tr("api_saved", "服务地址已保存")
-    }.onFailure { loginMessage = tr("invalid_api", "请输入 HTTPS 地址；自建局域网服务可使用 HTTP") }.isSuccess
 
-    private fun cloudAction(block: suspend () -> Unit) {
-        cloudJob?.cancel()
-        cloudJob = viewModelScope.launch {
-            cloudBusy = true
-            try { block() }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) { cloudFailure(e) }
-            finally { cloudBusy = false }
-        }
-    }
     private fun cloudFailure(e: Exception) {
-        if (e is CloudApiException && e.status == 301) {
-            cloudGeneration++
-            resetCloudPaging()
-            app.clearCookie(); syncSavedAccounts(); account = null; cloudPlaylists = emptyList()
-        }
         val message = when {
             e is CloudApiException && e.status == 301 -> tr("session_expired", "登录已过期，请重新登录")
-            e is CloudApiException -> tr("cloud_request_failed", "网易云请求失败") + " (${e.status})"
+            e is CloudApiException -> tr("cloud_request_failed", "酷狗请求失败") + " (${e.status})"
             else -> tr("cloud_network_error", "连接失败，请检查网络后重试")
         }
-        loginMessage = message; error = message
+        error = message
     }
+
+
+
+
+
+    /** Drops every in-memory cloud collection and cancels its loading jobs. */
     private fun resetCloudPaging() {
-        likesJob?.cancel(); subscribedAlbumJob?.cancel()
-        cloudHomeJob?.cancel(); cloudChartsJob?.cancel(); cloudHomePlayJob?.cancel(); dailySongsJob?.cancel(); rankPreviewJob?.cancel(); tasteProfileJob?.cancel(); discoverAlbumsJob?.cancel(); leaveHeartbeat()
-        dailySongsJob = null; dailySongsUserId = null
-        cloudHomeLoadedAtMs = 0L
-        cloudRecommendedSinglesCache = emptyList(); cloudRecommendedSinglesUserId = null
-        tasteProfile = null; tasteProfileJob = null; tasteProfileKey = null; tasteProfileStoreRevision = -1
-        cloudDiscoverAlbumsRefreshing = false
-        cloudHomeLoading = false
-        cloudChartsLoading = false; cloudChartsFailed = false; cloudChartsHydrated = false
-        cloudLikedIds = emptySet(); cloudLikesReady = false; liking.clear()
-        followedArtistStates = emptyMap(); followingArtists.clear()
-        cloudHomeItems = emptyList(); cloudDiscoverAlbums = emptyList(); cloudHomeCharts = NeteaseChartCatalog.defaultHomeItems(); cloudChartsByGroup = NeteaseChartCatalog.defaultGroupedItems(); cloudRecommendedPlaylists = emptyList(); cloudFollowedAlbums = emptyList(); cloudRecentSongs = emptyList(); cloudRankPreviewSongs = emptyList(); cloudDailySongs = emptyList(); cloudPublicBanners = emptyList(); cloudHomeFailed = false
-        roamingPreviewSong = null; roamingBatch = emptyList(); roamingRefreshJob?.cancel(); roamingLoadMoreJob?.cancel()
-        subscribedAlbums = emptyList(); subscribedAlbumOffset = 0; subscribedAlbumsLoading = false
-        subscribedAlbumsHasMore = false; subscribedAlbumsFailed = false
-        collectionDestinations.values.forEach {
-            it.cloud?.albumsJob?.cancel()
-            it.cloud?.albumTracksJob?.cancel()
-        }
-        albumTracksCache.clear()
-        attemptedAlbumTrackIds.clear()
-        cloudPlaylistJob?.cancel()
         cloudContents.values.forEach { it.job?.cancel() }
         val cloudIds = collectionDestinations.filterValues { it.cloud != null }.keys.toList()
         cloudIds.forEach { collectionDestinations[it]?.cloud?.job?.cancel(); collectionDestinations.remove(it) }
         cloudCollection?.job?.cancel()
         cloudQueue?.job?.cancel()
         cloudQueue = null; cloudCollection = null; cloudContents.clear()
-        cloudPlaylistOffset = 0; cloudPlaylistsLoading = false
-        cloudPlaylistRetryReset = false; cloudPlaylistRetryRefresh = false
-        cloudPlaylistsFailed = false; cloudPlaylistsHasMore = false
         val previous = collectionDestinations.maxByOrNull { it.key }?.value
         collection = previous?.collection; cloudCollection = previous?.cloud; activeCollectionId = previous?.id ?: 0L
     }
-    private fun syncSavedAccounts() {
-        savedAccounts = app.savedAccounts()
-    }
-    private fun restoreAccount() {
-        syncSavedAccounts()
-        syncSavedQqAccounts()
-        if (!cloudEnabled) return
-        app.activeStoredAccount()?.let { account = it.toAccount() }
-        if (app.cookie.isNotBlank()) cloudAction {
-            val generation = cloudGeneration
-            val user = app.api.account()
-            currentCoroutineContext().ensureActive()
-            if (generation != cloudGeneration) return@cloudAction
-            app.saveAccountSession(user, app.cookie)
-            syncSavedAccounts()
-            account = user
-            loadCloudPlaylists(reset = true)
-        }
-        qqAccount = app.savedQqAccount()
-        if (app.qqCookie.isNotBlank() || (app.qqEndpoint.isNotBlank() && app.qqUin.isNotBlank())) {
-            validateQqAccount()
-        }
-    }
-    fun refreshCloud() {
-        if (!cloudEnabled) return
-        loadCloudPlaylists(reset = true, refresh = true); refreshQq()
-    }
-    private fun applyToplistMeta(
-        specs: List<NeteaseChartSpec>,
-        metaMap: Map<Long, NeteaseToplistMeta>,
-        existing: Map<String, NeteaseChartItem> = emptyMap(),
-    ): List<NeteaseChartItem> = specs.map { spec ->
-        val key = "${spec.group.name}:${spec.source.name}:${spec.id}"
-        val prev = existing[key]
-        if (spec.source == NeteaseChartSource.PLAYLIST) {
-            val meta = metaMap[spec.id]
-            NeteaseChartItem(
-                spec = spec,
-                artwork = meta?.artwork?.takeIf { it.isNotBlank() } ?: prev?.artwork.orEmpty(),
-                topSongArtwork = meta?.topSongArtwork?.takeIf { it.isNotBlank() } ?: prev?.topSongArtwork.orEmpty(),
-                updateFrequency = meta?.updateFrequency?.takeIf { it.isNotBlank() }
-                    ?: prev?.updateFrequency?.takeIf { it.isNotBlank() }
-                    ?: spec.defaultFrequency,
-                tracks = meta?.tracks?.takeIf { it.isNotEmpty() } ?: prev?.tracks.orEmpty(),
-            )
-        } else {
-            prev ?: NeteaseChartItem(spec)
-        }
-    }
 
-    private suspend fun fetchCloudTasteProfile(forceRefresh: Boolean = false): NeteaseTasteProfile? {
-        val user = account ?: return null
-        if (!cloudEnabled) return null
-        val generation = cloudGeneration
-        val key = generation to user.userId
-        val storeRev = app.neteaseListenStore.revision
-        val staleByRevision = tasteProfileStoreRevision != storeRev
-        val cached = tasteProfile?.takeIf {
-            !forceRefresh && !staleByRevision && tasteProfileKey == key &&
-                System.currentTimeMillis() - it.loadedAtMs < 120_000L
-        }
-        if (cached != null) return cached
-        val inFlight = if (!forceRefresh && !staleByRevision && tasteProfileKey == key) {
-            tasteProfileJob?.takeIf { it.isActive }
-        } else null
-        if (inFlight != null) return inFlight.await()
-        tasteProfileKey = key
-        tasteProfileStoreRevision = storeRev
-        val likedSnapshot = if (cloudLikesReady) cloudLikedIds else null
-        val likedPid = cloudPlaylists.firstOrNull { it.specialType == 5 && it.creatorId == user.userId }?.id
-        val recentSnapshot = if (!forceRefresh && !staleByRevision) cloudRecentSongs.takeIf { it.isNotEmpty() } else null
-        val job = viewModelScope.async {
-            cloudSection {
-                NeteaseHomeRecommendations.loadTasteProfile(
-                    api = app.api,
-                    store = app.neteaseListenStore,
-                    userId = user.userId,
-                    cachedLikedIds = likedSnapshot,
-                    cachedLikedPlaylistId = likedPid,
-                    cachedRecentSongs = recentSnapshot,
-                )
-            }
-        }
-        tasteProfileJob = job
-        val profile = job.await()
-        if (generation == cloudGeneration && account?.userId == user.userId && profile != null) {
-            tasteProfile = profile
-        }
-        return profile
-    }
-
-    suspend fun loadCloudRecommendedSingles(refresh: Boolean, previousKeys: Set<String> = emptySet()): List<Song> {
-        if (!cloudEnabled) return emptyList()
-        val user = account
-        if (!refresh && cloudRecommendedSinglesUserId == user?.userId && cloudRecommendedSinglesCache.isNotEmpty()) {
-            return cloudRecommendedSinglesCache
-        }
-        val profile = if (user != null) fetchCloudTasteProfile(forceRefresh = false) else null
-        return NeteaseHomeRecommendations.loadRecommendedSingles(
-            api = app.api,
-            profile = profile,
-            targetCount = 25,
-            refresh = refresh,
-            previousKeys = previousKeys,
-            fallbackPlaylists = cloudRecommendedPlaylists.filter { it.section == "recommended" },
-            dailySongsProvider = { force -> fetchCloudDailySongs(force) },
-        ).also { loaded ->
-            if (loaded.isNotEmpty()) {
-                cloudRecommendedSinglesUserId = user?.userId
-                cloudRecommendedSinglesCache = loaded
-            }
-        }
-    }
-
-    fun refreshCloudDiscoverAlbums() {
-        if (!cloudEnabled || cloudDiscoverAlbumsRefreshing) return
-        val user = account
-        val generation = cloudGeneration
-        val previousIds = cloudDiscoverAlbums.mapTo(hashSetOf()) { it.id }
-        val homeAlbumItems = cloudHomeItems.filter { it.kind == "album" }
-        cloudDiscoverAlbumsRefreshing = true
-        discoverAlbumsJob?.cancel()
-        discoverAlbumsJob = viewModelScope.launch {
-            try {
-                val profile = if (user != null) fetchCloudTasteProfile(forceRefresh = false) else null
-                val albums = cloudSection {
-                    NeteaseHomeRecommendations.loadDiscoverAlbums(
-                        api = app.api,
-                        profile = profile,
-                        limit = 16,
-                        refresh = true,
-                        previousIds = previousIds,
-                        homeAlbumItems = homeAlbumItems,
-                    )
-                }.orEmpty()
-                ensureActive()
-                if (generation == cloudGeneration && account?.userId == user?.userId && albums.isNotEmpty()) {
-                    cloudDiscoverAlbums = albums
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } finally {
-                if (generation == cloudGeneration && isActive) {
-                    cloudDiscoverAlbumsRefreshing = false
-                }
-            }
-        }
-    }
-
-    fun refreshCloudHome(force: Boolean = false) {
-        if (!cloudEnabled) return
-        val user = account
-        if (cloudHomeLoading && cloudHomeUserId == user?.userId) return
-        if (!force && cloudHomeUserId == user?.userId &&
-            (cloudHomeItems.isNotEmpty() || cloudRecommendedPlaylists.isNotEmpty()) &&
-            System.currentTimeMillis() - cloudHomeLoadedAtMs < 10 * 60 * 1000L
-        ) {
-            return
-        }
-        cloudHomeUserId = user?.userId
-        cloudHomeLoading = true; cloudHomeFailed = false
-        val generation = cloudGeneration
-        cloudHomeJob?.cancel()
-        cloudHomeJob = viewModelScope.launch {
-            try {
-                if (force) withContext(Dispatchers.IO) { app.api.invalidateHomeCaches() }
-                val home = async { cloudSection { app.api.homeItems() } }
-                val recommended = async { cloudSection { app.api.recommendedPlaylists(personalized = user != null) } }
-                val daily = async { if (user != null) fetchCloudDailySongs() else emptyList() }
-                val followed = async { if (user != null) cloudSection { app.api.followedArtistAlbums() } else null }
-                val banners = async { cloudSection { app.api.publicBanners() } }
-                val toplistMetaDeferred = async { cloudSection { app.api.toplistMetaMap() } }
-                val tasteProfileDeferred = async { if (user != null) fetchCloudTasteProfile() else null }
-                val homeItems = home.await()
-                val homeAlbumItems = homeItems.orEmpty().filter { it.kind == "album" }
-                val profile = tasteProfileDeferred.await()
-                val discoveredAlbums = cloudSection {
-                    NeteaseHomeRecommendations.loadDiscoverAlbums(
-                        api = app.api,
-                        profile = profile,
-                        limit = 16,
-                        refresh = false,
-                        homeAlbumItems = homeAlbumItems,
-                    )
-                }
-                val recommendations = recommended.await()
-                daily.await()
-                val recentTracks = profile?.recentSongs
-                val toplistMeta = toplistMetaDeferred.await().orEmpty()
-                ensureActive()
-                if (generation == cloudGeneration && account?.userId == user?.userId) {
-                    cloudHomeItems = homeItems.orEmpty()
-                    if (!discoveredAlbums.isNullOrEmpty()) cloudDiscoverAlbums = discoveredAlbums
-                    if (toplistMeta.isNotEmpty()) {
-                        val existingHome = cloudHomeCharts.associateBy { it.stableKey }
-                        val existingAll = cloudChartsByGroup.values.flatten().associateBy { it.stableKey }
-                        cloudHomeCharts = applyToplistMeta(NeteaseChartCatalog.homeSpecs, toplistMeta, existingHome)
-                        cloudChartsByGroup = NeteaseChartCatalog.specsByGroup.mapValues { (_, specs) ->
-                            applyToplistMeta(specs, toplistMeta, existingAll)
-                        }
-                    }
-                    val playlists = (recommendations.orEmpty() + homeItems.orEmpty().filter { it.kind == "playlist" })
-                        .sortedBy { it.section == "recommended" }.distinctBy { it.id }
-                    cloudRecommendedPlaylists = playlists
-                    if (user == null) cloudRecentSongs = emptyList()
-                    else recentTracks?.let { cloudRecentSongs = it }
-                    cloudPublicBanners = banners.await()
-                        .orEmpty()
-                    cloudFollowedAlbums = followed.await().orEmpty()
-                    cloudHomeFailed = homeItems == null && recommendations == null && discoveredAlbums.isNullOrEmpty() && toplistMeta.isEmpty()
-                    if (!cloudHomeFailed) cloudHomeLoadedAtMs = System.currentTimeMillis()
-                    val covers = playlists.filter { it.section == "radar" }.take(6).map { radar ->
-                        async { radar.id to cloudSection { app.api.playlistSongs(radar.id, limit = 1).items.firstOrNull()?.artwork } }
-                    }.awaitAll().toMap()
-                    val homeChartPreviews = cloudHomeCharts.filter { it.tracks.isEmpty() }.map { chart ->
-                        async {
-                            chart.spec.id to cloudSection {
-                                app.api.playlistSongs(chart.spec.id, limit = 3).items
-                            }
-                        }
-                    }.awaitAll().toMap()
-                    ensureActive()
-                    cloudRecommendedPlaylists = playlists.map { item ->
-                        covers[item.id]?.takeIf(String::isNotBlank)?.let { item.copy(artwork = it) } ?: item
-                    }
-                    if (homeChartPreviews.isNotEmpty()) {
-                        cloudHomeCharts = cloudHomeCharts.map { chart ->
-                            val previewSongs = homeChartPreviews[chart.spec.id].orEmpty()
-                            if (previewSongs.isEmpty()) chart
-                            else chart.copy(
-                                artwork = chart.artwork.ifBlank { previewSongs.firstOrNull()?.artwork.orEmpty() },
-                                tracks = previewSongs.take(3).map { NeteaseChartTrackPreview(it.title, it.artist) },
-                            )
-                        }
-                    }
-                }
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (generation == cloudGeneration) cloudHomeFailed = true }
-            finally { if (generation == cloudGeneration && isActive) cloudHomeLoading = false }
-        }
-    }
-
-    fun refreshCloudCharts(force: Boolean = false) {
-        if (!cloudEnabled) return
-        if (cloudChartsLoading && !force) return
-        if (!force && cloudChartsHydrated && cloudChartsByGroup.values.flatten().any { it.artwork.isNotBlank() }) return
-        val generation = cloudGeneration
-        cloudChartsLoading = true
-        cloudChartsFailed = false
-        cloudChartsJob?.cancel()
-        cloudChartsJob = viewModelScope.launch {
-            try {
-                val meta = cloudSection { app.api.toplistMetaMap(refresh = force) }.orEmpty()
-                ensureActive()
-                if (generation != cloudGeneration) return@launch
-                if (meta.isNotEmpty()) {
-                    val existingAll = cloudChartsByGroup.values.flatten().associateBy { it.stableKey }
-                    val existingHome = cloudHomeCharts.associateBy { it.stableKey }
-                    cloudChartsByGroup = NeteaseChartCatalog.specsByGroup.mapValues { (_, specs) ->
-                        applyToplistMeta(specs, meta, existingAll)
-                    }
-                    cloudHomeCharts = applyToplistMeta(NeteaseChartCatalog.homeSpecs, meta, existingHome)
-                }
-                val styleHydration = NeteaseChartCatalog.styleSpecs.map { spec ->
-                    async {
-                        spec.id to cloudSection { app.api.styleChartSongs(spec.id, cursor = 0, size = 3, refresh = force).items }
-                    }
-                }.awaitAll().toMap()
-                ensureActive()
-                if (generation != cloudGeneration) return@launch
-                val currentById = cloudChartsByGroup.values.flatten().associateBy { it.spec.id }
-                val playlistsNeedingTopSong = NeteaseChartCatalog.topSongCoverPlaylistSpecs.filter { spec ->
-                    force || currentById[spec.id]?.let { it.topSongArtwork.isBlank() || it.tracks.isEmpty() } != false
-                }
-                val playlistTopSongHydration = playlistsNeedingTopSong.map { spec ->
-                    async {
-                        spec.id to cloudSection { app.api.playlistSongs(spec.id, offset = 0, limit = 1, refresh = force).items.firstOrNull() }
-                    }
-                }.awaitAll().toMap()
-                ensureActive()
-                if (generation != cloudGeneration) return@launch
-                cloudChartsByGroup = cloudChartsByGroup.mapValues { (_, list) ->
-                    list.map { item ->
-                        when (item.spec.source) {
-                            NeteaseChartSource.STYLE_TAG -> {
-                                val songs = styleHydration[item.spec.id].orEmpty()
-                                if (songs.isEmpty()) item
-                                else {
-                                    val cover = songs.firstOrNull { it.artwork.isNotBlank() }?.artwork
-                                        ?.replaceFirst("http://", "https://")
-                                        ?: item.artwork
-                                    item.copy(
-                                        artwork = cover,
-                                        topSongArtwork = cover,
-                                        tracks = songs.take(3).map { NeteaseChartTrackPreview(it.title, it.artist) },
-                                    )
-                                }
-                            }
-                            NeteaseChartSource.PLAYLIST -> {
-                                val topSong = playlistTopSongHydration[item.spec.id]
-                                if (topSong == null) item
-                                else {
-                                    val topCover = topSong.artwork.replaceFirst("http://", "https://")
-                                    item.copy(
-                                        topSongArtwork = topCover.ifBlank { item.topSongArtwork },
-                                        tracks = if (item.tracks.isNotEmpty()) item.tracks else listOf(NeteaseChartTrackPreview(topSong.title, topSong.artist)),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                val anyHydrated = meta.isNotEmpty() || styleHydration.values.any { !it.isNullOrEmpty() } || playlistTopSongHydration.values.any { it != null }
-                cloudChartsHydrated = anyHydrated
-                cloudChartsFailed = !anyHydrated
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                if (generation == cloudGeneration) cloudChartsFailed = true
-            } finally {
-                if (generation == cloudGeneration && isActive) cloudChartsLoading = false
-            }
-        }
-    }
-    suspend fun fetchCloudDailySongs(refresh: Boolean = false): List<Song> {
-        val user = account ?: return emptyList()
-        if (!cloudEnabled) return emptyList()
-        if (!refresh && dailySongsUserId == user.userId && cloudDailySongs.isNotEmpty()) return cloudDailySongs
-        val inFlight = if (!refresh && dailySongsUserId == user.userId) dailySongsJob?.takeIf { it.isActive } else null
-        if (inFlight != null) return inFlight.await().orEmpty()
-        val generation = cloudGeneration
-        dailySongsUserId = user.userId
-        val job = viewModelScope.async { cloudSection { app.api.dailySongs(refresh) } }
-        dailySongsJob = job
-        val tracks = job.await()
-        if (generation == cloudGeneration && account?.userId == user.userId && tracks != null) {
-            cloudDailySongs = tracks
-        }
-        return tracks.orEmpty()
-    }
-    fun refreshListeningRankPreview() {
-        val user = account ?: return
-        if (!cloudEnabled || cloudRankPreviewSongs.isNotEmpty() || rankPreviewJob?.isActive == true) return
-        val generation = cloudGeneration
-        rankPreviewJob = viewModelScope.launch {
-            val tracks = cloudSection { app.api.listeningRank(user.userId) }
-            ensureActive()
-            if (generation == cloudGeneration && tracks != null) cloudRankPreviewSongs = tracks
-        }
-    }
-    suspend fun loadNeteaseListenReport(period: ListenReportPeriod, periodOffset: Int = 0): NeteaseListenReportData? {
-        val user = account ?: return null
-        if (!cloudEnabled) return null
-        return NeteaseListenReportBuilder.load(app.api, app.neteaseListenStore, user.userId, period, periodOffset)
-    }
-    private fun refreshCloudExtras() {
-        val user = account ?: return
-        val generation = cloudGeneration
-        likesJob?.cancel()
-        likesJob = viewModelScope.launch {
-            try { val ids = app.api.likedSongIds(user.userId)
-                if (generation == cloudGeneration && account?.userId == user.userId) { cloudLikedIds = ids; cloudLikesReady = true }
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { if (generation == cloudGeneration) cloudFailure(e) }
-        }
-        loadMoreSubscribedAlbums(reset = true)
-    }
-    fun loadMoreCloudPlaylists() {
-        loadCloudPlaylists(reset = cloudPlaylistsFailed && cloudPlaylistRetryReset,
-            refresh = cloudPlaylistsFailed && cloudPlaylistRetryRefresh)
-    }
     fun forgetCloudMetadataCache(categories: Set<CloudCacheCategory>) {
         if (CloudCacheCategory.METADATA in categories) {
             cloudContents.clear()
-            cloudHomeLoadedAtMs = 0L
-            cloudRecommendedSinglesCache = emptyList()
             lyricRepository.clear()
         }
-    }
-    private fun loadCloudPlaylists(reset: Boolean = false, refresh: Boolean = false) {
-        val user = account ?: return
-        if (!cloudEnabled || cloudPlaylistsLoading || !reset && !cloudPlaylistsHasMore) return
-        if (reset) refreshCloudExtras()
-        val generation = cloudGeneration
-        val offset = if (reset) 0 else cloudPlaylistOffset
-        cloudPlaylistRetryReset = reset; cloudPlaylistRetryRefresh = refresh
-        cloudPlaylistsLoading = true; cloudPlaylistsFailed = false
-        cloudPlaylistJob = viewModelScope.launch {
-            try {
-                val page = app.api.playlists(user.userId, offset, refresh = refresh)
-                ensureActive()
-                if (generation != cloudGeneration || account?.userId != user.userId) return@launch
-                cloudPlaylists = ((if (reset) emptyList() else cloudPlaylists) + page.items).distinctBy { it.id }.sortedByDescending { it.specialType == 5 && it.creatorId == user.userId }
-                cloudPlaylistOffset = page.nextOffset; cloudPlaylistsHasMore = page.hasMore
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                if (generation == cloudGeneration) { cloudPlaylistsFailed = true; cloudFailure(e) }
-            }
-            finally { if (generation == cloudGeneration) cloudPlaylistsLoading = false }
-        }
-    }
-    fun sendCaptcha(phone: String, country: String) {
-        if (smsRemaining > 0 || phone.isBlank() || country.isBlank()) return
-        cloudAction {
-            app.api.sendCaptcha(phone.trim(), country.trim().removePrefix("+"))
-            loginMessage = tr("captcha_sent", "验证码已发送")
-            viewModelScope.launch { smsRemaining = 60; while (smsRemaining > 0) { delay(1000); smsRemaining-- } }
-        }
-    }
-    fun login(phone: String, country: String, captcha: String, onSuccess: () -> Unit = {}) = cloudAction {
-        val generation = cloudGeneration
-        val (cookie, user) = app.api.login(phone.trim(), country.trim().removePrefix("+"), captcha.trim())
-        currentCoroutineContext().ensureActive()
-        if (generation != cloudGeneration) return@cloudAction
-        val previousUserId = account?.userId
-        if (previousUserId != null && previousUserId != user.userId) clearCloudQueue() else resetCloudPaging()
-        cloudPlaylists = emptyList()
-        app.saveAccountSession(user, cookie)
-        syncSavedAccounts()
-        account = user
-        loginMessage = tr("login_success", "登录成功")
-        loadCloudPlaylists(reset = true)
-        if (settings.value.homeContent == "netease") refreshCloudHome()
-        onSuccess()
-    }
-    fun completeOfficialLogin(sessionCookie: String, onSuccess: () -> Unit = {}) {
-        if (cloudBusy || app.endpoint.isNotBlank()) return
-        cloudAction {
-            val generation = cloudGeneration
-            val user = withContext(Dispatchers.IO) { NeteaseApi({ "" }, { sessionCookie }).account() }
-            currentCoroutineContext().ensureActive()
-            if (generation != cloudGeneration) return@cloudAction
-            val previousUserId = account?.userId
-            if (previousUserId != null && previousUserId != user.userId) clearCloudQueue() else resetCloudPaging()
-            cloudPlaylists = emptyList()
-            app.saveAccountSession(user, sessionCookie)
-            syncSavedAccounts()
-            account = user
-            loginMessage = tr("login_success", "登录成功")
-            loadCloudPlaylists(reset = true)
-            if (settings.value.homeContent == "netease") refreshCloudHome()
-            onSuccess()
-        }
-    }
-    fun switchCloudAccount(userId: Long) {
-        if (account?.userId == userId && app.cookie.isNotBlank()) return
-        cloudGeneration++
-        cloudJob?.cancel()
-        clearCloudQueue()
-        val selected = app.switchAccount(userId)
-        syncSavedAccounts()
-        cloudPlaylists = emptyList()
-        account = selected?.toAccount()
-        if (selected == null) return
-        loadCloudPlaylists(reset = true)
-        if (settings.value.homeContent == "netease") refreshCloudHome()
-        cloudAction {
-            val generation = cloudGeneration
-            val refreshed = app.api.account()
-            currentCoroutineContext().ensureActive()
-            if (generation == cloudGeneration && refreshed.userId == userId) {
-                app.saveAccountSession(refreshed, app.cookie)
-                syncSavedAccounts()
-                account = refreshed
-            }
-        }
-    }
-    fun deleteCloudAccount(userId: Long) {
-        val wasActive = account?.userId == userId || app.activeStoredAccount()?.userId == userId
-        val nextActive = app.removeAccount(userId)
-        syncSavedAccounts()
-        if (wasActive) {
-            cloudGeneration++
-            cloudJob?.cancel()
-            clearCloudQueue()
-            android.webkit.CookieManager.getInstance().removeAllCookies(null)
-            cloudPlaylists = emptyList()
-            cloudBusy = false
-            account = nextActive?.toAccount()
-            if (nextActive != null) {
-                loadCloudPlaylists(reset = true)
-                if (settings.value.homeContent == "netease") refreshCloudHome()
-            } else {
-                loginMessage = tr("logged_out", "已退出登录")
-            }
-        }
-    }
-    fun useOfficialService() {
-        cloudGeneration++
-        cloudJob?.cancel()
-        clearCloudQueue()
-        app.useOfficialService()
-        syncSavedAccounts()
-        account = null; cloudPlaylists = emptyList(); cloudBusy = false; loginMessage = ""
-    }
-    fun logout() {
-        cloudGeneration++
-        cloudJob?.cancel()
-        clearCloudQueue()
-        app.clearCookie()
-        syncSavedAccounts()
-        android.webkit.CookieManager.getInstance().removeAllCookies(null)
-        account = null
-        cloudPlaylists = emptyList()
-        cloudBusy = false
-        loginMessage = tr("logged_out", "已退出登录")
     }
     private fun clearCloudQueue() {
         resetCloudPaging()

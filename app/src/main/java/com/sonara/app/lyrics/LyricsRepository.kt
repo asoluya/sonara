@@ -111,28 +111,14 @@ class LyricsRepository(
                     answers.trySend(Answer(rank, rows))
                 }
             }
-            val neteaseSong = song.cloud && song.provider != "qq" && song.provider != "kugou"
-            val pkg = if (neteaseSong) "com.netease.cloudmusic" else "com.sonara.app"
             val query = NcmLyrics.build(song.title, song.artist, song.album, song.duration)
-            val order = OnlineLyrics.order(pkg)
-            if (neteaseSong) {
-                request(1) { NcmLyrics.lyricsOf(song.id.toString(), android.os.SystemClock.uptimeMillis())?.let {
-                    LyricParse.parse(it.body, it.translation, it.roma)
-                }.orEmpty() }
-                listOf(
-                    "https://raw.githubusercontent.com/amll-dev/amll-ttml-db/main/ncm-lyrics/${song.id}.ttml",
-                    "https://cdn.jsdelivr.net/gh/amll-dev/amll-ttml-db@main/ncm-lyrics/${song.id}.ttml",
-                ).forEach { url -> request(0) { Http.get(url, "AuraTtml").body?.let(LyricParse::parse).orEmpty() } }
-                request(0) { TtmlHub.lookup(context, "ncm-lyrics", song.id.toString())?.let(LyricParse::parse).orEmpty() }
-                request(2) { OnlineLyrics.ask(OnlineLyrics.Src.QQ, query)?.let { LyricParse.parse(it.body, it.translation, it.roma) }.orEmpty() }
-            } else {
-                if (song.provider == "kugou") {
-                    request(1) { com.sonara.app.data.KugouApi.lyricFor(context, song)?.let { LyricParse.parse(it) }.orEmpty() }
-                }
-                order.take(2).forEachIndexed { index, source -> request(index + 1) {
-                    OnlineLyrics.ask(source, query)?.let { LyricParse.parse(it.body, it.translation, it.roma) }.orEmpty()
-                } }
+            val order = OnlineLyrics.order("com.sonara.app")
+            if (song.provider == "kugou") {
+                request(1) { com.sonara.app.data.KugouApi.lyricFor(context, song)?.let { LyricParse.parse(it) }.orEmpty() }
             }
+            order.take(2).forEachIndexed { index, source -> request(index + 1) {
+                OnlineLyrics.ask(source, query)?.let { LyricParse.parse(it.body, it.translation, it.roma) }.orEmpty()
+            } }
             var rank = if (own.isEmpty()) Int.MAX_VALUE else -1
             var grace: Answer? = null
             val overallDeadline = android.os.SystemClock.uptimeMillis() + 8000L

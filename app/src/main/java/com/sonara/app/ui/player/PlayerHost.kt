@@ -44,7 +44,6 @@ import com.sonara.app.AuraViewModel
 import com.sonara.app.R
 import com.sonara.app.audio.usb.UsbExclusiveStatus
 import com.sonara.app.data.AppleMusicMotionCoverManager
-import com.sonara.app.data.isQq
 import com.sonara.app.lyrics.PlayerLyricView
 import com.sonara.app.lyrics.rememberSpatialGyroTilt
 import com.sonara.app.lyrics.scaleSpatialParallaxTilt
@@ -2572,7 +2571,7 @@ internal fun PlayerProgressSection(
                     if (model.qualityError) add(DropdownItem(tr("quality_retry", "获取音质失败，点击重试"), onClick = model::refreshQualities))
                     val menuQualities = model.availableQualities.ifEmpty { actualQuality?.let { listOf(it) }.orEmpty() }
                     menuQualities.forEach { item ->
-                        add(DropdownItem(qualityName(item, song.isQq), selected = item == (actualQuality ?: model.quality), onClick = { model.selectQuality(item) }))
+                        add(DropdownItem(qualityName(item), selected = item == (actualQuality ?: model.quality), onClick = { model.selectQuality(item) }))
                     }
                     if (isEmpty()) add(DropdownItem(tr("quality_unavailable", "此歌曲暂无可用音质"), enabled = false))
                 }
@@ -2605,7 +2604,7 @@ internal fun PlayerProgressSection(
                                 .padding(horizontal = if (badgeBg != null) 11.dp else 7.dp, vertical = 2.dp),
                         ) {
                             Text(
-                                usbExclusivePrefix + qualityName(actualQuality ?: model.quality, song.isQq),
+                                usbExclusivePrefix + qualityName(actualQuality ?: model.quality),
                                 color = badgeFg,
                                 fontSize = 11.sp,
                                 lineHeight = 13.sp,

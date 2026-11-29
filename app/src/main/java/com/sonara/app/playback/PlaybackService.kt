@@ -71,46 +71,16 @@ class PlaybackService : MediaSessionService() {
     private val serviceScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private val state by lazy { getSharedPreferences("aura.playback.queue", MODE_PRIVATE) }
     private var auraMix: AuraMixManager? = null
-    private var neteaseScrobble: NeteaseScrobbleTracker? = null
     override fun onCreate() {
         super.onCreate()
         activeInstance = this
         val app = application as AuraApplication
         val http = OkHttpDataSource.Factory(com.sonara.app.data.CloudHttpClient.media)
-            .setDefaultRequestProperties(mapOf("Referer" to "https://music.163.com/"))
         val audioCache = PlaybackAudioCache.get(this)
         val resolving = ResolvingDataSource.Factory(http) { spec ->
-            if (spec.uri.scheme == "aura" && spec.uri.host == "netease") {
-                val id = spec.uri.lastPathSegment?.toLongOrNull() ?: throw java.io.IOException("INVALID_SONG")
-                val level = spec.uri.getQueryParameter("quality") ?: PlaybackPreferences(this).defaultQualityFor(isQq = false).level
-                val resolvedUrl = app.api.resolveBlocking(id, level)
-                val cacheKey = playbackAudioCacheKey("netease", "$id", level, app.neteaseAudioCacheScope())
-                val resolvedInfo = PlaybackStreams.records[id]
-                if (cacheKey != null) {
-                    if (resolvedInfo?.isTrial == true) {
-                        PlaybackAudioCache.markTrialKey(cacheKey)
-                        PlaybackAudioCache.removeStreamInfo(this, cacheKey)
-                    } else {
-                        PlaybackAudioCache.clearTrialKey(cacheKey)
-                        if (resolvedInfo != null) {
-                            PlaybackAudioCache.saveStreamInfo(this, cacheKey, resolvedInfo)
-                        }
-                    }
-                }
-                spec.withUri(Uri.parse(resolvedUrl))
-            } else if (spec.uri.scheme == "aura" && spec.uri.host == "qqmusic") {
-                val mid = spec.uri.lastPathSegment ?: throw java.io.IOException("INVALID_SONG")
-                val level = spec.uri.getQueryParameter("quality") ?: PlaybackPreferences(this).defaultQualityFor(isQq = true).level
-                val resolvedUrl = app.qq.resolveBlocking(mid, level)
-                val cacheKey = playbackAudioCacheKey("qqmusic", mid, level, app.qqAudioCacheScope())
-                val resolvedInfo = PlaybackStreams.qqRecords[mid]
-                if (cacheKey != null && resolvedInfo != null) {
-                    PlaybackAudioCache.saveStreamInfo(this, cacheKey, resolvedInfo)
-                }
-                spec.withUri(Uri.parse(resolvedUrl))
-            } else if (spec.uri.scheme == "aura" && spec.uri.host == "kugou") {
+            if (spec.uri.scheme == "aura" && spec.uri.host == "kugou") {
                 val hash = spec.uri.lastPathSegment ?: throw java.io.IOException("INVALID_SONG")
-                val level = spec.uri.getQueryParameter("quality") ?: PlaybackPreferences(this).defaultQualityFor(isQq = false).level
+                val level = spec.uri.getQueryParameter("quality") ?: PlaybackPreferences(this).defaultQuality().level
                 val resolvedUrl = app.kugou.resolveBlocking(hash, level)
                 val cacheKey = playbackAudioCacheKey("kugou", hash.lowercase(), level, app.kugouAudioCacheScope())
                 val resolvedInfo = PlaybackStreams.kugouRecords[hash.lowercase()]
@@ -137,32 +107,15 @@ class PlaybackService : MediaSessionService() {
             if (uri.scheme == "aura") {
                 val host = uri.host.orEmpty()
                 val trackId = uri.lastPathSegment
-                if (trackId != null && (host == "netease" || host == "qqmusic" || host == "kugou")) {
+                if (trackId != null && host == "kugou") {
                     val prefs = PlaybackPreferences(this)
-                    val requestedLevel = uri.getQueryParameter("quality") ?: prefs.defaultQualityFor(host == "qqmusic").level
+                    val requestedLevel = uri.getQueryParameter("quality") ?: prefs.defaultQuality().level
                     val manualOverride = uri.getQueryParameter("manual") == "1"
                     val requestedQuality = StreamQuality.entries.firstOrNull { it.level == requestedLevel } ?: StreamQuality.STANDARD
                     val metered = !manualOverride && com.sonara.app.data.NetworkTrafficPolicy.isMetered(this)
                     val targetQuality = prefs.effectiveQuality(requestedQuality, metered)
-                    val scope = when (host) {
-                        "netease" -> app.neteaseAudioCacheScope()
-                        "kugou" -> app.kugouAudioCacheScope()
-                        else -> app.qqAudioCacheScope()
-                    }
-                    val effectiveLevel = if (metered && targetQuality != requestedQuality) {
-                        val cached = if (host == "netease") {
-                            trackId.toLongOrNull()?.let { songId ->
-                                PlaybackAudioCache.findCachedQuality(this, songId, requestedQuality, targetQuality)
-                            }
-                        } else if (host == "kugou") {
-                            null
-                        } else {
-                            PlaybackAudioCache.findCachedQqQuality(this, trackId, requestedQuality, targetQuality)
-                        }
-                        (cached ?: targetQuality).level
-                    } else {
-                        targetQuality.level
-                    }
+                    val scope = app.kugouAudioCacheScope()
+                    val effectiveLevel = targetQuality.level
                     val key = playbackAudioCacheKey(host, trackId, effectiveLevel, scope)
                     if (key != null && PlaybackAudioCache.isTrialKey(key)) {
                         runCatching { audioCache.removeResource(key) }
@@ -170,13 +123,7 @@ class PlaybackService : MediaSessionService() {
                     if (key != null && PlaybackAudioCache.isFullyCached(this, key)) {
                         val restored = PlaybackAudioCache.readStreamInfo(this, key)
                             ?: StreamInfo(level = effectiveLevel, codec = "", bitrate = 0, sampleRate = 0)
-                        if (host == "netease") {
-                            trackId.toLongOrNull()?.let { songId -> PlaybackStreams.records[songId] = restored }
-                        } else if (host == "kugou") {
-                            PlaybackStreams.kugouRecords[trackId.lowercase()] = restored
-                        } else {
-                            PlaybackStreams.qqRecords[trackId] = restored
-                        }
+                        PlaybackStreams.kugouRecords[trackId.lowercase()] = restored
                     }
                     val effectiveUri = if (effectiveLevel != uri.getQueryParameter("quality") || manualOverride) {
                         uri.buildUpon().clearQuery().appendQueryParameter("quality", effectiveLevel).build()
@@ -228,19 +175,13 @@ class PlaybackService : MediaSessionService() {
             .coerceIn(androidx.media3.common.Player.REPEAT_MODE_OFF, androidx.media3.common.Player.REPEAT_MODE_ALL)
         player.shuffleModeEnabled = state.getBoolean("shuffle", false)
         auraMix = AuraMixManager(this, player, mediaSourceFactory, app.effects, app.auraMix, serviceScope)
-        val scrobbleTracker = NeteaseScrobbleTracker(app).also {
-            neteaseScrobble = it
-            it.syncInitial(player)
-        }
         player.addListener(object : androidx.media3.common.Player.Listener {
             override fun onPositionDiscontinuity(
                 oldPosition: androidx.media3.common.Player.PositionInfo,
                 newPosition: androidx.media3.common.Player.PositionInfo,
                 reason: Int,
             ) {
-                if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
-                    scrobbleTracker.onAutoTransition(player)
-                } else {
+                if (reason != androidx.media3.common.Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
                     app.auraSing.notifyPositionDiscontinuity(newPosition.positionMs.coerceAtLeast(0L))
                 }
             }
@@ -249,13 +190,6 @@ class PlaybackService : MediaSessionService() {
                 if (events.contains(androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     app.effects.notifyTrackChanged(trackKey(player.currentMediaItem))
                     notifyAuraSingTrack(app, player)
-                    scrobbleTracker.onMediaItemTransition(player)
-                }
-                if (events.containsAny(
-                        androidx.media3.common.Player.EVENT_PLAYBACK_STATE_CHANGED,
-                        androidx.media3.common.Player.EVENT_IS_PLAYING_CHANGED,
-                    )) {
-                    scrobbleTracker.onPlaybackStateChanged(player)
                 }
                 // Volume ramps must not serialize the entire queue on every animation frame.
                 if (events.containsAny(
@@ -386,7 +320,6 @@ class PlaybackService : MediaSessionService() {
                     prefs.sleepDeadline = 0L
                     transport.pause()
                 }
-                scrobbleTracker.onTick(player)
                 elapsedTicks++
                 if (elapsedTicks >= 4 && player.isPlaying) {
                     elapsedTicks = 0
@@ -478,14 +411,14 @@ class PlaybackService : MediaSessionService() {
             nm.createNotificationChannel(
                 NotificationChannel(
                     WIDGET_FALLBACK_CHANNEL_ID,
-                    "Aura Player Playback",
+                    "Sonara Playback",
                     NotificationManager.IMPORTANCE_LOW,
                 ),
             )
         }
         val notification: Notification = NotificationCompat.Builder(this, WIDGET_FALLBACK_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_aura)
-            .setContentTitle("Aura Player")
+            .setContentTitle("Sonara")
             .setSilent(true)
             .build()
         startForeground(WIDGET_FALLBACK_NOTIFICATION_ID, notification)
@@ -497,13 +430,10 @@ class PlaybackService : MediaSessionService() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         session?.player?.let(::saveState)
         if (session?.player?.playWhenReady != true) {
-            neteaseScrobble?.flushOnStop()
             stopSelf()
         }
     }
     override fun onDestroy() {
-        neteaseScrobble?.flushOnStop()
-        neteaseScrobble = null
         if (activeInstance === this) activeInstance = null
         usbReceiver?.let { runCatching { unregisterReceiver(it) } }
         usbReceiver = null

@@ -20,8 +20,6 @@ import androidx.compose.ui.unit.*
 import com.sonara.app.AuraViewModel
 import com.sonara.app.AuraApplication
 import com.sonara.app.data.creditedArtists
-import com.sonara.app.data.isQq
-import com.sonara.app.data.netease
 import com.sonara.app.playback.*
 import com.sonara.app.ui.*
 import top.yukonga.miuix.kmp.basic.*
@@ -112,20 +110,17 @@ internal fun PlayerActionsSheet(model: AuraViewModel, show: Boolean, menuBackdro
             val group1Modifier = if (effectiveExpressive != null) Modifier.fillMaxWidth().padding(horizontal = 16.dp) else Modifier.fillMaxWidth()
             Column(group1Modifier, verticalArrangement = Arrangement.spacedBy(if (effectiveExpressive != null) 2.dp else 0.dp)) {
                 if (song.cloud) {
-                    if (song.netease) {
-                        SongDownloadPreference(model, song, show, menuBackdrop, expressive = effectiveExpressive, position = SheetItemPosition.TOP)
-                    }
                     val current = model.streamInfo?.let { stream -> levels.firstOrNull { it.quality.level == stream.level } }
                         ?: levels.firstOrNull { it.quality == model.quality }
-                    val summary = current?.let { cloudQualityText(it, model.streamInfo?.takeIf { s -> s.level == it.quality.level }, model.audioFormat, song.isQq) }
-                        ?: model.streamInfo?.let { stream -> StreamQuality.entries.firstOrNull { it.level == stream.level }?.let { cloudQualityText(CloudQuality(it, AudioDetails()), stream, model.audioFormat, song.isQq) } }
-                        ?: if (model.qualityLoading) tr("loading", "加载中…") else qualityName(model.quality, song.isQq)
+                    val summary = current?.let { cloudQualityText(it, model.streamInfo?.takeIf { s -> s.level == it.quality.level }, model.audioFormat) }
+                        ?: model.streamInfo?.let { stream -> StreamQuality.entries.firstOrNull { it.level == stream.level }?.let { cloudQualityText(CloudQuality(it, AudioDetails()), stream, model.audioFormat) } }
+                        ?: if (model.qualityLoading) tr("loading", "加载中…") else qualityName(model.quality)
                     SheetDropdown(MiuixIcons.Regular.AppRecording, tr("select_quality", "选择音质"), summary, menuBackdrop,
                         DropdownEntry(buildList {
                             if (model.qualityError) add(DropdownItem(tr("quality_retry", "获取音质失败，点击重试"), onClick = model::refreshQualities))
-                            addAll(qualityDropdownItems(levels, current?.quality ?: model.quality, { cloudQualityText(it, isQq = song.isQq) }) { model.selectQuality(it.quality) })
+                            addAll(qualityDropdownItems(levels, current?.quality ?: model.quality, { cloudQualityText(it) }) { model.selectQuality(it.quality) })
                             if (isEmpty()) add(DropdownItem(if (model.qualityLoading) tr("loading", "加载中…") else tr("quality_unavailable", "此歌曲暂无可用音质"), enabled = false))
-                        }), expressive = effectiveExpressive, position = if (song.netease) SheetItemPosition.MIDDLE else SheetItemPosition.TOP)
+                        }), expressive = effectiveExpressive, position = SheetItemPosition.TOP)
                 }
                 action(MiuixIcons.Regular.VolumeUp, tr("audio_effects", "音效"), presetName(effectsState.current),
                     position = if (song.cloud) SheetItemPosition.BOTTOM else SheetItemPosition.SINGLE) { dismiss(); closePlayer(); openPage("audio_effects") }
@@ -156,18 +151,7 @@ internal fun PlayerActionsSheet(model: AuraViewModel, show: Boolean, menuBackdro
                 } else action(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), song.artist, !song.cloud || song.artistId > 0, position = artistPos) {
                     openCollectionFromSheet { model.openSongArtist(song) }
                 }
-                if (song.cloud) {
-                    action(
-                        MiuixIcons.Regular.Merge,
-                        tr("production_team", "制作团队"),
-                        position = SheetItemPosition.BOTTOM,
-                    ) {
-                        model.rememberSongForCredits(song)
-                        dismiss()
-                        closePlayer()
-                        openPage(songCreditsRoute(song))
-                    }
-                } else {
+                if (!song.cloud) {
                     action(MiuixIcons.Regular.File, tr("tag_editor", "标签编辑器"), position = SheetItemPosition.MIDDLE) {
                         dismiss(); closePlayer(); openPage(tagEditorRoute(song))
                     }

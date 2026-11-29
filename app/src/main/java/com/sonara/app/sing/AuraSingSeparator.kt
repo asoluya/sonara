@@ -15,6 +15,7 @@ import android.util.Log
 import com.sonara.app.AuraApplication
 import com.sonara.app.playback.PlaybackAudioCache
 import com.sonara.app.playback.PlaybackPreferences
+import com.sonara.app.playback.playbackAudioCacheKey
 import com.sonara.app.spatialcover.SpatialModelStore
 import com.sonara.app.spatialcover.SpatialRuntimeLoader
 import kotlinx.coroutines.CancellationException
@@ -487,19 +488,19 @@ object AuraSingSeparator {
         onTempCreated: (File) -> Unit,
     ): Uri {
         val parsed = Uri.parse(uriString)
-        if (parsed.scheme == "aura" && parsed.host == "netease") {
-            val id = parsed.lastPathSegment?.toLongOrNull() ?: error("无效的歌曲 ID")
+        if (parsed.scheme == "aura" && parsed.host == "kugou") {
+            val hash = parsed.lastPathSegment ?: error("无效的歌曲 ID")
             val qualityName = parsed.getQueryParameter("quality") ?: PlaybackPreferences(app).quality.level
             val tmp = File.createTempFile("sing_src_", ".audio", workDir)
             onTempCreated(tmp)
-            if (PlaybackAudioCache.copyIfFullyCached(app, PlaybackAudioCache.key(app, id, qualityName), tmp)) {
+            val cacheKey = playbackAudioCacheKey("kugou", hash.lowercase(), qualityName, app.kugouAudioCacheScope())
+            if (cacheKey != null && PlaybackAudioCache.copyIfFullyCached(app, cacheKey, tmp)) {
                 return Uri.fromFile(tmp)
             }
-            val resolvedUrl = app.api.resolveBlocking(id, qualityName)
+            val resolvedUrl = app.kugou.resolveBlocking(hash, qualityName)
             if (resolvedUrl.isBlank()) error("无法获取歌曲播放地址")
             val request = Request.Builder()
                 .url(resolvedUrl)
-                .header("Referer", "https://music.163.com/")
                 .build()
             httpClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) error("音频下载失败 (HTTP ${resp.code})")

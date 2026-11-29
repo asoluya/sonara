@@ -1,7 +1,20 @@
 package com.sonara.app.data
 
 import androidx.compose.runtime.*
+import java.io.IOException
 import kotlinx.coroutines.Job
+
+/** A cloud request failure; [status] is the provider status (or HTTP code) when known. */
+class CloudApiException(val status: Int, message: String) : IOException(message)
+
+/** Runs one independent cloud section, mapping any failure to null so sibling sections still load. */
+internal suspend fun <T> cloudSection(fetch: suspend () -> T): T? = try {
+    fetch()
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
+}
 
 data class CloudPage<T>(val items: List<T>, val nextOffset: Int, val hasMore: Boolean, val total: Int? = null)
 

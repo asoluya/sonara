@@ -61,7 +61,6 @@ import com.sonara.app.AuraViewModel
 import com.sonara.app.data.CloudPlaylistContent
 import com.sonara.app.data.Song
 import com.sonara.app.data.SongSort
-import com.sonara.app.data.netease
 import com.sonara.app.download.MusicDownloads
 import com.sonara.app.playback.CloudQuality
 import com.sonara.app.playback.StreamQuality
@@ -249,182 +248,6 @@ internal fun BatchDeleteConfirmDialog(
     }
 }
 
-@Composable
-internal fun BatchDownloadQualitySheet(
-    model: AuraViewModel,
-    songs: List<Song>,
-    show: Boolean,
-    backdrop: Backdrop?,
-    dismiss: () -> Unit,
-    onDismissFinished: () -> Unit,
-    onComplete: (succeeded: Int, failed: Int) -> Unit,
-) {
-    val context = LocalContext.current
-    val foreground = sheetForeground()
-    val expressive = if (LocalAppUiStyle.current == AppUiStyle.MATERIAL) {
-        LocalAuraExpressiveScheme.current?.toPlayerExpressiveColors()
-    } else null
-    val neteaseSongs = remember(songs) { songs.filter { it.netease } }
-    val singleSong = neteaseSongs.singleOrNull()
-    var singleLevels by remember(singleSong?.key) { mutableStateOf<List<CloudQuality>>(emptyList()) }
-    var loading by remember(singleSong?.key) { mutableStateOf(singleSong != null) }
-    var failed by remember(singleSong?.key) { mutableStateOf(false) }
-    var retry by remember(singleSong?.key) { mutableIntStateOf(0) }
-
-    LaunchedEffect(show, singleSong?.key, retry) {
-        val target = singleSong ?: run {
-            loading = false
-            failed = false
-            return@LaunchedEffect
-        }
-        if (!show) return@LaunchedEffect
-        loading = true
-        failed = false
-        try {
-            singleLevels = model.app.api.qualityDetails(target.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            failed = true
-        } finally {
-            loading = false
-        }
-    }
-
-    val sheetModifier = if (expressive != null) {
-        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-        Modifier.clip(sheetShape).background(expressive.surfaceContainerLow, sheetShape)
-    } else {
-        Modifier.neutralSheetMaterial(backdrop)
-    }
-
-    OverlayBottomSheet(
-        show = show,
-        title = tr("select_quality", "选择音质"),
-        onDismissRequest = { if (!model.downloadBusy) dismiss() },
-        onDismissFinished = onDismissFinished,
-        modifier = sheetModifier,
-        backgroundColor = Color.Transparent,
-        insideMargin = DpSize(0.dp, 0.dp),
-        dragHandleColor = expressive?.dragHandleColor ?: foreground.copy(alpha = .45f),
-        allowDismiss = !model.downloadBusy,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp),
-        ) {
-            val subtitle = if (neteaseSongs.size <= 1 && singleSong != null) {
-                singleSong.title
-            } else {
-                tr("batch_download_count", "已选择 %d 首可下载歌曲").format(neteaseSongs.size)
-            }
-            Text(
-                text = subtitle,
-                color = expressive?.secondaryInk ?: foreground.copy(alpha = .68f),
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-            )
-            Spacer(Modifier.height(6.dp))
-            if (neteaseSongs.isEmpty()) {
-                Text(
-                    text = tr("batch_download_unavailable", "所选歌曲暂无支持下载的云端音源"),
-                    color = foreground.copy(alpha = .68f),
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                )
-            } else if (singleSong != null) {
-                when {
-                    loading && singleLevels.isEmpty() -> {
-                        Text(
-                            text = tr("loading", "正在加载…"),
-                            color = foreground.copy(alpha = .68f),
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                        )
-                    }
-                    failed && singleLevels.isEmpty() -> {
-                        SheetActionRow(
-                            icon = MiuixIcons.Regular.Refresh,
-                            title = tr("quality_retry", "获取音质失败，点击重试"),
-                            enabled = !model.downloadBusy,
-                            expressive = expressive,
-                            position = SheetItemPosition.SINGLE,
-                            onClick = { retry++ },
-                        )
-                    }
-                    else -> {
-                        val options = singleLevels.ifEmpty {
-                            StreamQuality.entries.map { CloudQuality(it, com.sonara.app.playback.AudioDetails()) }
-                        }
-                        val groupModifier = if (expressive != null) Modifier.fillMaxWidth().padding(horizontal = 16.dp) else Modifier.fillMaxWidth()
-                        Column(groupModifier, verticalArrangement = Arrangement.spacedBy(if (expressive != null) 2.dp else 0.dp)) {
-                            options.forEachIndexed { index, option ->
-                                val downloaded = MusicDownloads.isDownloaded(context, singleSong, option.quality)
-                                val label = (if (downloaded) tr("downloaded", "已下载") + " · " else "") + cloudDownloadText(option, singleSong)
-                                val position = when {
-                                    options.size == 1 -> SheetItemPosition.SINGLE
-                                    index == 0 -> SheetItemPosition.TOP
-                                    index == options.lastIndex -> SheetItemPosition.BOTTOM
-                                    else -> SheetItemPosition.MIDDLE
-                                }
-                                BatchQualityOptionRow(
-                                    title = label,
-                                    selected = option.quality == model.neteaseQuality,
-                                    enabled = !model.downloadBusy,
-                                    expressive = expressive,
-                                    foreground = foreground,
-                                    position = position,
-                                ) {
-                                    model.downloadSongs(neteaseSongs, option.quality) { ok, fail ->
-                                        onComplete(ok, fail)
-                                        dismiss()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                val qualities = StreamQuality.entries
-                val groupModifier = if (expressive != null) Modifier.fillMaxWidth().padding(horizontal = 16.dp) else Modifier.fillMaxWidth()
-                Column(groupModifier, verticalArrangement = Arrangement.spacedBy(if (expressive != null) 2.dp else 0.dp)) {
-                    qualities.forEachIndexed { index, quality ->
-                        val position = when {
-                            qualities.size == 1 -> SheetItemPosition.SINGLE
-                            index == 0 -> SheetItemPosition.TOP
-                            index == qualities.lastIndex -> SheetItemPosition.BOTTOM
-                            else -> SheetItemPosition.MIDDLE
-                        }
-                        BatchQualityOptionRow(
-                            title = qualityName(quality),
-                            selected = quality == model.neteaseQuality,
-                            enabled = !model.downloadBusy,
-                            expressive = expressive,
-                            foreground = foreground,
-                            position = position,
-                        ) {
-                            model.downloadSongs(neteaseSongs, quality) { ok, fail ->
-                                onComplete(ok, fail)
-                                dismiss()
-                            }
-                        }
-                    }
-                }
-            }
-            if (model.downloadBusy) {
-                Text(
-                    text = tr("preparing_download", "正在准备…"),
-                    color = expressive?.secondaryInk ?: foreground.copy(alpha = .72f),
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun BatchQualityOptionRow(
@@ -487,9 +310,7 @@ internal fun BatchPlaylistPickerSheet(
 
     val localSongs = remember(songs) { songs.filter { !it.cloud } }
     val cloudSongs = remember(songs) { songs.filter { it.cloud } }
-    val neteaseCloudSongs = remember(cloudSongs) { cloudSongs.filter { it.netease && it.id > 0L } }
     val isCloudMode = cloudSongs.isNotEmpty() && localSongs.isEmpty()
-    val ownedCloudPlaylists = model.cloudPlaylists.filter { it.creatorId == model.account?.userId && it.specialType != 5 }
 
     val expressive = if (LocalAppUiStyle.current == AppUiStyle.MATERIAL) {
         LocalAuraExpressiveScheme.current?.toPlayerExpressiveColors()
@@ -520,67 +341,11 @@ internal fun BatchPlaylistPickerSheet(
                 .padding(bottom = 12.dp),
         ) {
             if (isCloudMode) {
-                when {
-                    model.account == null -> {
-                        Text(
-                            tr("login_required", "请先登录网易云音乐"),
-                            Modifier.padding(20.dp),
-                            color = foreground,
-                        )
-                    }
-                    neteaseCloudSongs.isEmpty() -> {
-                        Text(
-                            tr("cloud_playlist_add_unsupported", "当前仅支持将网易云音乐收藏到云端歌单"),
-                            Modifier.padding(20.dp),
-                            color = foreground.copy(alpha = .68f),
-                        )
-                    }
-                    else -> {
-                        ownedCloudPlaylists.forEach { playlist ->
-                            BasicComponent(
-                                title = playlist.name,
-                                summary = tr("cloud_playlist", "云端歌单"),
-                                titleColor = BasicComponentColors(foreground, foreground.copy(alpha = .35f)),
-                                summaryColor = BasicComponentColors(foreground.copy(alpha = .68f), foreground.copy(alpha = .3f)),
-                                enabled = !busy,
-                                startAction = {
-                                    Artwork(
-                                        playlist.artwork,
-                                        Modifier.padding(end = 12.dp).size(44.dp),
-                                        cornerRadius = ListArtworkCornerRadius,
-                                    )
-                                },
-                                onClick = {
-                                    busy = true
-                                    failed = false
-                                    model.addSongsToCloudPlaylist(playlist, neteaseCloudSongs) { success ->
-                                        busy = false
-                                        failed = !success
-                                        if (success) {
-                                            Toast.makeText(
-                                                context,
-                                                tr("added_to_playlist_count", "已添加到歌单（%d 首）").format(neteaseCloudSongs.size),
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
-                                            onCompleted()
-                                            dismiss()
-                                        }
-                                    }
-                                },
-                            )
-                        }
-                        if (model.cloudPlaylistsHasMore || model.cloudPlaylistsLoading || model.cloudPlaylistsFailed) {
-                            CloudPagingFooter(model.cloudPlaylistsLoading, model.cloudPlaylistsFailed, model::loadMoreCloudPlaylists)
-                        }
-                        if (ownedCloudPlaylists.isEmpty() && !model.cloudPlaylistsLoading) {
-                            Text(
-                                tr("no_playlists", "暂无可用歌单"),
-                                Modifier.padding(20.dp),
-                                color = foreground.copy(alpha = .68f),
-                            )
-                        }
-                    }
-                }
+                Text(
+                    tr("cloud_playlist_add_unsupported", "云端歌曲暂不支持收藏到歌单"),
+                    Modifier.padding(20.dp),
+                    color = foreground.copy(alpha = .68f),
+                )
             } else {
                 val localPlaylists = remember(revision) { model.history.playlists() }
                 localPlaylists.forEach { playlist ->
@@ -761,7 +526,6 @@ internal fun PlaylistToolbarMenu(
                                         when {
                                             isLocalUserPlaylist -> onAddSongs()
                                             cloud != null -> if (!cloud.loading) model.refreshCloudSongs()
-                                            isDailyCollection -> model.refreshCloudDailyCollection()
                                             else -> model.refreshLibrary()
                                         }
                                     }

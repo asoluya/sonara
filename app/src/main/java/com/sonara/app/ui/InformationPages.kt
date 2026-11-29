@@ -88,16 +88,14 @@ fun AboutPage(
                         DeviceInfoItem(marketName, tr("device_model", "设备型号"))
                         DeviceInfoItem("${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})", tr("android_version", "Android 版本"))
                         DeviceInfoItem(systemVersion, tr("hyperos_version", "HyperOS 版本"))
-                        DeviceInfoItem("Android 13+", tr("supported_version", "Aura Player 适配版本"))
+                        DeviceInfoItem("Android 13+", tr("supported_version", "Sonara 适配版本"))
                     }
                 }
             }
             item {
                 SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, colors = aboutCardColors()) {
                     Preference(tr("license", "LICENSE"), "AGPL-3.0-or-later") { open("license") }
-                    Preference(tr("github_repository", "GitHub Repository"), "github.com/ColdP/AuraPlayer") { openUrl(context, "https://github.com/ColdP/AuraPlayer") }
-                    Preference(tr("telegram_group", "Telegram 群组"), "t.me/AuraPlayer39") { openUrl(context, "https://t.me/AuraPlayer39") }
-                    Preference(tr("qq_group", "QQ 群"), "2157080278") { openUrl(context, "https://qm.qq.com/q/swThZQLJi8") }
+                    Preference(tr("github_repository", "GitHub Repository"), "github.com/asoluya/sonara") { openUrl(context, "https://github.com/asoluya/sonara") }
                 }
             }
             item {
@@ -128,7 +126,7 @@ private fun AboutAdvancedMaterialHeader(onLogoClick: () -> Unit, onVersionClick:
         val headerHeight = (logoSize + textHeight + 90.dp).coerceAtLeast(250.dp)
         AndroidView(factory = { HyperCeilerBrandView(it) }, update = { view ->
             view.configure(with(density) { logoSize.roundToPx() }, with(density) { textWidth.roundToPx() },
-                "Aura Player | ${BuildConfig.VERSION_NAME}-${BuildConfig.BUILD_DATE}", versionColor, dark, onLogoClick, onVersionClick)
+                "Sonara | ${BuildConfig.VERSION_NAME}-${BuildConfig.BUILD_DATE}", versionColor, dark, onLogoClick, onVersionClick)
         }, modifier = Modifier.fillMaxWidth().height(headerHeight))
     }
 }
@@ -136,15 +134,9 @@ private fun AboutAdvancedMaterialHeader(onLogoClick: () -> Unit, onVersionClick:
 @Composable
 fun DonatePage(padding: PaddingValues) {
     val context = LocalContext.current
-    val isDark = MiuixTheme.colorScheme.surface.luminance() < .5f
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(painterResource(R.drawable.btm_m_avatar), "btm_m", Modifier.size(72.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-            Text("btm_m", style = MiuixTheme.textStyles.title2, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-        } }
-        item { Group(tr("afdian", "爱发电")) { Preference(tr("support_afdian", "通过爱发电支持我"), tr("afdian_author", "爱发电：btm_m")) { openUrl(context, "https://afdian.com/a/btm_m") } } }
         item { Group(tr("wechat_reward", "微信赞赏码")) {
-            Image(painterResource(if (isDark) R.drawable.mm_reward_darkmode else R.drawable.mm_reward_lightmode), tr("wechat_reward", "微信赞赏码"),
+            Image(painterResource(R.drawable.reward_code), tr("wechat_reward", "微信赞赏码"),
                 Modifier.fillMaxWidth().aspectRatio(1f).padding(12.dp), contentScale = ContentScale.Fit)
         } }
     }

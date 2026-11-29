@@ -97,8 +97,8 @@ fun HomePage(
     val pageMargin = LocalAuraLayout.current.pageMargin
     val itemHorizontalPadding = if (immersiveBanner) pageMargin else 0.dp
     val rowContentPadding = if (immersiveBanner) PaddingValues(horizontal = pageMargin) else PaddingValues(0.dp)
-    val avatarUri = settings.localAvatarPath.ifBlank { if (model.cloudEnabled) model.account?.avatar.orEmpty() else "" }
-    val displayName = settings.localUserName.ifBlank { if (model.cloudEnabled) model.account?.nickname.orEmpty() else "" }
+    val avatarUri = settings.localAvatarPath
+    val displayName = settings.localUserName
     val styleConfig = settings.bannerStyleConfig(settings.localBannerStyle)
     val darkSurface = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val coloredHomeBg = immersiveBanner && styleConfig.backgroundStyle != HomeBackgroundStyle.DEFAULT

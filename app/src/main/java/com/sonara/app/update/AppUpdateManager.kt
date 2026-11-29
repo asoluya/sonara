@@ -11,35 +11,23 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-internal enum class UpdateChannel(val prefValue: String) {
-    GITHUB("github"),
-    CLOUD_DISK("cloud_disk"),
-    ;
-
-    companion object {
-        fun fromPref(raw: String?): UpdateChannel = when (raw) {
-            CLOUD_DISK.prefValue -> CLOUD_DISK
-            else -> GITHUB
-        }
-    }
-}
-
 internal data class UpdateInfo(
-    val versionCode: Long,
     val versionName: String,
     val releaseNoteUrl: String,
     val apkUrl: String,
     val apkSize: Long,
 )
 
+/**
+ * Update checks read the latest GitHub Release of the user's own repo
+ * (asoluya/sonara). The upstream AuraPlayer endpoints are gone: ColdP's
+ * update.json (GitHub Pages + raw fallback) and the Gitee cloud-disk channel.
+ * In the new scheme the release tag carries the version, the release body is
+ * the changelog and the APK is a release asset; versions are compared by
+ * dotted version name because GitHub releases have no versionCode.
+ */
 internal object AppUpdateManager {
-    private const val PREFS_NAME = "software_update"
-    private const val KEY_UPDATE_CHANNEL = "update_channel"
-    private const val PRIMARY_UPDATE_URL = "https://coldp.github.io/auraplayer-updateinfo/update.json"
-    private const val RAW_UPDATE_URL = "https://raw.githubusercontent.com/ColdP/auraplayer-updateinfo/main/update.json"
-    private const val CLOUD_DISK_UPDATE_URL = "https://raw.giteeusercontent.com/btm_m/aura-update-info/raw/master/update-info.json"
-    private const val PAGES_NOTES_PREFIX = "https://coldp.github.io/AuraPlayer/"
-    private const val RAW_NOTES_PREFIX = "https://raw.githubusercontent.com/ColdP/AuraPlayer/main/"
+    private const val RELEASES_LATEST_URL = "https://api.github.com/repos/asoluya/sonara/releases/latest"
 
     @Volatile
     var startupUpdateChecked: Boolean = false
@@ -47,54 +35,56 @@ internal object AppUpdateManager {
     @Volatile
     var startupUpdatePending: UpdateInfo? = null
 
-    fun getUpdateChannel(context: Context): UpdateChannel {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return UpdateChannel.fromPref(prefs.getString(KEY_UPDATE_CHANNEL, null))
-    }
-
-    fun setUpdateChannel(context: Context, channel: UpdateChannel) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_UPDATE_CHANNEL, channel.prefValue)
-            .apply()
-    }
-
-    fun fetchUpdateInfo(channel: UpdateChannel = UpdateChannel.GITHUB): UpdateInfo {
-        val urls = when (channel) {
-            UpdateChannel.GITHUB -> listOf(PRIMARY_UPDATE_URL, RAW_UPDATE_URL)
-            UpdateChannel.CLOUD_DISK -> listOf(CLOUD_DISK_UPDATE_URL)
-        }
-        var lastError: Throwable? = null
-        for (url in urls) {
-            val attempt = runCatching { parseUpdateInfo(httpGet(url, acceptJson = true)) }
-            if (attempt.isSuccess) return attempt.getOrThrow()
-            lastError = attempt.exceptionOrNull()
-        }
-        throw lastError ?: IllegalStateException("Unable to fetch update info")
-    }
+    fun fetchUpdateInfo(): UpdateInfo = parseUpdateInfo(httpGet(RELEASES_LATEST_URL, acceptJson = true))
 
     fun parseUpdateInfo(raw: String): UpdateInfo {
         val json = JSONObject(raw)
-        val versionCode = json.optString("VersionCode").toLongOrNull() ?: json.optLong("VersionCode", 0L)
+        val versionName = json.optString("tag_name").trim().removePrefix("v").removePrefix("V")
+        require(versionName.isNotBlank()) { "Release has no tag" }
+        val assets = json.optJSONArray("assets")
+        var apkUrl = ""
+        var apkSize = 0L
+        if (assets != null) {
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name")
+                if (!name.endsWith(".apk", ignoreCase = true)) continue
+                apkUrl = asset.optString("browser_download_url")
+                apkSize = asset.optLong("size", 0L)
+                if (name.startsWith("Sonara", ignoreCase = true)) break
+            }
+        }
+        require(apkUrl.isNotBlank()) { "Release has no APK asset" }
         return UpdateInfo(
-            versionCode = versionCode,
-            versionName = json.getString("VersionName"),
-            releaseNoteUrl = json.getString("ReleaseNoteURL"),
-            apkUrl = json.getString("APKURL"),
-            apkSize = json.optLong("APKSize", 0L),
+            versionName = versionName,
+            releaseNoteUrl = json.optString("html_url"),
+            apkUrl = apkUrl,
+            apkSize = apkSize,
         )
     }
 
-    fun fetchReleaseNote(url: String): String {
-        val primary = runCatching { httpGet(url, acceptJson = false).trim() }
-        if (primary.isSuccess) return primary.getOrThrow()
-        if (url.startsWith(PAGES_NOTES_PREFIX)) {
-            val fallbackUrl = RAW_NOTES_PREFIX + url.removePrefix(PAGES_NOTES_PREFIX)
-            val fallback = runCatching { httpGet(fallbackUrl, acceptJson = false).trim() }
-            if (fallback.isSuccess) return fallback.getOrThrow()
+    /** The changelog is the release body itself; [url] (the release page) is kept for signature compatibility. */
+    fun fetchReleaseNote(url: String): String =
+        JSONObject(httpGet(RELEASES_LATEST_URL, acceptJson = true)).optString("body").trim()
+
+    fun isUpdateAvailable(info: UpdateInfo): Boolean =
+        compareVersions(info.versionName, BuildConfig.VERSION_NAME) > 0
+
+    private fun compareVersions(a: String, b: String): Int {
+        val pa = versionParts(a)
+        val pb = versionParts(b)
+        for (i in 0 until maxOf(pa.size, pb.size)) {
+            val x = pa.getOrElse(i) { 0 }
+            val y = pb.getOrElse(i) { 0 }
+            if (x != y) return if (x > y) 1 else -1
         }
-        throw primary.exceptionOrNull() ?: IllegalStateException("Unable to fetch release note")
+        return 0
     }
+
+    private fun versionParts(version: String): List<Int> =
+        version.trim().removePrefix("v").removePrefix("V")
+            .split('.', '-', '+')
+            .map { part -> part.takeWhile { it.isDigit() }.toIntOrNull() ?: 0 }
 
     fun stripMarkdown(value: String): String = value
         .replace(Regex("^\\s{0,3}#{1,6}\\s*", RegexOption.MULTILINE), "")
@@ -137,8 +127,8 @@ internal object AppUpdateManager {
             connectTimeout = 10_000
             readTimeout = 15_000
             requestMethod = "GET"
-            if (acceptJson) setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "AuraPlayer/${BuildConfig.VERSION_NAME}")
+            if (acceptJson) setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "Sonara/${BuildConfig.VERSION_NAME}")
         }
         return try {
             check(connection.responseCode in 200..299) { "HTTP ${connection.responseCode}" }

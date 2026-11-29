@@ -7,13 +7,10 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal val homeContentSources = listOf("local", "netease", PROVIDER_QQ)
+internal val homeContentSources = listOf("local")
 
-internal fun normalizeHomeContent(value: String?) = when (value) {
-    "cloud", "netease" -> "netease"
-    PROVIDER_QQ -> PROVIDER_QQ
-    else -> "local"
-}
+/** The home tab only has local content now that the NetEase/QQ home pages are gone. */
+internal fun normalizeHomeContent(value: String?) = "local"
 
 internal val NAVIGATION_OFFSET_DP_RANGE = -64..96
 internal val LOCAL_BANNER_HEIGHT_DP_RANGE = 80..360
@@ -58,54 +55,6 @@ enum class BannerMotionPlayMode {
 
 enum class HomeBannerTarget(val imagePrefix: String) {
     LOCAL("banner"),
-    NETEASE("netease-banner"),
-    QQ("qq-banner"),
-}
-
-enum class HomeSectionTarget {
-    NETEASE,
-    QQ,
-}
-
-internal val NETEASE_HOME_SECTION_IDS = listOf(
-    "daily_radar",
-    "singles",
-    "recent",
-    "recommend",
-    "charts",
-    "banners",
-    "follow",
-    "discover_albums",
-)
-
-internal val QQ_HOME_SECTION_IDS = listOf(
-    "singles",
-    "playlists",
-)
-
-internal fun defaultHomeSectionOrder(target: HomeSectionTarget): List<String> = when (target) {
-    HomeSectionTarget.NETEASE -> NETEASE_HOME_SECTION_IDS
-    HomeSectionTarget.QQ -> QQ_HOME_SECTION_IDS
-}
-
-data class HomeSectionLayoutConfig(
-    val order: List<String> = emptyList(),
-    val hidden: Set<String> = emptySet(),
-) {
-    fun normalized(target: HomeSectionTarget): HomeSectionLayoutConfig {
-        val defaults = defaultHomeSectionOrder(target)
-        val valid = defaults.toSet()
-        val seen = LinkedHashSet<String>(defaults.size)
-        order.forEach { if (it in valid) seen.add(it) }
-        defaults.forEach { seen.add(it) }
-        val normalizedHidden = hidden.filterTo(LinkedHashSet()) { it in valid }
-        val visibleOrder = seen.filter { it !in normalizedHidden }
-        val hiddenOrder = seen.filter { it in normalizedHidden }
-        return HomeSectionLayoutConfig(
-            order = visibleOrder + hiddenOrder,
-            hidden = normalizedHidden,
-        )
-    }
 }
 
 data class HomeBannerConfig(
@@ -182,16 +131,9 @@ data class Appearance(
     val filenameBlockRules: FilenameBlockRules = FilenameBlockRules(),
     val disableAdvancedMaterial: Boolean = false,
     val adaptIrregularCovers: Boolean = false,
-    /** Which cloud provider(s) the Cloud tab shows: "netease", "qq" or "all". */
-    val cloudSource: String = "all",
-    /** Cloud search provider, independent of the providers displayed in the Cloud tab. */
-    val cloudSearchSource: String = "netease",
     /** Pure local player mode: hides and disables every cloud feature. */
     val cloudDisabled: Boolean = false,
-    val heartbeatEnabled: Boolean = true,
-    val neteaseScrobbleEnabled: Boolean = true,
-    val neteaseShowVipBadge: Boolean = false,
-    val qqShowVipBadge: Boolean = false,
+    val showVipBadge: Boolean = false,
     /** Kugou concept edition: silently claim the daily VIP at app start (default on). */
     val kugouAutoCheckIn: Boolean = true,
     val localAvatarPath: String = "",
@@ -207,10 +149,6 @@ data class Appearance(
     val localBannerGlassCorner: Int = 0,
     val localBannerGlassDispersion: Boolean = true,
     val localBannerStyleConfigs: Map<LocalBannerStyle, LocalBannerStyleConfig> = emptyMap(),
-    val neteaseBannerConfig: HomeBannerConfig = HomeBannerConfig(),
-    val qqBannerConfig: HomeBannerConfig = HomeBannerConfig(),
-    val neteaseHomeLayout: HomeSectionLayoutConfig = HomeSectionLayoutConfig().normalized(HomeSectionTarget.NETEASE),
-    val qqHomeLayout: HomeSectionLayoutConfig = HomeSectionLayoutConfig().normalized(HomeSectionTarget.QQ),
 ) {
     val monet: Boolean get() = colorExtractionMode == ColorExtractionMode.MONET
     val isOklabColor: Boolean get() = colorExtractionMode == ColorExtractionMode.OKLAB
@@ -234,8 +172,6 @@ data class Appearance(
             motionPlayMode = localBannerMotionPlayMode,
             styleConfigs = localBannerStyleConfigs,
         )
-        HomeBannerTarget.NETEASE -> neteaseBannerConfig
-        HomeBannerTarget.QQ -> qqBannerConfig
     }
 
     fun withBannerConfig(
@@ -251,31 +187,6 @@ data class Appearance(
                 localBannerStyleConfigs = next.styleConfigs.mapValues { (_, cfg) -> cfg.normalized() },
             )
         }
-        HomeBannerTarget.NETEASE -> {
-            val next = transform(neteaseBannerConfig)
-            copy(neteaseBannerConfig = next.copy(styleConfigs = next.styleConfigs.mapValues { (_, cfg) -> cfg.normalized() }))
-        }
-        HomeBannerTarget.QQ -> {
-            val next = transform(qqBannerConfig)
-            copy(qqBannerConfig = next.copy(styleConfigs = next.styleConfigs.mapValues { (_, cfg) -> cfg.normalized() }))
-        }
-    }
-
-    fun homeLayout(target: HomeSectionTarget): HomeSectionLayoutConfig = when (target) {
-        HomeSectionTarget.NETEASE -> neteaseHomeLayout.normalized(HomeSectionTarget.NETEASE)
-        HomeSectionTarget.QQ -> qqHomeLayout.normalized(HomeSectionTarget.QQ)
-    }
-
-    fun withHomeLayout(
-        target: HomeSectionTarget,
-        transform: (HomeSectionLayoutConfig) -> HomeSectionLayoutConfig,
-    ): Appearance = when (target) {
-        HomeSectionTarget.NETEASE -> copy(
-            neteaseHomeLayout = transform(homeLayout(HomeSectionTarget.NETEASE)).normalized(HomeSectionTarget.NETEASE),
-        )
-        HomeSectionTarget.QQ -> copy(
-            qqHomeLayout = transform(homeLayout(HomeSectionTarget.QQ)).normalized(HomeSectionTarget.QQ),
-        )
     }
 }
 
@@ -337,13 +248,8 @@ class AuraSettings(context: Context) {
             ),
             disableAdvancedMaterial = prefs.getBoolean("disableAdvancedMaterial", false),
             adaptIrregularCovers = prefs.getBoolean("adaptIrregularCovers", false),
-            cloudSource = prefs.getString("cloudSource", "all")!!.takeIf { it in setOf("netease", "qq", "all") } ?: "all",
-            cloudSearchSource = normalizeCloudSearchSource(prefs.getString("cloudSearchSource", null), prefs.getString("cloudSource", "all")),
             cloudDisabled = prefs.getBoolean("cloudDisabled", false),
-            heartbeatEnabled = prefs.getBoolean("heartbeatEnabled", true),
-            neteaseScrobbleEnabled = prefs.getBoolean("neteaseScrobbleEnabled", true),
-            neteaseShowVipBadge = prefs.getBoolean("neteaseShowVipBadge", false),
-            qqShowVipBadge = prefs.getBoolean("qqShowVipBadge", false),
+            showVipBadge = prefs.getBoolean("showVipBadge", prefs.getBoolean("neteaseShowVipBadge", false)),
             kugouAutoCheckIn = prefs.getBoolean("kugouAutoCheckIn", true),
             localAvatarPath = prefs.getString("localAvatarPath", "").orEmpty(),
             localUserName = prefs.getString("localUserName", "").orEmpty(),
@@ -361,15 +267,11 @@ class AuraSettings(context: Context) {
             localBannerGlassCorner = legacyCorner,
             localBannerGlassDispersion = legacyDispersion,
             localBannerStyleConfigs = styleConfigs,
-            neteaseBannerConfig = decodeHomeBannerConfig(prefs.getString("neteaseBannerConfig", null)),
-            qqBannerConfig = decodeHomeBannerConfig(prefs.getString("qqBannerConfig", null)),
-            neteaseHomeLayout = decodeHomeSectionLayout(prefs.getString("neteaseHomeLayout", null), HomeSectionTarget.NETEASE),
-            qqHomeLayout = decodeHomeSectionLayout(prefs.getString("qqHomeLayout", null), HomeSectionTarget.QQ),
         )
     }
     fun update(transform: (Appearance) -> Appearance) {
         val v = transform(value).let {
-            it.copy(uiStyle = normalizeUiStyle(it.uiStyle), cloudSearchSource = normalizeCloudSearchSource(it.cloudSearchSource),
+            it.copy(uiStyle = normalizeUiStyle(it.uiStyle),
                 navigationOffsetDp = it.navigationOffsetDp.coerceIn(NAVIGATION_OFFSET_DP_RANGE),
                 minimumSeconds = it.minimumSeconds.coerceIn(SCAN_MINIMUM_SECONDS_RANGE),
                 localBannerGlassRefraction = it.localBannerGlassRefraction.coerceIn(0, 200),
@@ -377,15 +279,7 @@ class AuraSettings(context: Context) {
                 localBannerGlassOpacity = it.localBannerGlassOpacity.coerceIn(0, 250),
                 localBannerGlassHighlight = it.localBannerGlassHighlight.coerceIn(0, 200),
                 localBannerGlassCorner = it.localBannerGlassCorner.coerceIn(-64, 96),
-                localBannerStyleConfigs = it.localBannerStyleConfigs.mapValues { (_, cfg) -> cfg.normalized() },
-                neteaseBannerConfig = it.neteaseBannerConfig.copy(
-                    styleConfigs = it.neteaseBannerConfig.styleConfigs.mapValues { (_, cfg) -> cfg.normalized() },
-                ),
-                qqBannerConfig = it.qqBannerConfig.copy(
-                    styleConfigs = it.qqBannerConfig.styleConfigs.mapValues { (_, cfg) -> cfg.normalized() },
-                ),
-                neteaseHomeLayout = it.neteaseHomeLayout.normalized(HomeSectionTarget.NETEASE),
-                qqHomeLayout = it.qqHomeLayout.normalized(HomeSectionTarget.QQ))
+                localBannerStyleConfigs = it.localBannerStyleConfigs.mapValues { (_, cfg) -> cfg.normalized() })
         }
         prefs.edit().putString("navigation", v.navigation).putString("labels", v.labels)
             .putInt("navigationOffsetDp", v.navigationOffsetDp)
@@ -404,11 +298,8 @@ class AuraSettings(context: Context) {
             .putString("filenameBlockPatterns", v.filenameBlockRules.patterns)
             .putBoolean("disableAdvancedMaterial", v.disableAdvancedMaterial)
             .putBoolean("adaptIrregularCovers", v.adaptIrregularCovers)
-            .putString("cloudSource", v.cloudSource).putString("cloudSearchSource", v.cloudSearchSource)
-            .putBoolean("cloudDisabled", v.cloudDisabled).putBoolean("heartbeatEnabled", v.heartbeatEnabled)
-            .putBoolean("neteaseScrobbleEnabled", v.neteaseScrobbleEnabled)
-            .putBoolean("neteaseShowVipBadge", v.neteaseShowVipBadge)
-            .putBoolean("qqShowVipBadge", v.qqShowVipBadge)
+            .putBoolean("cloudDisabled", v.cloudDisabled)
+            .putBoolean("showVipBadge", v.showVipBadge)
             .putBoolean("kugouAutoCheckIn", v.kugouAutoCheckIn)
             .putString("localAvatarPath", v.localAvatarPath)
             .putString("localUserName", v.localUserName)
@@ -423,10 +314,6 @@ class AuraSettings(context: Context) {
             .putInt("localBannerGlassCorner", v.localBannerGlassCorner)
             .putBoolean("localBannerGlassDispersion", v.localBannerGlassDispersion)
             .putString("localBannerStyleConfigs", encodeBannerStyleConfigs(v.localBannerStyleConfigs))
-            .putString("neteaseBannerConfig", encodeHomeBannerConfig(v.neteaseBannerConfig))
-            .putString("qqBannerConfig", encodeHomeBannerConfig(v.qqBannerConfig))
-            .putString("neteaseHomeLayout", encodeHomeSectionLayout(v.neteaseHomeLayout, HomeSectionTarget.NETEASE))
-            .putString("qqHomeLayout", encodeHomeSectionLayout(v.qqHomeLayout, HomeSectionTarget.QQ))
             .apply()
         value = v
         com.sonara.app.widget.WidgetUpdateCoordinator.requestUpdate(appContext)
@@ -486,68 +373,10 @@ class AuraSettings(context: Context) {
                 }
             }
 
-        internal fun decodeHomeBannerConfig(raw: String?): HomeBannerConfig {
-            val json = raw?.takeIf { it.isNotBlank() }?.let { runCatching { JSONObject(it) }.getOrNull() }
-                ?: return HomeBannerConfig()
-            val style = LocalBannerStyle.entries.firstOrNull { it.name == json.optString("style") }
-                ?: LocalBannerStyle.NONE
-            val imagePath = json.optString("imagePath", "")
-            val motionPlayMode = BannerMotionPlayMode.entries.firstOrNull {
-                it.name == json.optString("motionPlayMode")
-            } ?: BannerMotionPlayMode.LOOP
-            val styleConfigs = decodeBannerStyleConfigs(json.optJSONObject("styleConfigs")?.toString())
-            return HomeBannerConfig(
-                style = style,
-                imagePath = imagePath,
-                motionPlayMode = motionPlayMode,
-                styleConfigs = styleConfigs,
-            )
-        }
 
-        internal fun encodeHomeBannerConfig(config: HomeBannerConfig): String =
-            JSONObject().apply {
-                put("style", config.style.name)
-                put("imagePath", config.imagePath)
-                put("motionPlayMode", config.motionPlayMode.name)
-                put("styleConfigs", encodeBannerStyleConfigsJson(config.styleConfigs))
-            }.toString()
+.toString()
 
-        internal fun decodeHomeSectionLayout(raw: String?, target: HomeSectionTarget): HomeSectionLayoutConfig {
-            val json = raw?.takeIf { it.isNotBlank() }?.let { runCatching { JSONObject(it) }.getOrNull() }
-                ?: return HomeSectionLayoutConfig().normalized(target)
-            val orderArray = json.optJSONArray("order")
-            val order = buildList {
-                if (orderArray != null) {
-                    for (i in 0 until orderArray.length()) {
-                        orderArray.optString(i).takeIf { it.isNotBlank() }?.let(::add)
-                    }
-                }
-            }
-            val hiddenArray = json.optJSONArray("hidden")
-            val hidden = buildSet {
-                if (hiddenArray != null) {
-                    for (i in 0 until hiddenArray.length()) {
-                        hiddenArray.optString(i).takeIf { it.isNotBlank() }?.let(::add)
-                    }
-                }
-            }
-            return HomeSectionLayoutConfig(order = order, hidden = hidden).normalized(target)
-        }
 
-        internal fun encodeHomeSectionLayout(config: HomeSectionLayoutConfig, target: HomeSectionTarget): String {
-            val normalized = config.normalized(target)
-            return JSONObject().apply {
-                put("order", JSONArray(normalized.order))
-                put("hidden", JSONArray(normalized.hidden.toList()))
-            }.toString()
-        }
-        fun normalizeCloudSearchSource(raw: String?, previousDisplaySource: String? = null): String = when (raw) {
-            "qq" -> "qq"
-            "kugou" -> "kugou"
-            "netease" -> "netease"
-            null -> if (previousDisplaySource == "qq") "qq" else "netease"
-            else -> "netease"
-        }
 
         /** 将持久化或外部传入的界面风格值规范化为已支持的选项。 */
         @JvmStatic

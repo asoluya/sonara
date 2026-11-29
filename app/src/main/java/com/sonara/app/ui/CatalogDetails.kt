@@ -606,35 +606,9 @@ internal fun CatalogDetailPage(
     val albumId = remember(collection.key, cloud?.playlist?.id) {
         cloud?.playlist?.id?.takeIf { it > 0L } ?: collection.key.substringAfterLast(':').toLongOrNull() ?: 0L
     }
-    val isQqAlbum = remember(collection.key, cloud?.playlist?.provider, tracks) {
-        cloud?.playlist?.provider == "qq" || collection.key.startsWith("qqalbum:") || tracks.any { it.isQq }
-    }
-    val isCloudArtist = remember(collection.key) { collection.key.startsWith("cloud:artist:") }
-    val canSyncArtistFollow = artist && isCloudArtist && artistId > 0L && model.cloudEnabled && model.account != null
-    val canSyncAlbumFavorite = !artist && !isQqAlbum && (cloud != null || collection.key.startsWith("cloud:album:")) &&
-        albumId > 0L && model.cloudEnabled && model.account != null
-    LaunchedEffect(canSyncAlbumFavorite, collection.key, albumId, model.account?.userId) {
-        if (canSyncAlbumFavorite) {
-            model.refreshAlbumFavorite(collection.key, albumId, isQqAlbum)
-        }
-    }
-    val remoteFollowed = if (canSyncArtistFollow) model.isArtistFollowed(artistId) else null
+    val isQqAlbum = false
     var artistFavorite by remember(collection.key) {
-        mutableStateOf(remoteFollowed ?: favoritePrefs.getBoolean(collection.key, false))
-    }
-    LaunchedEffect(canSyncArtistFollow, artistId, model.account?.userId) {
-        if (canSyncArtistFollow) {
-            model.refreshArtistFollowed(artistId)?.let { followed ->
-                artistFavorite = followed
-                favoritePrefs.edit().putBoolean(collection.key, followed).apply()
-            }
-        }
-    }
-    LaunchedEffect(remoteFollowed) {
-        if (remoteFollowed != null && remoteFollowed != artistFavorite) {
-            artistFavorite = remoteFollowed
-            favoritePrefs.edit().putBoolean(collection.key, remoteFollowed).apply()
-        }
+        mutableStateOf(favoritePrefs.getBoolean(collection.key, false))
     }
     fun openAlbum(album: CatalogAlbum) { model.openSongAlbum(Song(0, "", album.artist, album.title, album.id, album.artistId, uri = "", artwork = album.artwork, cloud = collection.key.startsWith("cloud:"))) }
     LazyColumn(pageContentModifier(), contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
@@ -752,14 +726,6 @@ internal fun CatalogDetailPage(
                                 val next = !previous
                                 artistFavorite = next
                                 favoritePrefs.edit().putBoolean(collection.key, next).apply()
-                                if (canSyncArtistFollow) {
-                                    model.toggleArtistFollow(artistId, next) { succeeded ->
-                                        if (!succeeded) {
-                                            artistFavorite = previous
-                                            favoritePrefs.edit().putBoolean(collection.key, previous).apply()
-                                        }
-                                    }
-                                }
                             },
                             modifier = Modifier.size(42.dp).background(heroCardFill, CircleShape),
                         ) {
@@ -1437,7 +1403,7 @@ internal fun ArtistContentsPage(
             if (cloud != null && (cloud.albums.isEmpty() || rows.isEmpty()) &&
                 cloud.albumsHasMore && !cloud.albumsLoading && !cloud.albumsFailed
             ) {
-                model.loadMoreArtistAlbums(cloud)
+                Unit
             }
         }
         var wasEmpty by remember(collection.key, mode) { mutableStateOf(rows.isEmpty()) }
@@ -1452,7 +1418,7 @@ internal fun ArtistContentsPage(
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     pair.forEach { album ->
                         CollectionTile(album.title, album.artist, album.artwork, Modifier.weight(1f)) {
-                            if (cloud != null) model.openCatalogAlbum(album)
+                            if (cloud != null) Unit
                             else collection.songs.firstOrNull { it.albumId == album.id }?.let(model::openSongAlbum)
                         }
                     }
@@ -1461,7 +1427,7 @@ internal fun ArtistContentsPage(
             }
             if (cloud != null && (cloud.albumsLoading || cloud.albumsFailed || cloud.albumsHasMore)) {
                 item(if (rows.isEmpty()) "initial_more" else "more") {
-                    CloudPagingFooter(cloud.albumsLoading, cloud.albumsFailed) { model.loadMoreArtistAlbums(cloud) }
+                    CloudPagingFooter(cloud.albumsLoading, cloud.albumsFailed) { Unit }
                 }
             } else if (rows.isEmpty()) {
                 item("empty") {

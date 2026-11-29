@@ -163,7 +163,7 @@ fun Artwork(
 private fun durationText(ms: Long): String = "${ms / 60000}:${(ms / 1000 % 60).toString().padStart(2, '0')}"
 
 internal fun Song.shouldShowVipBadge(settings: com.sonara.app.data.Appearance): Boolean =
-    cloud && vip && if (provider == com.sonara.app.data.PROVIDER_QQ) settings.qqShowVipBadge else settings.neteaseShowVipBadge
+    cloud && vip && settings.showVipBadge
 
 @Composable
 internal fun SongVipBadge(
@@ -1257,13 +1257,13 @@ internal fun CollectionPage(
     val tracks = remember(rawTracks, sortOrder) { sortOrder.applyToPlaylist(rawTracks) }
     val filtering = searchQuery.isNotBlank()
     val searchActive = filtering || searchExpanded
-    LaunchedEffect(cloud, searchActive, cloud?.songs?.size, cloud?.loading, cloud?.hasMore, cloud?.failed, model.account != null) {
+    LaunchedEffect(cloud, searchActive, cloud?.songs?.size, cloud?.loading, cloud?.hasMore, cloud?.failed) {
         if (cloud != null && shouldAutoLoadRemainingPlaylistTracks(
                 searchActive = searchActive,
                 hasMore = cloud.hasMore,
                 loading = cloud.loading,
                 failed = cloud.failed,
-                accountRequiredMissing = cloud.source == "playlist" && model.account == null,
+                accountRequiredMissing = false,
             )
         ) {
             model.loadMoreCloudSongsFor(cloud)
@@ -1271,7 +1271,7 @@ internal fun CollectionPage(
     }
     val filteredTracks = remember(tracks, searchQuery) { filterPlaylistSongs(tracks, searchQuery) }
     val isLocalUserPlaylist = localPlaylist != null
-    val isOwnedCloudPlaylist = model.isOwnedNeteasePlaylist(cloud)
+    val isOwnedCloudPlaylist = false
     val canReorder = !filtering && sortOrder == SongSort.DEFAULT && (isLocalUserPlaylist || isOwnedCloudPlaylist)
 
     val coverUri = remember(collection.artwork, rawTracks) {
@@ -1418,8 +1418,6 @@ internal fun CollectionPage(
             val activeCloud = currentCloud
             if (local != null) {
                 model.reorderLocalPlaylist(local.id, finalOrder.map { it.key })
-            } else if (activeCloud != null && isOwnedCloudPlaylist) {
-                model.reorderCloudPlaylist(activeCloud, finalOrder)
             }
         }
         if (abs(settledFrom) > 0.5f) {
@@ -1449,9 +1447,6 @@ internal fun CollectionPage(
                 cloud != null -> {
                     model.refreshCloudSongs()
                     snapshotFlow { model.cloudCollection?.loading == true }.first { !it }
-                }
-                collection.key == "cloud:daily" -> {
-                    model.refreshCloudDailyCollectionNow()
                 }
                 else -> {
                     model.refreshLibrary()

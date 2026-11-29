@@ -111,40 +111,6 @@ object PlaybackAudioCache {
         return length > 0L && cache.isCached(key, 0L, length)
     }
 
-    /** Returns an already-cached NetEase quality at or above [minQuality], preferring [preferred]. */
-    fun findCachedQuality(
-        context: Context,
-        songId: Long,
-        preferred: StreamQuality,
-        minQuality: StreamQuality,
-    ): StreamQuality? {
-        if (songId <= 0L) return null
-        if (isFullyCached(context, key(context, songId, preferred))) return preferred
-        for (candidate in StreamQuality.entries.asReversed()) {
-            if (candidate.ordinal < minQuality.ordinal) break
-            if (candidate == preferred) continue
-            if (isFullyCached(context, key(context, songId, candidate))) return candidate
-        }
-        return null
-    }
-
-    /** Returns an already-cached QQ Music quality at or above [minQuality], preferring [preferred]. */
-    fun findCachedQqQuality(
-        context: Context,
-        mid: String,
-        preferred: StreamQuality,
-        minQuality: StreamQuality,
-    ): StreamQuality? {
-        if (mid.isBlank()) return null
-        if (isFullyCached(context, qqKey(context, mid, preferred.level))) return preferred
-        for (candidate in StreamQuality.entries.asReversed()) {
-            if (candidate.ordinal < minQuality.ordinal) break
-            if (candidate == preferred) continue
-            if (isFullyCached(context, qqKey(context, mid, candidate.level))) return candidate
-        }
-        return null
-    }
-
     @Synchronized
     fun trimToLimit(context: Context, maxBytes: Long) {
         val cache = holder.get() ?: return
@@ -157,22 +123,6 @@ object PlaybackAudioCache {
             if (cache.cacheSpace <= maxBytes) break
             runCatching { cache.removeResource(key) }
         }
-    }
-
-    fun key(songId: Long, quality: StreamQuality): String = key(songId, quality.level)
-
-    fun key(context: Context, songId: Long, quality: StreamQuality): String = key(context, songId, quality.level)
-
-    internal fun key(songId: Long, level: String): String = checkNotNull(playbackAudioCacheKey("netease", "$songId", level))
-
-    internal fun key(context: Context, songId: Long, level: String): String {
-        val scope = (context.applicationContext as? com.sonara.app.AuraApplication)?.neteaseAudioCacheScope().orEmpty()
-        return checkNotNull(playbackAudioCacheKey("netease", "$songId", level, scope))
-    }
-
-    internal fun qqKey(context: Context, mid: String, level: String): String {
-        val scope = (context.applicationContext as? com.sonara.app.AuraApplication)?.qqAudioCacheScope().orEmpty()
-        return checkNotNull(playbackAudioCacheKey("qqmusic", mid, level, scope))
     }
 
     fun size(context: Context): Long = holder.get()?.cacheSpace ?: listOf(persistentDirectory(context), legacyDirectory(context))

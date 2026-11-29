@@ -82,7 +82,7 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
     }
     OverlayBottomSheet(show = show, onDismissRequest = dismiss, onDismissFinished = onDismissFinished,
         modifier = sheetModifier, backgroundColor = androidx.compose.ui.graphics.Color.Transparent,
-        insideMargin = DpSize(0.dp, 0.dp), dragHandleColor = expressive?.dragHandleColor ?: foreground.copy(alpha = .45f), allowDismiss = !model.downloadBusy) {
+        insideMargin = DpSize(0.dp, 0.dp), dragHandleColor = expressive?.dragHandleColor ?: foreground.copy(alpha = .45f), allowDismiss = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
             if (expressive != null) {
                 Row(
@@ -123,9 +123,8 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
             divider()
             val groupModifier = if (expressive != null) Modifier.fillMaxWidth().padding(horizontal = 16.dp) else Modifier.fillMaxWidth()
             Column(groupModifier, verticalArrangement = Arrangement.spacedBy(if (expressive != null) 2.dp else 0.dp)) {
-                if (song.netease) SongDownloadPreference(model, song, show, request.backdrop, expressive = expressive, position = SheetItemPosition.TOP)
                 action(MiuixIcons.Regular.Layers, tr("play_next", "下一首播放"),
-                    position = if (song.netease) SheetItemPosition.MIDDLE else SheetItemPosition.TOP) { model.enqueueNext(song); dismiss() }
+                    position = SheetItemPosition.TOP) { model.enqueueNext(song); dismiss() }
                 action(MiuixIcons.Regular.Playlist, tr("add_to_queue", "添加到播放队列"), position = SheetItemPosition.MIDDLE) { model.enqueue(song); dismiss() }
                 action(MiuixIcons.Regular.AddFolder, tr("add_to_playlist", "收藏到歌单"),
                     position = if (request.remove != null) SheetItemPosition.MIDDLE else SheetItemPosition.BOTTOM) { playlistMounted = true; playlistOpen = true }
@@ -144,17 +143,7 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
                         onClick = { model.openSongArtist(song, artist); dismiss() }) }), expressive = expressive, position = artistPosition)
                 else action(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), song.artist, song.artistId > 0 || !song.cloud,
                     position = artistPosition) { model.openSongArtist(song); dismiss() }
-                if (song.cloud) {
-                    action(
-                        MiuixIcons.Regular.Merge,
-                        tr("production_team", "制作团队"),
-                        position = SheetItemPosition.BOTTOM,
-                    ) {
-                        model.rememberSongForCredits(song)
-                        dismiss()
-                        openPage(songCreditsRoute(song))
-                    }
-                } else {
+                if (!song.cloud) {
                     action(MiuixIcons.Regular.File, tr("tag_editor", "标签编辑器"), position = SheetItemPosition.MIDDLE) { dismiss(); editTags(song) }
                     action(MiuixIcons.Regular.Info, tr("audio_info", "音频信息"), position = SheetItemPosition.BOTTOM) { audioInfoOpen = true }
                 }
@@ -229,26 +218,12 @@ private fun SongPlaylistPicker(model: AuraViewModel, song: Song, show: Boolean, 
     var failed by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var createOpen by remember { mutableStateOf(false) }
-    val cloud = model.cloudPlaylists.filter { it.creatorId == model.account?.userId && it.specialType != 5 }
     OverlayBottomSheet(show, title = tr("add_to_playlist", "收藏到歌单"), onDismissRequest = { if (!busy) dismiss() },
         onDismissFinished = onDismissFinished, modifier = Modifier.neutralSheetMaterial(backdrop),
         backgroundColor = androidx.compose.ui.graphics.Color.Transparent, insideMargin = DpSize(0.dp, 0.dp), allowDismiss = !busy,
         dragHandleColor = foreground.copy(alpha = .45f)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
-            if (song.cloud) {
-                if (model.account == null) Text(tr("login_required", "请先登录网易云音乐"), Modifier.padding(20.dp), color = foreground)
-                cloud.forEach { playlist ->
-                    BasicComponent(title = playlist.name, summary = tr("cloud_playlist", "云端歌单"), enabled = !busy,
-                        startAction = { Artwork(playlist.artwork, Modifier.padding(end = 12.dp).size(44.dp), cornerRadius = ListArtworkCornerRadius) },
-                        onClick = { busy = true; failed = false; model.addSongToCloudPlaylist(playlist, song) { success ->
-                            busy = false; failed = !success; if (success) dismiss()
-                        } })
-                }
-                if (model.cloudPlaylistsHasMore || model.cloudPlaylistsLoading || model.cloudPlaylistsFailed)
-                    CloudPagingFooter(model.cloudPlaylistsLoading, model.cloudPlaylistsFailed, model::loadMoreCloudPlaylists)
-                if (model.account != null && cloud.isEmpty() && !model.cloudPlaylistsLoading)
-                    Text(tr("no_playlists", "暂无可用歌单"), Modifier.padding(20.dp), color = foreground.copy(alpha = .68f))
-            } else {
+            run {
                 model.history.playlists().forEach { playlist ->
                     BasicComponent(title = playlist.name, summary = tr("local_playlist", "本地歌单"), onClick = {
                         model.history.savePlaylists(model.history.playlists().map {
@@ -258,8 +233,6 @@ private fun SongPlaylistPicker(model: AuraViewModel, song: Song, show: Boolean, 
                 }
                 BasicComponent(title = tr("new_playlist", "新建歌单"), onClick = { createOpen = true })
             }
-            if (busy) Text(tr("saving", "正在保存…"), Modifier.padding(20.dp), color = foreground)
-            if (failed) Text(tr("playlist_add_failed", "添加失败，请点击歌单重试"), Modifier.padding(20.dp), color = foreground)
         }
     }
     WindowDialog(createOpen, title = tr("new_playlist", "新建歌单"), titleTextAlign = androidx.compose.ui.text.style.TextAlign.Start,

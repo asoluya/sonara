@@ -32,10 +32,47 @@ data class KugouRank(val id: Long, val name: String, val artwork: String)
 /** Outcome of one automatic daily check-in attempt (see [KugouApi.autoCheckInIfNeeded]). */
 enum class KugouCheckInResult { SKIPPED_DISABLED, SKIPPED_NOT_LOGGED_IN, SKIPPED_ALREADY, SKIPPED_UNAVAILABLE, SUCCESS, ALREADY, FAILED }
 
+/** One candidate account when a phone number is bound to several Kugou accounts (cellphone login). */
+data class KugouLoginAccount(val userId: String, val nickname: String, val avatar: String)
+
+/** Outcome of an SMS-code login attempt (see [KugouApi.loginByCellphone]). */
+sealed interface KugouCellphoneResult {
+    data class Success(val account: CloudAccount) : KugouCellphoneResult
+    data class ChooseAccount(val accounts: List<KugouLoginAccount>) : KugouCellphoneResult
+}
+
+/** A WeChat QR login session from /login/wx/create; [image] is base64 (JPEG) or an http URL. */
+data class KugouWxSession(val uuid: String, val image: String)
+
+/** One WeChat QR poll outcome (see [KugouApi.wxQrCheck]). */
+sealed interface KugouWxCheck {
+    data object Waiting : KugouWxCheck
+    data object Scanned : KugouWxCheck
+    data class Success(val account: CloudAccount) : KugouWxCheck
+}
+
+/** A QQ QR login session from /login/qq/qr/create; every field must be echoed back to the check call verbatim. */
+data class KugouQqSession(
+    val image: String,
+    val qrsig: String,
+    val ptqrtoken: String,
+    val ptLoginSig: String,
+    val ptOpenloginData: String,
+    val xloginUrl: String,
+    val cookie: String,
+)
+
+/** One QQ QR poll outcome (see [KugouApi.qqQrCheck]). */
+sealed interface KugouQqCheck {
+    data object Waiting : KugouQqCheck
+    data object Scanned : KugouQqCheck
+    data class Success(val account: CloudAccount) : KugouQqCheck
+}
+
 /**
  * Kotlin client for the Kugou （酷狗概念版） source, talking to the on-device Rust
  * API server ([KugouServer], vendored from md3Music's kugou_api_server) over
- * http://127.0.0.1:<port>. Mirrors the shape of [QqMusicApi]: blocking IO
+ * http://127.0.0.1:<port>. Mirrors the shape of QQ 音乐接口: blocking IO
  * resolvers for the playback layer plus suspend functions for the UI layer.
  *
  * Session state (token / userid / nickname / avatar / dfid) and the daily
@@ -51,6 +88,9 @@ class KugouApi(
 
     companion object {
         private const val URL_CACHE_MS = 8L * 60 * 1000
+
+        /** Login create/poll calls must not be served from the local server's apicache (md3Music's noCache). */
+        private val APICACHE_BYPASS = mapOf("x-apicache-bypass" to "1")
 
         /** Standalone lyric lookup for the lyrics layer; never throws. Blocking: the lyrics race runs its sources on IO threads. */
         fun lyricFor(context: Context, song: Song): String? = runCatching {
@@ -102,11 +142,13 @@ class KugouApi(
         values: Map<String, String> = emptyMap(),
         jsonBody: JSONObject? = null,
         auth: Boolean = true,
+        headers: Map<String, String> = emptyMap(),
     ): JSONObject {
         val builder = (base() + "/" + path.trimStart('/')).toHttpUrl().newBuilder()
         values.forEach { (k, v) -> builder.addQueryParameter(k, v) }
         if (auth) cookieParam()?.let { builder.addQueryParameter("cookie", it) }
         val request = Request.Builder().url(builder.build()).header("Accept", "application/json")
+        headers.forEach { (k, v) -> request.header(k, v) }
         if (jsonBody != null) {
             request.post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
         }
@@ -195,9 +237,191 @@ class KugouApi(
         }
     }
 
+    /** Server-provided error text (error_msg / msg), so login failures can surface the real reason. */
+    private fun serverMessage(json: JSONObject, fallback: String): String =
+        json.optString("error_msg").takeIf { it.isNotBlank() }
+            ?: json.optString("msg").takeIf { it.isNotBlank() }
+            ?: fallback
+
+    /**
+     * Shared login finish for the non-QR flows: reads token/userid out of a
+     * login response's data object, persists them exactly like [loginQrCheck]
+     * does, and resolves the account. Returns null when the credentials are
+     * absent (caller decides whether that means "pick an account" or failure).
+     */
+    private suspend fun finishLogin(data: JSONObject): CloudAccount? {
+        val token = data.optString("token").takeIf { it.isNotBlank() }
+            ?: data.optString("access_token").takeIf { it.isNotBlank() }
+        val userid = data.optString("userid").takeIf { it.isNotBlank() }
+            ?: data.optLong("userid", 0L).takeIf { it > 0L }?.toString()
+        if (token == null || userid == null) return null
+        saveSession(token, userid)
+        return runCatching { account() }.getOrNull() ?: savedAccount()
+            ?: CloudAccount(userid.toLongOrNull() ?: 0L, "酷狗用户 $userid", "")
+    }
+
+    // ------------------------------------------------- cellphone (SMS code) login
+
+    /**
+     * Sends an SMS login code to [phone] via /captcha/sent.
+     * Throws a [CloudApiException] carrying the server's message on failure.
+     */
+    suspend fun sendCaptcha(phone: String) = withContext(Dispatchers.IO) {
+        val json = requestBlocking("captcha/sent", mapOf("mobile" to phone), auth = false)
+        if (json.optInt("status", 0) != 1) {
+            throw CloudApiException(json.optInt("error_code", 0), serverMessage(json, "CAPTCHA_SEND_FAILED"))
+        }
+    }
+
+    /**
+     * Logs in with a phone number + SMS code via /login/cellphone
+     * (login_by_verifycode upstream). When the number is bound to several
+     * accounts the upstream answers with an account list instead of a token
+     * (wrapped by the local server as a non-1 status with data.info_list);
+     * the caller then retries with the chosen [userId]. On success the
+     * session is persisted exactly like the QR flow.
+     */
+    suspend fun loginByCellphone(phone: String, code: String, userId: String? = null): KugouCellphoneResult =
+        withContext(Dispatchers.IO) {
+            val values = mutableMapOf("mobile" to phone, "code" to code)
+            userId?.takeIf { it.isNotBlank() }?.let { values["userid"] = it }
+            val json = requestBlocking("login/cellphone", values, auth = false)
+            val data = json.optJSONObject("data") ?: json
+            if (json.optInt("status", 0) == 1) {
+                finishLogin(data)?.let { return@withContext KugouCellphoneResult.Success(it) }
+            }
+            val candidates = parseLoginAccounts(data)
+            if (candidates.isNotEmpty()) return@withContext KugouCellphoneResult.ChooseAccount(candidates)
+            throw CloudApiException(json.optInt("error_code", 0), serverMessage(json, "LOGIN_FAILED"))
+        }
+
+    /** Parses the multi-account candidate list of a cellphone login response (md3Music field fallbacks). */
+    private fun parseLoginAccounts(data: JSONObject): List<KugouLoginAccount> {
+        val raw = data.optJSONArray("info_list") ?: data.optJSONArray("user_list")
+            ?: data.optJSONArray("userList") ?: data.optJSONArray("lists") ?: data.optJSONArray("list")
+            ?: return emptyList()
+        return (0 until raw.length()).mapNotNull { i ->
+            val o = raw.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.str("userid", "userId", "id", "user_id")
+            if (id.isBlank()) return@mapNotNull null
+            KugouLoginAccount(
+                userId = id,
+                nickname = o.str("nickname", "user_name", "name"),
+                avatar = o.str("avatar", "pic", "img", "imgurl"),
+            )
+        }
+    }
+
+    // ------------------------------------------------------------- WeChat QR login
+
+    /**
+     * Creates a WeChat QR login session via /login/wx/create. The response is
+     * root-level: {uuid, qrcode:{qrcodebase64, qrcodeurl}}; the image is JPEG.
+     * The local server's apicache is bypassed, like md3Music's noCache calls.
+     */
+    suspend fun wxQrCreate(): KugouWxSession = withContext(Dispatchers.IO) {
+        val json = requestBlocking("login/wx/create", auth = false, headers = APICACHE_BYPASS)
+        val root = json.optJSONObject("data") ?: json
+        val uuid = root.optString("uuid").takeIf { it.isNotBlank() }
+            ?: throw CloudApiException(0, serverMessage(json, "WX_QR_MISSING"))
+        val qr = root.optJSONObject("qrcode")
+        val image = qr?.optString("qrcodebase64")?.takeIf { it.isNotBlank() }
+            ?: qr?.optString("qrcodeurl")?.takeIf { it.isNotBlank() }
+            ?: throw CloudApiException(0, "WX_QR_MISSING")
+        KugouWxSession(uuid, image)
+    }
+
+    /**
+     * Polls /login/wx/check once. Upstream wx_errcode: 408 waiting, 404
+     * scanned, 403 rejected, 402 expired, 405 confirmed (carries wx_code,
+     * exchanged for a Kugou session via /login/openplat). Unknown codes are
+     * treated as "still waiting", mirroring md3Music.
+     */
+    suspend fun wxQrCheck(uuid: String): KugouWxCheck = withContext(Dispatchers.IO) {
+        val json = requestBlocking("login/wx/check",
+            mapOf("uuid" to uuid, "timestamp" to System.currentTimeMillis().toString()),
+            auth = false, headers = APICACHE_BYPASS)
+        when (val code = if (json.has("wx_errcode")) json.optInt("wx_errcode", -1) else json.optInt("status", -1)) {
+            405 -> {
+                val wxCode = json.optString("wx_code").takeIf { it.isNotBlank() }
+                    ?: throw CloudApiException(0, "WX_CODE_MISSING")
+                KugouWxCheck.Success(loginByOpenplat(wxCode))
+            }
+            404 -> KugouWxCheck.Scanned
+            403 -> throw CloudApiException(0, "WX_QR_REJECTED")
+            402 -> throw CloudApiException(0, "WX_QR_EXPIRED")
+            else -> KugouWxCheck.Waiting
+        }
+    }
+
+    /** Exchanges a WeChat auth code for a Kugou session via /login/openplat and persists it. */
+    private suspend fun loginByOpenplat(code: String): CloudAccount = withContext(Dispatchers.IO) {
+        val json = requestBlocking("login/openplat", mapOf("code" to code), auth = false)
+        val data = json.optJSONObject("data") ?: json
+        if (json.optInt("status", 0) == 1) {
+            finishLogin(data)?.let { return@withContext it }
+        }
+        throw CloudApiException(json.optInt("error_code", 0), serverMessage(json, "WX_LOGIN_FAILED"))
+    }
+
+    // ------------------------------------------------------------- QQ QR login
+
+    /**
+     * Creates a QQ QR login session via /login/qq/qr/create. The response is
+     * root-level and flat (not wrapped in data): the QR image plus the six
+     * session fields that [qqQrCheck] must echo back verbatim.
+     */
+    suspend fun qqQrCreate(): KugouQqSession = withContext(Dispatchers.IO) {
+        val json = requestBlocking("login/qq/qr/create", auth = false, headers = APICACHE_BYPASS)
+        val root = json.optJSONObject("data") ?: json
+        fun field(name: String): String = root.opt(name)?.toString()?.takeIf { it.isNotBlank() && it != "null" }
+            ?: throw CloudApiException(0, serverMessage(json, "QQ_QR_MISSING"))
+        KugouQqSession(
+            image = field("qrcode"),
+            qrsig = field("qrsig"),
+            ptqrtoken = field("ptqrtoken"),
+            ptLoginSig = field("pt_login_sig"),
+            ptOpenloginData = field("pt_openlogin_data"),
+            xloginUrl = field("xlogin_url"),
+            cookie = field("cookie"),
+        )
+    }
+
+    /**
+     * Polls /login/qq/qr/check once with the session fields echoed verbatim.
+     * In-progress states come back as a string status (wait / scanned /
+     * expired / blocked); on success the local server transparently returns
+     * the /login/openplat response (numeric status 1 + data.token), which is
+     * persisted exactly like the QR flow.
+     */
+    suspend fun qqQrCheck(session: KugouQqSession): KugouQqCheck = withContext(Dispatchers.IO) {
+        val values = mapOf(
+            "qrsig" to session.qrsig,
+            "ptqrtoken" to session.ptqrtoken,
+            "pt_login_sig" to session.ptLoginSig,
+            "pt_openlogin_data" to session.ptOpenloginData,
+            "xlogin_url" to session.xloginUrl,
+            "cookie" to session.cookie,
+            "timestamp" to System.currentTimeMillis().toString(),
+        )
+        val json = requestBlocking("login/qq/qr/check", values, auth = false, headers = APICACHE_BYPASS)
+        if (json.optInt("status", -1) == 1) {
+            val data = json.optJSONObject("data") ?: json
+            finishLogin(data)?.let { return@withContext KugouQqCheck.Success(it) }
+            throw CloudApiException(json.optInt("error_code", 0), serverMessage(json, "QQ_LOGIN_FAILED"))
+        }
+        when (json.optString("status")) {
+            "wait" -> KugouQqCheck.Waiting
+            "scanned" -> KugouQqCheck.Scanned
+            "expired" -> throw CloudApiException(0, "QQ_QR_EXPIRED")
+            "blocked" -> throw CloudApiException(0, serverMessage(json, "QQ_BLOCKED"))
+            else -> throw CloudApiException(0, serverMessage(json, "QQ_CHECK_FAILED"))
+        }
+    }
+
     // ------------------------------------------------------------- catalogue
 
-    /** [offset] is a zero-based page index, like [QqMusicApi.search]. */
+    /** [offset] is a zero-based page index, like the other search endpoints. */
     suspend fun search(query: String, offset: Int = 0, pageSize: Int = 30): CloudPage<Song> = withContext(Dispatchers.IO) {
         registerDevice()
         val page = offset + 1

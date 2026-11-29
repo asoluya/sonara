@@ -28,10 +28,8 @@ data class Song(
     val sourceId: String = "",
 ) {
     val key: String
-        get() = if (cloud) when {
-            provider == "qq" -> "cloud:qq:$id"
-            provider == "kugou" -> "cloud:kugou:$sourceId"
-            else -> "cloud:$id"
+        get() = if (cloud) {
+            if (sourceId.isNotBlank()) "cloud:kugou:$sourceId" else "cloud:$id"
         } else "local:$uri"
 }
 
@@ -41,20 +39,6 @@ data class MusicDirectory(val title: String, val collections: List<MusicCollecti
 
 data class CloudPlaylist(val id: Long, val name: String, val count: Int, val artwork: String, val specialType: Int = 0, val creatorId: Long = 0, val provider: String = "")
 data class CloudAccount(val userId: Long, val nickname: String, val avatar: String)
-data class CloudFollow(val userId: Long, val nickname: String, val avatar: String, val signature: String)
-
-/** Server supplied NetEase home recommendation item; never backed by the user's playlists. */
-data class CloudHomeItem(
-    val id: Long,
-    val title: String,
-    val subtitle: String = "",
-    val artwork: String = "",
-    val kind: String = "playlist",
-    val sourceId: Long = id,
-    val section: String = "",
-    val actionType: String = "",
-    val actionId: Long = id,
-)
 
 internal val SCAN_MINIMUM_SECONDS_RANGE = 0..120
 
@@ -80,7 +64,7 @@ object LibraryFilter {
 
 enum class SearchCategory(val apiType: Int) { ALL(0), SONG(1), ALBUM(10), ARTIST(100), LYRICS(1006), VOICE(2000), BLOG(1009) }
 data class MusicSearchRequest(val query: String = "", val cloud: Boolean = false, val category: SearchCategory = SearchCategory.ALL,
-                              val source: String = "netease", val revision: Int = 0)
+                              val source: String = "kugou", val revision: Int = 0)
 data class MusicSearchHit(val id: Long, val kind: SearchCategory, val title: String, val subtitle: String,
                           val artwork: String = "", val song: Song? = null, val artistId: Long = 0, val cloud: Boolean = true) {
     val key: String get() = "${if (cloud) "cloud" else "local:${song?.volume.orEmpty()}"}:${kind.name}:$id"

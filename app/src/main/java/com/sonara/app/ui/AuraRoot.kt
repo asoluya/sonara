@@ -44,9 +44,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.sonara.app.AuraApplication
 import com.sonara.app.AuraViewModel
 import com.sonara.app.BuildConfig
-import com.sonara.app.data.PROVIDER_QQ
 import com.sonara.app.data.SongSort
-import com.sonara.app.data.netease
 import com.sonara.app.update.AppUpdateManager
 import com.sonara.app.update.UpdateInfo
 import com.sonara.app.ui.navigation.*
@@ -223,11 +221,10 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
             return@LaunchedEffect
         }
         var resolved: UpdateInfo? = null
-        val updateChannel = AppUpdateManager.getUpdateChannel(context)
         for (attempt in 0 until 3) {
             if (attempt > 0) delay(3_000L)
             val result = withContext(Dispatchers.IO) {
-                runCatching { AppUpdateManager.fetchUpdateInfo(updateChannel) }
+                runCatching { AppUpdateManager.fetchUpdateInfo() }
             }
             if (result.isSuccess) {
                 resolved = result.getOrNull()
@@ -236,7 +233,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
         }
         val info = resolved ?: return@LaunchedEffect
         AppUpdateManager.startupUpdateChecked = true
-        if (info.versionCode > BuildConfig.VERSION_CODE.toLong()) {
+        if (AppUpdateManager.isUpdateAvailable(info)) {
             AppUpdateManager.startupUpdatePending = info
             pendingUpdate = info
         }
@@ -292,8 +289,6 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     var searchVisible by remember { mutableStateOf(false) }
     var searchProgress by remember { mutableFloatStateOf(0f) }
     var searchAnchor by remember { mutableStateOf(Rect.Zero) }
-    var bannerOverviewRequest by remember { mutableStateOf<BannerOverviewRequest?>(null) }
-    var bannerOverviewProgress by remember { mutableFloatStateOf(0f) }
     var localSelectionMode by remember { mutableStateOf(false) }
     var localSelectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var localConfirmDelete by remember { mutableStateOf(false) }
@@ -410,13 +405,12 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     CompositionLocalProvider(LocalSeamlessNavigation provides seamless, LocalDialogBackdrop provides backdrop,
         LocalLyricShareTransition provides lyricShareTransition,
         LocalTagEditorExitGuard provides tagEditorExitGuard,
-        LocalBannerOverviewOpener provides { bannerOverviewRequest = it },
         LocalOpenTagEditor provides { song -> playerOpen = false; searchOpen = false; open(tagEditorRoute(song)) },
         LocalSongActions provides { request -> songActions = request; songActionsOpen = true }) {
         // MIUIX PopupLayout(renderInRootScaffold=true) must be hosted outside recorded pages.
         Scaffold(containerColor = Color.Transparent) {
             val playerMorphVisible by remember { derivedStateOf { playerExpansion > .001f } }
-            val bypassShellBackdropLayer = chromeHidden && searchProgress <= .001f && bannerOverviewProgress <= .001f && !playerMorphVisible
+            val bypassShellBackdropLayer = chromeHidden && searchProgress <= .001f && !playerMorphVisible
             val usbHudBackdrop = rememberLayerBackdrop { drawRect(surface); drawContent() }
             var usbHudMounted by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxSize().background(surface)) {
@@ -437,7 +431,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                         alpha = if (covered) 0f else 1f
                         // Read progress in the draw layer, without recomposing the whole page stack
                         // for each spring/gesture frame. Clamp keeps the screen edges filled.
-                        val radius = ((searchProgress * 14f + bannerOverviewProgress * 18f).dp + playerTransitionBlurRadius(miniBlurRadius, playerExpansion)).toPx()
+                        val radius = ((searchProgress * 14f).dp + playerTransitionBlurRadius(miniBlurRadius, playerExpansion)).toPx()
                         renderEffect = if (!covered && radius > .01f) BlurEffect(radius, radius, TileMode.Clamp) else null
                     }
                 }
@@ -458,13 +452,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                             if (state == EnterExitState.Visible) 0f else 12f
                         }
                         saveableTabs.SaveableStateProvider(tab) {
-                            val activeHomeTarget = when {
-                                tab != 0 -> null
-                                settings.cloudDisabled || settings.homeContent == "local" -> com.sonara.app.data.HomeBannerTarget.LOCAL
-                                settings.homeContent == "netease" -> com.sonara.app.data.HomeBannerTarget.NETEASE
-                                settings.homeContent == "qq" -> com.sonara.app.data.HomeBannerTarget.QQ
-                                else -> com.sonara.app.data.HomeBannerTarget.LOCAL
-                            }
+                            val activeHomeTarget = if (tab == 0) com.sonara.app.data.HomeBannerTarget.LOCAL else null
                             val activeBannerConfig = activeHomeTarget?.let { settings.bannerConfig(it) }
                             val activeStyleConfig = activeBannerConfig?.let { it.styleConfig(it.style) }
                             val activeBannerStyle = activeBannerConfig?.style
@@ -492,7 +480,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                 }
                             Box(Modifier.fillMaxSize().blur(tabBlur.dp)) {
                                 AppPage(
-                                    title = if (immersiveHomeBanner) "" else if (tab == 0) "Aura Player" else rootLabels[tab],
+                                    title = if (immersiveHomeBanner) "" else if (tab == 0) "Sonara" else rootLabels[tab],
                                     showLargeTitle = !immersiveHomeBanner,
                                     topBarTint = homeBannerTheme?.topBarTint,
                                     useLegacyTopBarBackdrop = false,
@@ -567,25 +555,13 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                     }
                                     val immersiveTop = if (immersiveHomeBanner) padding.calculateTopPadding() else 0.dp
                                     when (tab) {
-                                        0 -> when (if (settings.cloudDisabled) "local" else settings.homeContent) {
-                                            "netease" -> CloudHomePage(
-                                                model = model,
-                                                padding = homeContentPadding,
-                                                login = { open("login") },
-                                                onRecommended = { open("cloud_recommended") },
-                                                onCharts = { open("cloud_charts") },
-                                                immersiveTopPadding = immersiveTop,
-                                                onReport = { open("cloud_report") },
-                                            )
-                                            "qq" -> QqHomePage(model, homeContentPadding, { open("qq_login") }, immersiveTop)
-                                            else -> HomePage(
-                                                model = model,
-                                                padding = homeContentPadding,
-                                                requestPermission = requestPermission,
-                                                immersiveTopPadding = immersiveTop,
-                                            )
-                                        }
-                                        1 -> CloudHubPage(model, contentPadding, { open("login") }, { open("qq_login") }, { open("cloud_follows") }, { open("cloud_report") })
+                                        0 -> HomePage(
+                                            model = model,
+                                            padding = homeContentPadding,
+                                            requestPermission = requestPermission,
+                                            immersiveTopPadding = immersiveTop,
+                                        )
+                                        1 -> CloudHubPage(model, contentPadding)
                                         2 -> SongsPage(
                                             model = model,
                                             padding = contentPadding,
@@ -645,8 +621,8 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                 }
                 AuraBottomBar(selected, model, backdrop, Modifier.align(Alignment.BottomCenter).graphicsLayer {
                     val playerHide = ((playerExpansion - 0.08f) / 0.42f).coerceIn(0f, 1f)
-                    val covered = playerHide >= 1f && searchProgress <= .001f && bannerOverviewProgress <= .001f
-                    alpha = if (covered) 0f else (1f - playerHide) * (1f - bannerOverviewProgress * 0.45f)
+                    val covered = playerHide >= 1f && searchProgress <= .001f
+                    alpha = if (covered) 0f else (1f - playerHide)
                     val radius = (searchProgress * 14f + bannerOverviewProgress * 18f).dp.toPx()
                     renderEffect = if (!covered && radius > .01f) BlurEffect(radius, radius, TileMode.Clamp) else null
                 }.drawWithContent {
@@ -685,16 +661,6 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                             filterContent = { SearchFilters(model) },
                             enabled = true, onDismiss = { searchOpen = false }, onClosed = { searchVisible = false; searchProgress = 0f }, onProgress = { searchProgress = it })
                     }
-                }
-                bannerOverviewRequest?.let { request ->
-                    BannerOverviewOverlay(
-                        request = request,
-                        onProgress = { bannerOverviewProgress = it },
-                        onClosed = {
-                            bannerOverviewRequest = null
-                            bannerOverviewProgress = 0f
-                        },
-                    )
                 }
                 PresetChangeGuard(model.app.effects)
                 UpdateAvailableDialog(
@@ -796,19 +762,14 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         mutableIntStateOf(NavigationMaterialSettings.styles.indexOf(NavigationStyle.fromPreference(model.settings.value.navigation)).coerceAtLeast(0))
     }
     var cloudTab by rememberSaveable { mutableIntStateOf(0) }
-    var reportTab by rememberSaveable { mutableIntStateOf(0) }
-    var reportRefreshNonce by rememberSaveable { mutableIntStateOf(0) }
-    var chartsTab by rememberSaveable { mutableIntStateOf(0) }
     val tagEditorExitGuard = LocalTagEditorExitGuard.current
     val destination = route.takeIf { it.startsWith("collection:") }?.substringAfter(':')?.toLongOrNull()?.let(model::collectionDestination)
     val albumInfoDestination = route.takeIf { it.substringBefore(':') in setOf("albumInfo", "artistInfo", "artistSongs", "artistAlbums", "artistSingles") }?.substringAfter(':')?.toLongOrNull()?.let(model::collectionDestination)
     val page = when {
         route.startsWith("tagEditor:") -> "tagEditor"
         route.startsWith("llm_translation_edit:") -> "llm_translation_edit"
-        route.startsWith("song_credits:") -> "song_credits"
         route.startsWith("collection:") -> "collection"
         route.startsWith("spatial_cover_preview:") -> "spatial_cover_preview"
-        route.startsWith("home_order:") -> "home_order"
         route.substringBefore(':') in setOf("albumInfo", "artistInfo", "artistSongs", "artistAlbums", "artistSingles") -> route.substringBefore(':')
         else -> route
     }
@@ -863,14 +824,6 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "local_settings" -> tr("local", "本地")
         "theme" -> tr("theme_color", "主题与颜色")
         "navigation_material" -> tr("nav_material_title", "底部导航栏材质参数调整")
-        "login" -> tr("netease", "网易云音乐")
-        "qq_login" -> tr("qq_music", "QQ音乐")
-        "home_order" -> tr("home_section_order", "首页排序")
-        "switch_user", "qq_switch_user" -> tr("switch_user", "切换账号")
-        "cloud_recommended" -> tr("recommended_playlists", "推荐歌单")
-        "cloud_charts" -> tr("charts", "排行榜")
-        "cloud_follows" -> tr("my_follows", "我的关注")
-        "cloud_report" -> tr("listening_report", "听歌报告")
         "downloads" -> tr("downloaded_music", "已下载的音乐")
         "audio_effects" -> tr("audio_effects", "音效")
         "effect_library" -> tr("preset_library", "预设库")
@@ -884,7 +837,6 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "llm_raw_output_history" -> tr("llm_raw_history_title", "历史输出")
         "llm_translation_edit" -> tr("llm_edit_lines", "编辑译文")
         "llm_auto_language_rules" -> tr("llm_auto_rules_title", "自动翻译语言规则")
-        "song_credits" -> tr("production_team", "制作团队")
         "now_playing_settings" -> tr("now_playing_page", "正在播放界面")
         "aura_sing" -> tr("aura_sing_title", "Aura Sing")
         "aura_sing_downloads" -> tr("spatial_model_downloads", "模型下载")
@@ -965,8 +917,8 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         }
     } else null
     val isLocalUserPlaylist = localPlaylist != null
-    val isOwnedCloudPlaylist = playlistPage && model.isOwnedNeteasePlaylist(playlistCloud)
-    val isDailyCollection = effectiveCollection?.key == "cloud:daily"
+    val isOwnedCloudPlaylist = false
+    val isDailyCollection = false
     val playlistVisibleByKey = remember(model.songs) { model.songs.associateBy { it.key } }
     val playlistRawTracks = remember(
         playlistPage,
@@ -999,8 +951,6 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
     var playlistSelectedKeys by remember(effectiveCollection?.key) { mutableStateOf<Set<String>>(emptySet()) }
     var playlistConfirmDelete by remember(effectiveCollection?.key) { mutableStateOf(false) }
     var playlistDeleting by remember(effectiveCollection?.key) { mutableStateOf(false) }
-    var playlistDownloadSheetOpen by remember(effectiveCollection?.key) { mutableStateOf(false) }
-    var playlistDownloadSheetMounted by remember(effectiveCollection?.key) { mutableStateOf(false) }
     var playlistAddSheetOpen by remember(effectiveCollection?.key) { mutableStateOf(false) }
     var playlistAddSheetMounted by remember(effectiveCollection?.key) { mutableStateOf(false) }
     val selectedPlaylistSongs = remember(playlistDisplayedTracks, playlistSelectedKeys) {
@@ -1034,11 +984,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         }
     AppPage(title, back, showLargeTitle = page != "about" && page != "collection" && (!catalog || page in setOf("artistSongs", "artistAlbums", "artistSingles")),
         actions = {
-            if (page == "cloud_report") {
-                GlassToolbarIconButton(MiuixIcons.Regular.Refresh, tr("refresh", "刷新")) { reportRefreshNonce++ }
-            } else if (page == "cloud_charts") {
-                GlassToolbarIconButton(MiuixIcons.Regular.Refresh, tr("refresh", "刷新")) { model.refreshCloudCharts(force = true) }
-            } else if (playlistPage && effectiveCollection != null) {
+            if (playlistPage && effectiveCollection != null) {
                 PlaylistToolbarMenu(
                     model = model,
                     isLocalUserPlaylist = isLocalUserPlaylist,
@@ -1060,9 +1006,8 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         floatingToolbarPosition = ToolbarPosition.BottomCenter,
         floatingToolbar = {
             if (playlistPage && effectiveCollection != null) {
-                val showDownload = playlistCloud?.playlist?.provider != PROVIDER_QQ &&
-                    (playlistCloud != null || playlistDisplayedTracks.any { it.netease })
-                val downloadEnabled = selectedPlaylistSongs.any { it.netease }
+                val showDownload = false
+                val downloadEnabled = false
                 val showDelete = isLocalUserPlaylist || isOwnedCloudPlaylist
                 SongMultiSelectFloatingToolbar(
                     visible = playlistSelectionMode,
@@ -1071,17 +1016,14 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
                     showDownload = showDownload,
                     downloadEnabled = downloadEnabled,
                     showDelete = showDelete,
-                    busy = playlistDeleting || model.downloadBusy,
+                    busy = playlistDeleting,
                     bottomPadding = playlistToolbarBottomPadding,
                     onSelectAll = {
                         val allKeys = playlistDisplayedTracks.mapTo(linkedSetOf()) { it.key }
                         val allSelected = allKeys.isNotEmpty() && allKeys.all { it in playlistSelectedKeys }
                         playlistSelectedKeys = if (allSelected) emptySet() else allKeys
                     },
-                    onDownload = {
-                        playlistDownloadSheetMounted = true
-                        playlistDownloadSheetOpen = true
-                    },
+                    onDownload = {},
                     onDelete = { playlistConfirmDelete = true },
                     onAddToQueue = {
                         if (model.enqueueAll(selectedPlaylistSongs)) {
@@ -1106,34 +1048,11 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
                 "effect_library" -> SoftGlassHeaderTabs(listOf(tr("builtin_presets", "内置预设"), tr("user_presets", "用户预设")), presetTab) { presetTab = it }
                 "navigation_material" -> SoftGlassHeaderTabs(listOf(tr("nav_material_hyper", "HyperOS"), tr("nav_material_harmony", "HarmonyOS"), tr("nav_material_liquid", "液态玻璃")), materialTab) { materialTab = it }
                 "cloud_settings" -> SoftGlassHeaderTabs(
-                    listOf(tr("cloud_tab_general", "通用"), tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐"), tr("kugou_music", "酷狗音乐")),
+                    listOf(tr("cloud_tab_general", "通用"), tr("kugou_music", "酷狗音乐")),
                     cloudTab,
                 ) { cloudTab = it }
-                "cloud_report" -> SoftGlassHeaderTabs(
-                    listOf(tr("report_day", "日"), tr("report_week", "周"), tr("report_month", "月"), tr("report_year", "年")),
-                    reportTab,
-                ) { reportTab = it }
-                "cloud_charts" -> SoftGlassHeaderTabs(
-                    tabs = listOf(
-                        tr("charts_tab_all", "全部"),
-                        tr("charts_group_featured", "精选榜"),
-                        tr("charts_group_genre", "曲风榜"),
-                        tr("charts_group_global", "全球榜"),
-                        tr("charts_group_language", "语种榜"),
-                    ),
-                    selected = chartsTab,
-                    widthScale = 1f,
-                    scrollable = true,
-                ) { chartsTab = it }
                 "collection" -> if (playlistSearchSupported) {
                     Column(Modifier.fillMaxWidth()) {
-                        if (destination?.cloud?.source == "rank") {
-                            SoftGlassHeaderTabs(
-                                listOf(tr("rank_week", "最近一周"), tr("rank_all", "所有时间")),
-                                if (model.listeningRankWeek) 0 else 1,
-                                onSelected = { model.changeListeningRankPeriod(it == 0) },
-                            )
-                        }
                         PlaylistHeaderSearchBar(
                             query = playlistSearchQuery,
                             expanded = playlistSearchExpanded,
@@ -1169,43 +1088,9 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
                             model.removeSongsFromLocalPlaylist(localPlaylist.id, selectedPlaylistSongs.mapTo(hashSetOf()) { it.key })
                             playlistConfirmDelete = false
                             closePlaylistSelection()
-                        } else if (playlistCloud != null && isOwnedCloudPlaylist) {
-                            playlistDeleting = true
-                            model.removeSongsFromCloudPlaylist(playlistCloud.playlist, selectedPlaylistSongs) { success ->
-                                playlistDeleting = false
-                                if (success) {
-                                    playlistConfirmDelete = false
-                                    closePlaylistSelection()
-                                } else {
-                                    Toast.makeText(
-                                        detailContext,
-                                        tr("playlist_remove_failed", "移除失败，请重试"),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                            }
                         }
                     },
                 )
-                if (playlistDownloadSheetMounted) {
-                    BatchDownloadQualitySheet(
-                        model = model,
-                        songs = selectedPlaylistSongs,
-                        show = playlistDownloadSheetOpen,
-                        backdrop = backdrop,
-                        dismiss = { playlistDownloadSheetOpen = false },
-                        onDismissFinished = { if (!playlistDownloadSheetOpen) playlistDownloadSheetMounted = false },
-                        onComplete = { succeeded, failed ->
-                            val message = when {
-                                succeeded > 0 && failed == 0 -> tr("batch_download_started", "已开始下载 %d 首歌曲").format(succeeded)
-                                succeeded > 0 && failed > 0 -> tr("batch_download_partial", "已开始下载 %d 首，%d 首失败").format(succeeded, failed)
-                                else -> tr("download_unavailable", "下载失败，此音质可能需要会员或购买，请选择其他音质重试")
-                            }
-                            Toast.makeText(detailContext, message, Toast.LENGTH_SHORT).show()
-                            if (succeeded > 0) closePlaylistSelection()
-                        },
-                    )
-                }
                 if (playlistAddSheetMounted) {
                     BatchPlaylistPickerSheet(
                         model = model,
@@ -1245,19 +1130,6 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             "local_settings" -> LocalSettingsPage(model, contentPadding)
             "theme" -> ThemePage(model, contentPadding)
             "navigation_material" -> NavigationMaterialPage(model, contentPadding, NavigationMaterialSettings.styles[materialTab])
-            "login" -> LoginPage(model, contentPadding, open)
-            "qq_login" -> QqMusicPage(model, contentPadding, open)
-            "home_order" -> HomeOrderPage(
-                model = model,
-                target = if (route.substringAfter(':') == "qq") com.sonara.app.data.HomeSectionTarget.QQ else com.sonara.app.data.HomeSectionTarget.NETEASE,
-                padding = contentPadding,
-            )
-            "switch_user" -> SwitchUserPage(model, contentPadding)
-            "qq_switch_user" -> SwitchUserPage(model, contentPadding, isQq = true)
-            "cloud_recommended" -> CloudRecommendedPage(model, contentPadding)
-            "cloud_charts" -> CloudChartsPage(model, contentPadding, chartsTab)
-            "cloud_follows" -> CloudFollowsPage(model, contentPadding)
-            "cloud_report" -> NeteaseListenReportPage(model, contentPadding, reportTab, reportRefreshNonce) { open("login") }
             "downloads" -> DownloadedMusicPage(model, contentPadding)
             "audio_effects" -> AudioEffectsPage(contentPadding, isActive, open)
             "effect_library" -> PresetLibraryPage(contentPadding, presetTab, open)
@@ -1271,9 +1143,6 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             "artist_album_settings" -> ArtistAlbumSettingsPage(contentPadding)
             "llm_translation" -> LlmTranslationSettingsPage(model, contentPadding, open)
             "llm_auto_language_rules" -> LlmAutoLanguageRulesPage(contentPadding)
-            "song_credits" -> route.substringAfter(':').toLongOrNull()?.let { songId ->
-                SongCreditsPage(songId, model, contentPadding)
-            }
             "now_playing_settings" -> NowPlayingSettingsPage(contentPadding, open)
             "spatial_cover_downloads" -> SpatialCoverDownloadsPage(contentPadding)
             "spatial_cover_cache" -> SpatialCoverCachePage(contentPadding, open)

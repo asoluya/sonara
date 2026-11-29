@@ -12,7 +12,6 @@ import androidx.work.*
 import com.sonara.app.R
 import com.sonara.app.data.Song
 import com.sonara.app.playback.DownloadSource
-import com.sonara.app.playback.PlaybackAudioCache
 import com.sonara.app.ui.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,11 +20,9 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 
 /** DownloadManager owns network transfer; WorkManager durably owns conversion, tagging and publishing. */
 object MusicDownloads {
-    private val cachedDownloadIds = AtomicLong(0L)
     private fun prefs(context: Context) = context.getSharedPreferences("aura.downloads", Context.MODE_PRIVATE)
     internal fun completedPreferences(context: Context) = context.getSharedPreferences("aura.downloaded", Context.MODE_PRIVATE)
 
@@ -56,20 +53,10 @@ object MusicDownloads {
             artists = com.sonara.app.data.decodeSongArtists(info.optString("artists"))), info.optString("quality"), publishedUri)
     }
     fun enqueue(context: Context, song: Song, source: DownloadSource): Long {
-        val cacheKey = PlaybackAudioCache.key(context, song.id, source.quality)
-        val cachedId = -(System.currentTimeMillis() * 1000L + (cachedDownloadIds.incrementAndGet() % 1000L))
-        val cached = File(context.cacheDir, "download-cache-$cachedId.source")
-        if (PlaybackAudioCache.copyIfFullyCached(context, cacheKey, cached)) {
-            val record = downloadRecord(song, source, cached.name, cachedSource = cached.absolutePath)
-            check(prefs(context).edit().putString("$cachedId", record.toString()).commit())
-            schedule(context, cachedId)
-            return cachedId
-        }
         val name = "aura-${song.id}-${System.currentTimeMillis()}.source"
         val manager = context.getSystemService(DownloadManager::class.java)
         val request = DownloadManager.Request(Uri.parse(source.url))
             .setTitle(song.title).setDescription(song.artist)
-            .addRequestHeader("Referer", "https://music.163.com/")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, name)
         val id = manager.enqueue(request)

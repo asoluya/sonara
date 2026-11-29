@@ -18,7 +18,7 @@ import top.yukonga.miuix.kmp.basic.*
 @Composable
 internal fun CloudCachePreference(model: AuraViewModel) {
     val context = LocalContext.current
-    val store = remember(model) { CloudCacheStore(model.app, model.app.api) }
+    val store = remember(model) { CloudCacheStore(model.app) }
     val scope = rememberCoroutineScope()
     var sizes by remember { mutableStateOf<Map<CloudCacheCategory, Long>?>(null) }
     var visible by remember { mutableStateOf(false) }
