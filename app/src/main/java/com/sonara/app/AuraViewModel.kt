@@ -125,6 +125,15 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             .let { saved -> if (settings.value.searchCloud && saved !in listOf(SearchCategory.ALL, SearchCategory.SONG, SearchCategory.ARTIST)) SearchCategory.ALL else saved }
     ); private set
     var searchHits by mutableStateOf<List<MusicSearchHit>>(emptyList()); private set
+    // r13: search-page discovery state — local history (md3's storage rules:
+    // SharedPreferences list, newest first, deduped, cap 10) and the hot
+    // boards from the built-in server's /search/hot channel.
+    private val searchHistoryStore = SearchHistoryStore(application)
+    var searchHistory by mutableStateOf(searchHistoryStore.load()); private set
+    var hotSearchBoards by mutableStateOf<List<KugouHotBoard>>(emptyList()); private set
+    var hotSearchLoading by mutableStateOf(false); private set
+    var hotSearchFailed by mutableStateOf(false); private set
+    private var hotSearchJob: Job? = null
     private val queries = MutableStateFlow(MusicSearchRequest())
     private var searchRevision = 0
     private var cloudGeneration = 0
@@ -1086,6 +1095,47 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun search(query: String) { if (query != searchQuery) { searchQuery = query; submitSearch() } }
+
+    /** md3's history rule: on submit, the term goes to the front, deduped. */
+    fun recordSearchHistory(query: String) {
+        val term = query.trim()
+        if (term.isBlank()) return
+        val updated = (listOf(term) + searchHistory.filter { it != term }).take(SearchHistoryStore.MAX_ITEMS)
+        if (updated == searchHistory) return
+        searchHistory = updated
+        searchHistoryStore.save(updated)
+    }
+
+    fun removeSearchHistory(term: String) {
+        val updated = searchHistory.filter { it != term }
+        if (updated == searchHistory) return
+        searchHistory = updated
+        searchHistoryStore.save(updated)
+    }
+
+    fun clearSearchHistory() {
+        if (searchHistory.isEmpty()) return
+        searchHistory = emptyList()
+        searchHistoryStore.save(emptyList())
+    }
+
+    /** Loads the hot-search boards once (md3's loadHotSearch: idle → loading
+     * → ready/failed; a failed load may be retried with force = true). */
+    fun loadHotSearch(force: Boolean = false) {
+        if (hotSearchLoading) return
+        if (!force && hotSearchBoards.isNotEmpty()) return
+        hotSearchLoading = true
+        hotSearchFailed = false
+        hotSearchJob = viewModelScope.launch {
+            val boards = runCatching { app.kugou.hotSearch() }.getOrNull()
+            hotSearchLoading = false
+            if (boards.isNullOrEmpty()) {
+                if (hotSearchBoards.isEmpty()) hotSearchFailed = true
+            } else {
+                hotSearchBoards = boards
+            }
+        }
+    }
     fun changeSearchScope(cloud: Boolean) {
         searchCloud = cloud
         if (cloud && searchCategory !in listOf(SearchCategory.ALL, SearchCategory.SONG, SearchCategory.ARTIST)) searchCategory = SearchCategory.ALL

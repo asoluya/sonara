@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Ported from HyperChanger MainActivity.kt; renderer retained.
 package com.sonara.app.ui
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -13,8 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -26,6 +24,7 @@ import com.kyant.shapes.Capsule
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import kotlin.math.roundToInt
 
 internal data class SoftGlassHeaderTabsColors(
     val surfaceTint: Color,
@@ -37,18 +36,24 @@ internal data class SoftGlassHeaderTabsColors(
 internal fun resolveSoftGlassHeaderTabsColors(
     surface: Color,
     surfaceContainer: Color,
-    primary: Color,
-    primaryContainer: Color,
     onSurface: Color,
     selectionOpacity: Int = 100,
 ): SoftGlassHeaderTabsColors {
     val dark = surface.luminance() < .5f
-    val baseSelectedAlpha = if (dark) .46f else .38f
+    // r13: the app's neutral selection recipe — the one the home top tab
+    // strip and the bottom bar's pill have used since r12: a translucent
+    // neutral fill (white α.18 in dark, black α.08 in light) scaled by the
+    // shared material's selectionOpacity, no coloured outline, and the
+    // selected label in plain content colour. The old recipe lerped the
+    // container and the pill toward primary, which painted these bars
+    // Material blue against the rest of the app.
+    val selectedBase = if (dark) Color.White.copy(alpha = .18f) else Color.Black.copy(alpha = .08f)
     return SoftGlassHeaderTabsColors(
-        surfaceTint = lerp(surfaceContainer, primaryContainer, if (dark) .22f else .16f),
-        selectedContainer = lerp(primaryContainer, primary, if (dark) .28f else .16f)
-            .copy(alpha = (baseSelectedAlpha * selectionOpacity / 100f).coerceIn(0f, .88f)),
-        selectedContent = primary,
+        surfaceTint = surfaceContainer,
+        selectedContainer = selectedBase.copy(
+            alpha = (selectedBase.alpha * selectionOpacity / 100f).coerceIn(0f, 1f),
+        ),
+        selectedContent = if (dark) Color.White else Color.Black,
         unselectedContent = onSurface.copy(alpha = .72f),
     )
 }
@@ -93,12 +98,10 @@ internal fun SoftGlassHeaderTabs(
     val colors = resolveSoftGlassHeaderTabsColors(
         surface = scheme.surface,
         surfaceContainer = scheme.surfaceContainer,
-        primary = scheme.primary,
-        primaryContainer = scheme.primaryContainer,
         onSurface = scheme.onSurface,
         selectionOpacity = material?.selectionOpacity ?: 100,
     )
-    val surfaceTint by animateColorAsState(colors.surfaceTint, SonaraMotion.colorTween(320), label = "tabsSurfaceTint")
+    val surfaceTint = colors.surfaceTint
     val shape = remember { Capsule() }
     val advancedMaterial = LocalAdvancedMaterialEnabled.current
     val glass = if (advancedMaterial && backdrop != null && isRuntimeShaderSupported()) Modifier.drawBackdrop(
@@ -122,47 +125,69 @@ internal fun SoftGlassHeaderTabs(
         highlight = { Highlight.Default.copy(alpha = glassSpec?.highlightAlpha ?: .62f) },
         onDrawSurface = { drawRect(surfaceTint.copy(alpha = glassSpec?.surfaceAlpha ?: .6f)) },
     ) else Modifier.background(if (!advancedMaterial) surfaceTint.copy(alpha = 1f) else surfaceTint, shape)
+    // r13: the selection is a sliding pill on the shared spring, exactly like
+    // the home top tab strip (MiboStyleSegmentedTabs) and the bottom bar —
+    // SonaraMotion.smallSpring with the same velocity stretch (×0.12, capped
+    // at 0.6 tab widths). The per-tab colour fades it replaces never matched
+    // the rest of the app's indicator language.
+    val position = remember { Animatable(selected.toFloat()) }
+    LaunchedEffect(selected) {
+        position.animateTo(selected.toFloat(), SonaraMotion.smallSpring())
+    }
+    val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val tabsWidth = ((maxWidth - LocalAuraLayout.current.pageMargin * 2).coerceAtLeast(0.dp) * widthScale).coerceAtMost(maxWidth) * finalWidthScale
-        BoxWithConstraints(Modifier.align(Alignment.Center).width(tabsWidth).padding(vertical = 8.dp)) {
+        // The bar spans the width its parent gives it; the parent owns the
+        // page inset (the old formula subtracted the page margin a second
+        // time, leaving these bars narrower than everything around them).
+        val tabsWidth = (maxWidth * widthScale).coerceAtMost(maxWidth) * finalWidthScale
+        Box(Modifier.align(Alignment.Center).width(tabsWidth).padding(vertical = 8.dp)) {
         Box(
             Modifier.matchParentSize()
                 .clip(shape)
                 .then(glass),
         )
-        Row(
-            Modifier.fillMaxWidth().height(53.dp * 0.93f * 0.97f * 0.92f).padding(4.dp).then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            tabs.forEachIndexed { index, label ->
-                val active = index == selected
-                val tabBackground by animateColorAsState(
-                    if (active) colors.selectedContainer else Color.Transparent,
-                    SonaraMotion.colorTween(220),
-                    label = "tabContainer$index",
-                )
-                val tabTextColor by animateColorAsState(
-                    if (active) colors.selectedContent else colors.unselectedContent,
-                    SonaraMotion.colorTween(220),
-                    label = "tabText$index",
-                )
-                Box(
-                    (if (scrollable) Modifier.width(80.dp) else Modifier.weight(1f))
-                        .fillMaxHeight()
-                        .clip(shape)
-                        .background(tabBackground)
-                        .clickable { onSelected(index) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        color = tabTextColor,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 6.dp),
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(4.dp)) {
+            val tabWidth = if (scrollable) 80.dp else maxWidth / tabs.size.coerceAtLeast(1)
+            val tabWidthPx = with(density) { tabWidth.toPx() }
+            val contentWidth = tabWidth * tabs.size
+            Box(
+                Modifier.height(53.dp * 0.93f * 0.97f * 0.92f - 8.dp)
+                    .then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+            ) {
+                Box(Modifier.width(contentWidth).fillMaxHeight()) {
+                    val pos = position.value.coerceIn(0f, (tabs.size - 1).coerceAtLeast(0).toFloat())
+                    val stretch = (position.velocity * 0.12f).coerceIn(-0.6f, 0.6f)
+                    val start = pos + minOf(stretch, 0f)
+                    val end = pos + 1f + maxOf(stretch, 0f)
+                    Box(
+                        Modifier
+                            .offset { IntOffset((start * tabWidthPx).roundToInt(), 0) }
+                            .width(tabWidth * (end - start))
+                            .fillMaxHeight()
+                            .clip(shape)
+                            .background(colors.selectedContainer),
                     )
+                    Row(Modifier.fillMaxSize()) {
+                        tabs.forEachIndexed { index, label ->
+                            Box(
+                                Modifier.width(tabWidth)
+                                    .fillMaxHeight()
+                                    .clip(shape)
+                                    .clickable { onSelected(index) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    label,
+                                    color = if (index == selected) colors.selectedContent else colors.unselectedContent,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

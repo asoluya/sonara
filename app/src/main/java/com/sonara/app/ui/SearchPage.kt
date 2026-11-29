@@ -1,37 +1,78 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.sonara.app.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kyant.shapes.Capsule
 import com.sonara.app.AuraViewModel
+import com.sonara.app.data.CloudPlaylist
 import com.sonara.app.data.MusicSearchHit
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Playlist
+import top.yukonga.miuix.kmp.icon.extended.Sort
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * Full-screen search page (r10 item 3). Replaces the HomeSearchOverlay: search is
- * a regular pushed page — DetailPage supplies the top bar (back arrow + title)
- * and, through its header slot, the PlaylistHeaderSearchBar capsule, the same
- * in-page search component the playlist/rank detail pages use. The search box
- * lives in that header; this body carries the scope/category filters and the
- * results, rendered with the detail pages' SongRow.
+ * Full-screen search page (r10 item 3; landing rebuilt in r13). Search is a
+ * regular pushed page — DetailPage supplies the top bar, and since r13 the
+ * PlaylistHeaderSearchBar capsule sits on that title row itself, next to the
+ * back button (md3Music's search layout), instead of in the header slot
+ * below it.
+ *
+ * Two states:
+ *  - blank query → the discovery landing, laid out after md3Music's search
+ *    page: 搜索历史 (local store) / 热门搜索 (the built-in server's
+ *    /search/hot boards) / 探索音乐 (two entries) / 推荐歌单 (the existing
+ *    recommended-playlists channel). Layout from md3, components and the
+ *    neutral selection recipe from Sonara itself.
+ *  - non-blank query → the results state, unchanged since r10: the
+ *    scope/category filter bars over the hit list.
  */
 @Composable
-internal fun SearchPage(model: AuraViewModel, padding: PaddingValues) {
+internal fun SearchPage(model: AuraViewModel, padding: PaddingValues, open: (String) -> Unit) {
+    if (model.searchQuery.isBlank()) {
+        SearchDiscoveryPage(model, padding, open)
+        return
+    }
     Column(Modifier.padding(padding).fillMaxSize()) {
         // SearchFilters' SoftGlassHeaderTabs sample LocalToolbarBackdrop when the
         // advanced material is on. This body lives INSIDE the AppPage content that
@@ -43,13 +84,9 @@ internal fun SearchPage(model: AuraViewModel, padding: PaddingValues) {
         CompositionLocalProvider(LocalToolbarBackdrop provides null) {
             SearchFilters(model)
         }
-        val query = model.searchQuery
         val hits = model.searchHits
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                query.isBlank() -> item {
-                    SearchHint(tr("category_search_start", "搜索本地与酷狗歌曲、歌手或专辑"))
-                }
                 model.searching && hits.isEmpty() -> item {
                     SearchHint(tr("category_search_searching", "正在搜索…"))
                 }
@@ -68,7 +105,7 @@ internal fun SearchPage(model: AuraViewModel, padding: PaddingValues) {
                     if (model.searchHasMore) item {
                         Row(
                             Modifier.fillMaxWidth().clickable(onClick = model::loadMoreSearch)
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                                .padding(horizontal = 4.dp, vertical = 14.dp),
                         ) {
                             Text(
                                 text = tr("load_more", "加载更多"),
@@ -83,13 +120,332 @@ internal fun SearchPage(model: AuraViewModel, padding: PaddingValues) {
     }
 }
 
+private const val HOT_WORDS_PER_PAGE = 10
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SearchDiscoveryPage(model: AuraViewModel, padding: PaddingValues, open: (String) -> Unit) {
+    LaunchedEffect(Unit) {
+        model.loadHotSearch()
+        if (model.kugouRecommended.isEmpty()) model.refreshKugou()
+    }
+    // Tapping a history word or a hot word runs the search and re-files the
+    // word at the front of the history (md3's _searchFromKeyword behaviour).
+    val pick: (String) -> Unit = { word ->
+        model.search(word)
+        model.recordSearchHistory(word)
+    }
+    var boardIndex by remember { mutableIntStateOf(0) }
+    var hotPage by remember { mutableIntStateOf(0) }
+    val boards = model.hotSearchBoards
+    val board = boards.getOrNull(boardIndex.coerceIn(0, (boards.size - 1).coerceAtLeast(0)))
+    val pageCount = board?.let { (it.keywords.size + HOT_WORDS_PER_PAGE - 1) / HOT_WORDS_PER_PAGE } ?: 0
+    val page = if (pageCount > 0) hotPage % pageCount else 0
+    val visibleWords = board?.keywords?.drop(page * HOT_WORDS_PER_PAGE)?.take(HOT_WORDS_PER_PAGE).orEmpty()
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = padding,
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+    ) {
+        if (model.searchHistory.isNotEmpty()) {
+            item(key = "history") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SearchSectionHeader(tr("search_history", "搜索历史"), tr("clear", "清空")) {
+                        model.clearSearchHistory()
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        model.searchHistory.forEach { word ->
+                            SearchHistoryChip(
+                                word,
+                                onClick = { pick(word) },
+                                onLongClick = { model.removeSearchHistory(word) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "hot") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when {
+                    boards.isEmpty() && model.hotSearchFailed -> SearchSectionHeader(
+                        tr("search_hot", "热门搜索"), tr("retry", "重试"),
+                    ) { model.loadHotSearch(force = true) }
+                    pageCount > 1 -> SearchSectionHeader(
+                        tr("search_hot", "热门搜索"), tr("search_hot_more", "换一批"),
+                    ) { hotPage++ }
+                    else -> SearchSectionHeader(tr("search_hot", "热门搜索"))
+                }
+                when {
+                    boards.isEmpty() && model.hotSearchLoading -> Text(
+                        text = tr("loading", "加载中"),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    boards.isEmpty() && model.hotSearchFailed -> Text(
+                        text = tr("search_hot_failed", "热搜加载失败，点右上角重试"),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    board != null -> {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            boards.forEachIndexed { index, item ->
+                                SearchBoardChip(item.name, index == boardIndex.coerceIn(0, (boards.size - 1).coerceAtLeast(0))) {
+                                    boardIndex = index
+                                    hotPage = 0
+                                }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth()) {
+                            Column(Modifier.weight(1f)) {
+                                visibleWords.take(5).forEachIndexed { i, word ->
+                                    HotWordRow(page * HOT_WORDS_PER_PAGE + i + 1, word) { pick(word) }
+                                }
+                            }
+                            Spacer(Modifier.width(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                visibleWords.drop(5).forEachIndexed { i, word ->
+                                    HotWordRow(page * HOT_WORDS_PER_PAGE + 5 + i + 1, word) { pick(word) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "explore") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SearchSectionHeader(tr("search_explore", "探索音乐"))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SearchExploreEntry(Modifier.weight(1f), MiuixIcons.Regular.Playlist, tr("search_explore_playlists", "热门歌单")) {
+                        open("hot_playlists")
+                    }
+                    SearchExploreEntry(Modifier.weight(1f), MiuixIcons.Regular.Sort, tr("search_explore_ranks", "排行榜")) {
+                        open("rank_list")
+                    }
+                }
+            }
+        }
+        if (model.kugouRecommended.isNotEmpty()) {
+            item(key = "recommended") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SearchSectionHeader(tr("recommended_playlists", "推荐歌单"), tr("view_all", "查看全部")) {
+                        open("hot_playlists")
+                    }
+                    model.kugouRecommended.take(6).chunked(2).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { playlist ->
+                                SearchPlaylistCard(playlist, Modifier.weight(1f)) { model.openCloudPlaylist(playlist) }
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Section title in the home page's group-title type style (title4 SemiBold,
+ * as in DiscoverSectionTitle), with an optional trailing text action. */
+@Composable
+private fun SearchSectionHeader(title: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.title4,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        if (actionLabel != null && onAction != null) {
+            Text(
+                text = actionLabel,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SearchHistoryChip(word: String, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val scheme = MiuixTheme.colorScheme
+    Box(
+        Modifier.clip(RoundedCornerShape(10.dp))
+            .background(scheme.surfaceContainer)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = word,
+            style = MiuixTheme.textStyles.body2,
+            color = scheme.onSurface,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Board switch chip; the selected state is the app's neutral recipe (the
+ * same translucent neutral fill as the top tab strip), never a colour. */
+@Composable
+private fun SearchBoardChip(name: String, active: Boolean, onClick: () -> Unit) {
+    val scheme = MiuixTheme.colorScheme
+    val dark = scheme.surface.luminance() < .5f
+    Box(
+        Modifier.clip(Capsule())
+            .background(
+                if (active) {
+                    if (dark) Color.White.copy(alpha = .18f) else Color.Black.copy(alpha = .08f)
+                } else {
+                    scheme.surfaceContainer
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text = name,
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.Medium,
+            color = if (active) (if (dark) Color.White else Color.Black) else scheme.onSurface,
+            maxLines = 1,
+        )
+    }
+}
+
+/** One numbered hot word (md3's 36dp row extent; ranks 1–3 in primary). */
+@Composable
+private fun HotWordRow(rank: Int, word: String, onClick: () -> Unit) {
+    val scheme = MiuixTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().height(36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "$rank",
+            style = MiuixTheme.textStyles.body1,
+            fontWeight = FontWeight.SemiBold,
+            color = if (rank <= 3) scheme.primary else scheme.onSurfaceVariantSummary,
+            modifier = Modifier.width(26.dp),
+        )
+        Text(
+            text = word,
+            style = MiuixTheme.textStyles.body1,
+            color = scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SearchExploreEntry(modifier: Modifier, icon: ImageVector, label: String, onClick: () -> Unit) {
+    val scheme = MiuixTheme.colorScheme
+    SeamlessCard(modifier = modifier, onClick = onClick) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = scheme.onSurface,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.body1,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurface,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** Two-column playlist card (md3's shape: cover left, name right), built from
+ * the home song row's metrics (SeamlessCard, 48dp artwork, 10dp corner). */
+@Composable
+private fun SearchPlaylistCard(playlist: CloudPlaylist, modifier: Modifier, onClick: () -> Unit) {
+    SeamlessCard(modifier = modifier, onClick = onClick) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Artwork(playlist.artwork, Modifier.size(48.dp), 10.dp)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = playlist.name,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** The 探索音乐 / 查看全部 destination: every recommended playlist, two per row. */
+@Composable
+internal fun SearchPlaylistsPage(model: AuraViewModel, padding: PaddingValues) {
+    LaunchedEffect(Unit) {
+        if (model.kugouRecommended.isEmpty()) model.refreshKugou()
+    }
+    val playlists = model.kugouRecommended
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = padding,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (playlists.isEmpty()) {
+            item { SearchHint(tr("no_recommended_playlists", "暂无推荐歌单")) }
+        } else {
+            items(playlists.chunked(2), key = { row -> row.first().id }) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { playlist ->
+                        SearchPlaylistCard(playlist, Modifier.weight(1f)) { model.openCloudPlaylist(playlist) }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/** The 探索音乐 · 排行榜 destination: the home ranking tab's rank group,
+ * hosted on its own stack page. */
+@Composable
+internal fun SearchRanksPage(model: AuraViewModel, padding: PaddingValues) {
+    LaunchedEffect(Unit) {
+        if (model.kugouRanks.isEmpty()) model.refreshKugou()
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+        if (model.kugouRanks.isNotEmpty()) {
+            item { KugouRanksGroup(model) }
+        } else {
+            item { SearchHint(tr("no_rankings", "暂无排行榜")) }
+        }
+    }
+}
+
 @Composable
 private fun SearchHint(text: String) {
     Text(
         text = text,
         style = MiuixTheme.textStyles.body1,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 24.dp),
     )
 }
 
@@ -98,7 +454,7 @@ private fun SearchHint(text: String) {
 private fun SearchCategoryRow(hit: MusicSearchHit, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 6.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (hit.artwork.isNotBlank()) {

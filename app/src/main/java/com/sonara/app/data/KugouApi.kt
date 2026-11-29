@@ -29,6 +29,10 @@ fun Song.kugouHash(): String = sourceId.ifBlank {
 /** A Kugou chart from /rank/list. Rank ids are numeric strings upstream. */
 data class KugouRank(val id: Long, val name: String, val artwork: String)
 
+/** One hot-search board from /search/hot (md3's HotSearchBoard): a named
+ * chart （热搜榜 / 飙升榜 / …) with its hot words in rank order. */
+data class KugouHotBoard(val name: String, val keywords: List<String>)
+
 data class KugouArtist(val id: Long, val name: String, val artwork: String, val songCount: Int = 0)
 
 /** One /user/playlist row: the parsed playlist plus the fields md3 uses to
@@ -652,6 +656,35 @@ class KugouApi(
             ?: data.optJSONArray("info") ?: JSONArray()
         val songs = parseSongs(list).distinctBy { it.key }
         CloudPage(songs, page, songs.isNotEmpty() && songs.size >= pageSize, null)
+    }
+
+    /**
+     * Hot-search boards via /search/hot — the built-in server's md3 channel
+     * (upstream GET /api/v3/search/hot_tab, no extra params; the handler
+     * injects navid/plat). Parsing mirrors md3's HotSearchBoard.parseList:
+     * `data.list` is the board array and the words live in
+     * `list[i].keywords[j].keyword` — reading `data.list` itself as the word
+     * list is md3's documented regression, do not repeat it.
+     */
+    suspend fun hotSearch(): List<KugouHotBoard> = withContext(Dispatchers.IO) {
+        registerDevice()
+        val json = requestBlocking("search/hot")
+        val data = json.optJSONObject("data") ?: return@withContext emptyList()
+        val list = data.optJSONArray("list") ?: return@withContext emptyList()
+        (0 until list.length()).mapNotNull { i ->
+            val board = list.optJSONObject(i) ?: return@mapNotNull null
+            val name = board.optString("name")
+            val rawWords = board.optJSONArray("keywords") ?: return@mapNotNull null
+            val words = (0 until rawWords.length()).mapNotNull { j ->
+                val item = rawWords.opt(j)
+                when (item) {
+                    is JSONObject -> item.optString("keyword").takeIf { it.isNotBlank() }
+                    is String -> item.takeIf { it.isNotBlank() }
+                    else -> null
+                }
+            }
+            if (name.isBlank() || words.isEmpty()) null else KugouHotBoard(name, words)
+        }
     }
 
     /** Artist search via /search/artist (upstream /api/v3/search/singer). */

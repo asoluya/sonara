@@ -56,6 +56,10 @@ internal fun AppPage(
     floatingToolbarPosition: ToolbarPosition = ToolbarPosition.BottomCenter,
     floatingToolbar: @Composable () -> Unit = {},
     showLargeTitle: Boolean = true,
+    // Compact row only: replaces the title Text when set (r13: the search
+    // page puts its search capsule on the title row, next to the back
+    // button). Null everywhere else — the plain title row is unchanged.
+    titleContent: (@Composable RowScope.() -> Unit)? = null,
     onLargeTitleClick: (() -> Unit)? = null,
     pageBackground: (@Composable BoxScope.() -> Unit)? = null,
     useLegacyTopBarBackdrop: Boolean = pageBackground != null,
@@ -112,20 +116,31 @@ internal fun AppPage(
                         Row(
                             Modifier.fillMaxWidth()
                                 .windowInsetsPadding(WindowInsets.statusBars)
-                                .height(TopAppBarDefaults.CollapsedHeight)
+                                .then(
+                                    if (titleContent != null) Modifier.heightIn(min = TopAppBarDefaults.CollapsedHeight)
+                                    else Modifier.height(TopAppBarDefaults.CollapsedHeight)
+                                )
                                 .padding(horizontal = LocalAuraLayout.current.pageMargin),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             navigationIcon?.invoke() ?: onBack?.let { GlassBackButton(backdrop, 1f, it) }
-                            Text(
-                                text = title,
-                                style = MiuixTheme.textStyles.title3,
-                                color = if (isOne && onePalette != null) ComposeColor(onePalette.text) else ComposeColor.Unspecified,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                                    .padding(start = if (navigationIcon != null || onBack != null) 6.dp else 0.dp, end = 8.dp),
-                            )
+                            if (titleContent != null) {
+                                Row(
+                                    Modifier.weight(1f)
+                                        .padding(start = if (navigationIcon != null || onBack != null) 6.dp else 0.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) { titleContent() }
+                            } else {
+                                Text(
+                                    text = title,
+                                    style = MiuixTheme.textStyles.title3,
+                                    color = if (isOne && onePalette != null) ComposeColor(onePalette.text) else ComposeColor.Unspecified,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                        .padding(start = if (navigationIcon != null || onBack != null) 6.dp else 0.dp, end = 8.dp),
+                                )
+                            }
                             actions()
                         }
                     } else {

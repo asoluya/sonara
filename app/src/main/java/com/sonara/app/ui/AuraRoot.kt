@@ -389,9 +389,18 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     // stack-size effect resets backState. Never apply that gesture to the revealed page.
     val rootBackGesture = pages.size == 1 && backState.isSwiping && !closing &&
         momentumOwner == (pages.lastIndex to page)
+    // r13: the search page keeps the shell chrome — bottom bar and mini dock
+    // stay visible and operable exactly as on a root page, so the dock
+    // progress stays at 0 while search is the top page (or is being revealed
+    // by the page above it closing). Search is the shell's own entry point,
+    // not a content page; every other stack page still docks the chrome away
+    // as before, and DetailPage gives the search body the root pages' bottom
+    // chrome space to match.
+    val searchKeepsChrome = page == "search" ||
+        (closingIndex == pages.lastIndex && pages.getOrNull(pages.lastIndex - 1) == "search")
     val secondaryProgress by animateFloatAsState(
         targetValue = when {
-            revealingBase -> 0f
+            revealingBase || searchKeepsChrome -> 0f
             rootBackGesture ->
                 1f - (backState.gestureProgress / settings.maxBackProgress).coerceIn(0f, 1f)
             else -> 1f
@@ -739,6 +748,8 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "artistSingles" -> tr("singles_and_eps", "单曲与EP")
         "directory" -> model.directory?.title.orEmpty()
         "search" -> tr("category_search_title", "搜索")
+        "hot_playlists" -> tr("search_explore_playlists", "热门歌单")
+        "rank_list" -> tr("search_explore_ranks", "排行榜")
         else -> legalTitle(page)
     }
     if (page == "tagEditor") {
@@ -870,6 +881,27 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             0.dp
         }
     AppPage(title, back, showLargeTitle = page != "about" && page != "collection" && page != "search" && (!catalog || page in setOf("artistSongs", "artistAlbums", "artistSingles")),
+        // r13: the search page uses the home-style compact row, with the
+        // search capsule ON that row next to the back button (md3's search
+        // layout) instead of a title plus a capsule in the header slot.
+        compactTopBar = page == "search",
+        titleContent = if (page == "search") {
+            {
+                Box(Modifier.weight(1f)) {
+                    PlaylistHeaderSearchBar(
+                        query = model.searchQuery,
+                        expanded = searchPageExpanded,
+                        onQueryChange = model::search,
+                        onExpandedChange = { searchPageExpanded = it },
+                        onSearch = {
+                            keyboard?.hide()
+                            model.recordSearchHistory(model.searchQuery)
+                        },
+                        placeholder = tr("category_search_placeholder", "搜索歌曲、艺术家或专辑"),
+                    )
+                }
+            }
+        } else null,
         actions = {
             if (page == "local") {
                 SongsToolbarMenu(model) {
@@ -973,16 +1005,8 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         },
         header = {
             when (page) {
-                "search" -> Column(Modifier.fillMaxWidth()) {
-                    PlaylistHeaderSearchBar(
-                        query = model.searchQuery,
-                        expanded = searchPageExpanded,
-                        onQueryChange = model::search,
-                        onExpandedChange = { searchPageExpanded = it },
-                        onSearch = { keyboard?.hide() },
-                        placeholder = tr("category_search_placeholder", "搜索歌曲、艺术家或专辑"),
-                    )
-                }
+                // "search" has no header slot since r13: its capsule lives on
+                // the title row (see titleContent above).
                 "collection" -> if (playlistSearchSupported) {
                     Column(Modifier.fillMaxWidth()) {
                         PlaylistHeaderSearchBar(
@@ -1081,12 +1105,22 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             page == "about" -> ({ AboutMaterialBackground(Modifier.matchParentSize(), model.settings.value.dynamicColorEnabled) })
             else -> null
         }) { padding, _ ->
-        val chromeSpace = if (model.current != null && page !in CHROME_HIDDEN_ROUTES) {
-            104 + model.settings.value.navigationOffsetDp.coerceAtLeast(0)
-        } else 28
+        // r13: search keeps the bottom bar + mini dock (see searchKeepsChrome
+        // in AuraShell), so its body reserves the ROOT pages' chrome space
+        // (184 with a track loaded, 112 without) instead of the stack pages'
+        // 104/28 — otherwise the last rows would slide under the chrome.
+        val chromeSpace = when {
+            page == "search" -> (if (model.current != null) 184 else 112) +
+                model.settings.value.navigationOffsetDp.coerceAtLeast(0)
+            model.current != null && page !in CHROME_HIDDEN_ROUTES ->
+                104 + model.settings.value.navigationOffsetDp.coerceAtLeast(0)
+            else -> 28
+        }
         val contentPadding = auraContentPadding(padding, chromeSpace)
         when (page) {
-            "search" -> SearchPage(model, contentPadding)
+            "search" -> SearchPage(model, contentPadding, open)
+            "hot_playlists" -> SearchPlaylistsPage(model, contentPadding)
+            "rank_list" -> SearchRanksPage(model, contentPadding)
             "settings" -> SettingsPage(model, contentPadding, open)
             "local_settings" -> LocalSettingsPage(model, contentPadding)
             "theme" -> ThemePage(model, contentPadding)
