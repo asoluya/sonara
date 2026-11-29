@@ -77,9 +77,18 @@ data class SpatialCoverCacheEntry(
 
 private class DepthRaw(val width: Int, val height: Int, val values: FloatArray)
 
-/** Plain ONNX session handle; the shared QNN accelerator bridge was removed with Aura Sing. */
-private class OrtSessionHandle(val session: ai.onnxruntime.OrtSession) : AutoCloseable {
+/**
+ * Plain ONNX session handle; the shared QNN accelerator bridge was removed with Aura Sing.
+ * Mirrors the shape of the removed `AcceleratedSessionHandle`: [runOptions] carried the
+ * QNN HTP run config and is always null for a plain session, so callers take their
+ * no-options `session.run(...)` path exactly as they did for CPU/XNNPACK sessions.
+ */
+private class OrtSessionHandle(
+    val session: OrtSession,
+    val runOptions: OrtSession.RunOptions? = null,
+) : AutoCloseable {
     override fun close() {
+        runCatching { runOptions?.close() }
         runCatching { session.close() }
     }
 }
