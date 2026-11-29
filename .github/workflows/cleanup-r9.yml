@@ -1,0 +1,40 @@
+name: cleanup-r9
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Remove dead files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cat > /tmp/dead.txt <<'LIST'
+          app/src/main/java/com/sonara/app/data/HomeLibrary.kt
+          app/src/main/java/com/sonara/app/lyrics/LlmRawOutputHistory.kt
+          app/src/main/java/com/sonara/app/lyrics/LlmTranslationCache.kt
+          app/src/main/java/com/sonara/app/lyrics/LlmTranslationSettings.kt
+          app/src/main/java/com/sonara/app/lyrics/LlmTranslator.kt
+          app/src/main/java/com/sonara/app/spatialcover/SpatialCoverCanvas.kt
+          app/src/main/java/com/sonara/app/spatialcover/SpatialCoverGeometry.kt
+          app/src/main/java/com/sonara/app/spatialcover/SpatialCoverModels.kt
+          app/src/main/java/com/sonara/app/spatialcover/SpatialCoverPipeline.kt
+          app/src/main/java/com/sonara/app/spatialcover/SpatialModelTools.kt
+          app/src/main/java/com/sonara/app/spatialcover/SpatialRuntimeLoader.kt
+          app/src/main/java/com/sonara/app/ui/ArtistAlbumSettingsPage.kt
+          app/src/main/java/com/sonara/app/ui/CoverAspectRatio.kt
+          app/src/main/java/com/sonara/app/ui/LlmAutoLanguageRulesPage.kt
+          app/src/main/java/com/sonara/app/ui/LlmRawOutputHistoryPage.kt
+          app/src/main/java/com/sonara/app/ui/LlmTranslationCachePage.kt
+          app/src/main/java/com/sonara/app/ui/LlmTranslationSettingsPage.kt
+          app/src/test/java/com/sonara/app/lyrics/LlmRawOutputHistoryTest.kt
+          app/src/test/java/com/sonara/app/lyrics/LlmTranslationTest.kt
+          app/src/main/res/drawable/ic_player_cube.xml
+          .github/workflows/cleanup-r9.yml
+          LIST
+          xargs -d '\n' git rm --ignore-unmatch < /tmp/dead.txt
+          git commit -m "cleanup: remove dead files (r9)"
+          git push
