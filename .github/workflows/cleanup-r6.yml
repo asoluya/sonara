@@ -1,0 +1,78 @@
+name: cleanup-r6
+on:
+  workflow_dispatch:
+jobs:
+  rm:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Remove dead files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          cat > /tmp/dead.txt <<'LIST'
+          app/src/main/java/com/sonara/app/RearPlayerActivity.kt
+          app/src/main/java/com/sonara/app/audio/AuraAudioProcessor.kt
+          app/src/main/java/com/sonara/app/audio/DspEngine.kt
+          app/src/main/java/com/sonara/app/audio/DspPreset.kt
+          app/src/main/java/com/sonara/app/audio/EffectsAudioBufferSizeProvider.kt
+          app/src/main/java/com/sonara/app/audio/EffectsRenderersFactory.kt
+          app/src/main/java/com/sonara/app/audio/EffectsStateCodec.kt
+          app/src/main/java/com/sonara/app/audio/EffectsStore.kt
+          app/src/main/java/com/sonara/app/audio/OutputWaveform.kt
+          app/src/main/java/com/sonara/app/audio/PresetQr.kt
+          app/src/main/java/com/sonara/app/audio/ProcessingAudioSink.kt
+          app/src/main/java/com/sonara/app/audio/SmartTuningAnalyzer.kt
+          app/src/main/java/com/sonara/app/audio/usb/UsbAudioDevice.kt
+          app/src/main/java/com/sonara/app/audio/usb/UsbAudioDeviceInfo.kt
+          app/src/main/java/com/sonara/app/audio/usb/UsbAudioStream.kt
+          app/src/main/java/com/sonara/app/audio/usb/UsbExclusiveAudioSink.kt
+          app/src/main/java/com/sonara/app/audio/usb/UsbStreamingThread.kt
+          app/src/main/java/com/sonara/app/data/CutoutRingSettings.kt
+          app/src/main/java/com/sonara/app/rear/RearScreenDevice.kt
+          app/src/main/java/com/sonara/app/rear/RearScreenLauncher.kt
+          app/src/main/java/com/sonara/app/rear/RearScreenPrivilege.kt
+          app/src/main/java/com/sonara/app/rear/RearScreenSettings.kt
+          app/src/main/java/com/sonara/app/rear/RearScreenShellService.kt
+          app/src/main/java/com/sonara/app/sing/AuraSingCache.kt
+          app/src/main/java/com/sonara/app/sing/AuraSingEngine.kt
+          app/src/main/java/com/sonara/app/sing/AuraSingExport.kt
+          app/src/main/java/com/sonara/app/sing/AuraSingMath.kt
+          app/src/main/java/com/sonara/app/sing/AuraSingMdxDsp.kt
+          app/src/main/java/com/sonara/app/sing/AuraSingModels.kt
+          app/src/main/java/com/sonara/app/sing/AuraSingQualcommNpu.kt
+          app/src/main/java/com/sonara/app/sing/AuraSingSeparator.kt
+          app/src/main/java/com/sonara/app/ui/AudioEffectsPages.kt
+          app/src/main/java/com/sonara/app/ui/AudioOutputPreview.kt
+          app/src/main/java/com/sonara/app/ui/AuraSingPages.kt
+          app/src/main/java/com/sonara/app/ui/CustomEffectsVisuals.kt
+          app/src/main/java/com/sonara/app/ui/CutoutRingGeometry.kt
+          app/src/main/java/com/sonara/app/ui/CutoutRingOverlayController.kt
+          app/src/main/java/com/sonara/app/ui/CutoutRingSettingsPage.kt
+          app/src/main/java/com/sonara/app/ui/NowPlayingSettingsPage.kt
+          app/src/main/java/com/sonara/app/ui/PresetDraftDialog.kt
+          app/src/main/java/com/sonara/app/ui/RearScreenSettingsPage.kt
+          app/src/main/java/com/sonara/app/ui/SpatialCoverPages.kt
+          app/src/main/java/com/sonara/app/ui/UsbExclusiveVolumeHud.kt
+          app/src/main/java/com/sonara/app/ui/player/AuraSingControl.kt
+          app/src/main/java/com/sonara/app/ui/player/RearPlayerScreen.kt
+          app/src/test/java/com/sonara/app/audio/AuraAudioProcessorTest.kt
+          app/src/test/java/com/sonara/app/audio/DspEngineTest.kt
+          app/src/test/java/com/sonara/app/audio/EffectsAudioBufferSizeProviderTest.kt
+          app/src/test/java/com/sonara/app/audio/OutputWaveformTest.kt
+          app/src/test/java/com/sonara/app/audio/PresetCodecTest.kt
+          app/src/test/java/com/sonara/app/audio/PresetEditingTest.kt
+          app/src/test/java/com/sonara/app/audio/PresetVoicingTest.kt
+          app/src/test/java/com/sonara/app/audio/ProcessingAudioSinkTest.kt
+          app/src/test/java/com/sonara/app/audio/SmartTuningAnalyzerTest.kt
+          app/src/test/java/com/sonara/app/audio/usb/UsbDescriptorParserTest.kt
+          app/src/test/java/com/sonara/app/rear/RearScreenTest.kt
+          app/src/test/java/com/sonara/app/sing/AuraSingTest.kt
+          app/src/test/java/com/sonara/app/spatialcover/SpatialCoverTest.kt
+          LIST
+          xargs -d '\n' -a /tmp/dead.txt git rm --ignore-unmatch
+          git rm --ignore-unmatch .github/workflows/cleanup-r6.yml
+          git commit -m "r6: remove dead files (effects/sing/rear/cutout/tests)"
+          git push
