@@ -96,7 +96,7 @@ fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
             OneUiGroup(title, content)
             return
         }
-        AppUiStyle.HYPER -> Unit
+        AppUiStyle.MATERIAL, AppUiStyle.HYPER -> Unit
     }
     Column(Modifier.fillMaxWidth()) {
         SmallTitle(title, insideMargin = PaddingValues(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 4.dp))
@@ -111,7 +111,7 @@ fun Preference(title: String, summary: String? = null, enabled: Boolean = true, 
             OneUiPreferenceRow(title = title, summary = summary, enabled = enabled, onClick = onClick)
             return
         }
-        AppUiStyle.HYPER -> Unit
+        AppUiStyle.MATERIAL, AppUiStyle.HYPER -> Unit
     }
     top.yukonga.miuix.kmp.preference.ArrowPreference(title = title, summary = summary, enabled = enabled, onClick = onClick, insideMargin = CompactPreferencePadding)
 }
@@ -123,7 +123,7 @@ fun SwitchPreference(title: String, summary: String? = null, checked: Boolean, e
             OneUiSwitchPreference(title = title, summary = summary, checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
             return
         }
-        AppUiStyle.HYPER -> Unit
+        AppUiStyle.MATERIAL, AppUiStyle.HYPER -> Unit
     }
     top.yukonga.miuix.kmp.preference.SwitchPreference(checked = checked, onCheckedChange = onCheckedChange, title = title, summary = summary, enabled = enabled, insideMargin = CompactPreferencePadding)
 }

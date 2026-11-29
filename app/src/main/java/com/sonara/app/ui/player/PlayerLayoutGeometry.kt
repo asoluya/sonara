@@ -3,6 +3,7 @@ package com.sonara.app.ui.player
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 
 /** Compute once for both the cover position and the controls' additional inset. */
 internal fun playerCoverInset(width: Dp, coverSize: Dp, outerMargin: Dp): Dp =
@@ -29,6 +30,23 @@ internal fun playerTransitionBlurRadius(miniBlurRadius: Dp, expansion: Float): D
 internal fun playerMorphCornerRadius(expansion: Float, miniRadius: Dp, screenRadius: Dp): Dp {
     val progress = expansion.coerceIn(0f, 1f)
     return miniRadius * (1f - progress) + screenRadius * progress
+}
+
+internal fun immersiveCoverBottomCornerRadius(
+    miniCorner: Dp,
+    lyricsCorner: Dp,
+    expansion: Float,
+    lyricsProgress: Float,
+): Dp = lerp(
+    miniCorner,
+    lerp(0.dp, lyricsCorner, lyricsProgress.coerceIn(0f, 1f)),
+    expansion.coerceIn(0f, 1f),
+)
+
+internal fun coverSmoothstep(edge0: Float, edge1: Float, x: Float): Float {
+    if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
+    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }
 
 internal data class FullscreenPlayerCard(val left: Dp, val top: Dp, val width: Dp, val height: Dp)

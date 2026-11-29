@@ -254,7 +254,7 @@ internal fun HomeSearchOverlay(
             query = query, onQueryChange = onQueryChange,
             modifier = Modifier.offset(fieldLeft, fieldTop).width(fieldWidth)
                 .searchContentMotion(contentAlpha)
-                .searchGlass(foregroundBackdrop, RoundedCornerShape(50), surface, navigationStyle, material, dark, colorStyle),
+                .searchGlass(foregroundBackdrop, RoundedCornerShape(50), surface, material, dark, colorStyle),
             hint = tr("category_search_placeholder", "搜索歌曲、艺术家或专辑"),
             floating = false, drawSurface = false,
             requestFocus = interactionEnabled && expanded && progress > .96f, enabled = interactionEnabled && expanded && progress > .96f,

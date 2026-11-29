@@ -39,16 +39,19 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +67,7 @@ import com.sonara.app.data.SongSort
 import com.sonara.app.download.MusicDownloads
 import com.sonara.app.playback.CloudQuality
 import com.sonara.app.playback.StreamQuality
+import com.sonara.app.ui.navigation.InteractiveHighlight
 import com.sonara.app.ui.player.SheetActionRow
 import com.sonara.app.ui.player.SheetItemPosition
 import com.sonara.app.ui.player.cloudDownloadText
@@ -71,12 +75,19 @@ import com.sonara.app.ui.player.neutralSheetMaterial
 import com.sonara.app.ui.player.qualityName
 import com.sonara.app.ui.player.sheetForeground
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
 import kotlinx.coroutines.CancellationException
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentColors
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.FloatingToolbar
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -93,6 +104,7 @@ import top.yukonga.miuix.kmp.icon.extended.Hide
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.icon.extended.Sort
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -207,6 +219,65 @@ internal fun SongMultiSelectFloatingToolbar(
     }
 }
 
+/** Copied from HyperChanger's GlassLyricFloatingToolbar with Backdrop vibrancy + blur + lens. */
+@Composable
+internal fun GlassLyricFloatingToolbar(
+    content: @Composable () -> Unit,
+) {
+    val backdrop = LocalToolbarBackdrop.current
+    val animationScope = rememberCoroutineScope()
+    val touchHighlight = remember(animationScope) {
+        InteractiveHighlight(
+            animationScope = animationScope,
+            radiusMultiplier = .4f,
+            surfaceAlpha = 0f,
+            falloffMultiplier = .25f,
+        ) { size, offset ->
+            Offset(
+                offset.x.coerceIn(0f, size.width),
+                offset.y.coerceIn(0f, size.height),
+            )
+        }
+    }
+    val surface = MiuixTheme.colorScheme.surfaceContainer
+    val isLightTheme = surface.luminance() > .5f
+    val tint = (if (isLightTheme) Color(0xFFF8F8F8) else surface).copy(alpha = .80f)
+    val shadowColor = if (isLightTheme) Color.Gray else Color.Black
+    val shape = RoundedCornerShape(50.dp)
+    val glassModifier = if (backdrop != null && LocalAdvancedMaterialEnabled.current && isRuntimeShaderSupported()) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                vibrancy()
+                blur(3.dp.toPx())
+                lens(12.dp.toPx(), 32.dp.toPx(), chromaticAberration = true)
+            },
+            highlight = { Highlight.Default.copy(alpha = .70f) },
+            shadow = {
+                Shadow.Default.copy(
+                    radius = 12.dp,
+                    color = shadowColor,
+                    alpha = .35f,
+                )
+            },
+            innerShadow = null,
+            onDrawSurface = { drawRect(tint) },
+        )
+    } else {
+        Modifier.clip(shape).background(tint)
+    }
+    FloatingToolbar(
+        modifier = glassModifier
+            .then(touchHighlight.gestureModifier)
+            .then(touchHighlight.modifier),
+        color = Color.Transparent,
+        cornerRadius = 50.dp,
+        shadowElevation = 0.dp,
+        showDivider = false,
+        content = content,
+    )
+}
 @Composable
 internal fun BatchDeleteConfirmDialog(
     show: Boolean,
