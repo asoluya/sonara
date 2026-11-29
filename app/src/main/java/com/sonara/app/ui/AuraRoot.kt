@@ -223,6 +223,10 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     // AnimatedContent lambda writes tabTransitionActive from its composition.
     // Both are read at draw phase by the gates below and via derivedStateOf by
     // the glass freeze — never in a composition that would loop on them.
+    // r17: the draw gates consult stackTopMotion only while the top page is a
+    // seamless entry or the lyric-share sheet (see topIsPlainFade); for plain
+    // fades it now feeds only the glass freeze, where its publish lag is
+    // harmless.
     var stackTopMotion by remember { mutableStateOf(false) }
     var tabTransitionActive by remember { mutableStateOf(false) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
@@ -385,6 +389,19 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     val surface = MiuixTheme.colorScheme.surface
     val backdrop = rememberLayerBackdrop { drawRect(surface); drawContent() }
     val topEntry = seamless.entries[pages.lastIndex]
+    // r17: the top stack page runs the plain r16 fade (own Animatable alpha,
+    // no seamless entry, not the lyric-share sheet). The draw gates below key
+    // their stackTopMotion term on this: for a plain top page that signal is
+    // published asynchronously (snapshotFlow, only after the entry's alpha
+    // starts moving), and keying a draw gate on it left a gap where neither
+    // the base nor the entering page drew — a black content area for
+    // ~33–100ms on device, after which the base popped back in under the
+    // crossfade (the r16 flicker). A plain page now fades in over the shell's
+    // opaque surface instead: the gates ignore stackTopMotion while the top
+    // page is a plain fade, so the page beneath stays undrawn for the whole
+    // enter — no black gap, no two-page blend. Seamless entries and the
+    // lyric-share sheet keep the r11 term verbatim.
+    val topIsPlainFade = topRoute != null && topEntry == null && topRoute != "lyricShare"
     val gestureBlur = if (topEntry != null) 12f * topEntry.progress.value
         else 12f - 8f * (backState.gestureProgress / settings.maxBackProgress).coerceIn(0f, 1f)
     val revealingBase = page == null || closingIndex == 0
@@ -475,7 +492,14 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                     // reveal driver (page enter/exit motion, a close in flight, a
                     // back gesture) re-enables drawing in the same frame it starts;
                     // all four states are read here, at draw phase.
-                    if (pages.isEmpty() || stackTopMotion || closingIndex != -1 || backState.isSwiping) {
+                    // r17: the stackTopMotion term no longer applies while the top
+                    // page is a plain fade (topIsPlainFade) — it is published too
+                    // late to open this gate for the enter (black gap, see the
+                    // topIsPlainFade declaration), and a plain page fades in over
+                    // the opaque shell surface, so the base stays undrawn until a
+                    // close or a back gesture reveals it.
+                    if (pages.isEmpty() || closingIndex != -1 || backState.isSwiping ||
+                        (stackTopMotion && !topIsPlainFade)) {
                         drawContent()
                     }
                 }) {
@@ -627,13 +651,19 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                 // page surfaces; skip their draw (and backdrop
                                 // recording). The page directly under the top is the
                                 // reveal target, so it draws exactly while a reveal
-                                // driver is live (top page transitioning, a close in
-                                // flight, a back gesture); deeper pages never draw
+                                // driver is live (a close in flight, a back gesture;
+                                // for seamless/lyric-share tops also their published
+                                // transition motion); deeper pages never draw
                                 // (r9). All states are read at draw phase.
+                                // r17: while the top page is a plain fade it fades in
+                                // over the opaque shell surface, so the page under it
+                                // does not draw during its enter either (no blend,
+                                // no black gap — see topIsPlainFade).
                                 .drawWithContent {
                                     val last = pages.lastIndex
                                     if (index >= last ||
-                                        (index == last - 1 && (stackTopMotion || closingIndex == last || backState.isSwiping))
+                                        (index == last - 1 && (closingIndex == last || backState.isSwiping ||
+                                            (stackTopMotion && !topIsPlainFade)))
                                     ) {
                                         drawContent()
                                     }
