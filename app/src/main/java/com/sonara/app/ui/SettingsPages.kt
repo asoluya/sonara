@@ -80,10 +80,6 @@ fun SettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) ->
                     checked = value.cloudDisabled, onCheckedChange = { checked -> model.updateSettings { it.copy(cloudDisabled = checked) } })
                 Preference(tr("local", "本地")) { open("local_settings") }
                 Preference(tr("artist_and_album", "艺术家与专辑")) { open("artist_album_settings") }
-                GlassDropdownPreference(tr("select_language", "选择语言"), listOf(tr("chinese", "简体中文"), tr("english", "English")),
-                    if (value.language == "en") 1 else 0, backdrop = LocalToolbarBackdrop.current) { index ->
-                    model.updateSettings { it.copy(language = if (index == 0) "zh" else "en") }; I18n.language = model.settings.value.language
-                }
                 val llmState by model.app.llmTranslation.state.collectAsState()
                 Preference(
                     tr("llm_translation", "大模型翻译"),

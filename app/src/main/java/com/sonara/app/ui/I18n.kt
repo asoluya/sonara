@@ -1,25 +1,12 @@
 package com.sonara.app.ui
 
-import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import org.json.JSONObject
-
-/** All UI text goes through tr; packs retain HyperChanger's extensible JSON shape. */
+/**
+ * All UI text goes through tr. Since r7 the app ships Chinese-only: the
+ * language is pinned to Simplified Chinese, no language packs are loaded,
+ * and tr always returns the Chinese fallback passed at the call site.
+ */
 object I18n {
-    var language by mutableStateOf("zh")
-    private var english = JSONObject()
-    private var japanese = JSONObject()
-    fun initialize(context: Context, selected: String) {
-        language = selected
-        english = runCatching { JSONObject(context.assets.open("languages/en.json").bufferedReader().use { it.readText() }).getJSONObject("strings") }.getOrDefault(JSONObject())
-        japanese = runCatching { JSONObject(context.assets.open("languages/ja.json").bufferedReader().use { it.readText() }).getJSONObject("strings") }.getOrDefault(JSONObject())
-    }
-    fun text(key: String, fallback: String): String = when (language) {
-        "en" -> english.optString(key, fallback)
-        "ja" -> japanese.optString(key, fallback)
-        else -> fallback
-    }
+    val language: String = "zh"
+    fun text(key: String, fallback: String): String = fallback
 }
 fun tr(key: String, fallback: String): String = I18n.text(key, fallback)

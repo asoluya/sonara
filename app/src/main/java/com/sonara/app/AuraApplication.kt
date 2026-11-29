@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
 import com.sonara.app.data.*
-import com.sonara.app.ui.I18n
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
@@ -29,7 +28,6 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
         auraMix = com.sonara.app.auramix.AuraMixSettings(this)
         history = LibraryHistory(this)
         kugou = KugouApi(this)
-        I18n.initialize(this, settings.value.language)
         com.sonara.app.download.MusicDownloads.resume(this)
         if (com.sonara.app.widget.WidgetUpdateCoordinator.hasActiveWidgets(this)) {
             com.sonara.app.widget.WidgetUpdateCoordinator.requestUpdate(this)

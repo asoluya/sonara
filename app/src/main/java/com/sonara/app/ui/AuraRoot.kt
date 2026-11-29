@@ -90,7 +90,6 @@ internal val paletteStyles = listOf(ThemePaletteStyle.TonalSpot, ThemePaletteSty
 @Composable
 fun AuraRoot(model: AuraViewModel) {
     val settings = model.settings.value
-    SideEffect { I18n.language = settings.language }
     ProvideAuraAppTheme(
         settings = settings,
         previewColor = model.settings.previewColor,

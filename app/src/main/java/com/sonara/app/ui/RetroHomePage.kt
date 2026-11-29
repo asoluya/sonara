@@ -102,7 +102,16 @@ fun HomePage(
                 )
             }
         }
-        SoftGlassHeaderTabs(tabs, tab) { tab = it }
+        // r7 crash fix: these tabs are composed inside AppPage's content, and
+        // AppPage records that content into the same backdrop it provides via
+        // LocalToolbarBackdrop. Letting the tabs sample it makes the recorded
+        // layer draw itself — a RenderNode cycle that stack-overflows
+        // RenderThread (SIGSEGV in prepareTreeImpl) on the Compose 1.13 stack.
+        // Behind the tabs is only the opaque page surface, so the component's
+        // solid-tint fallback (backdrop == null) is visually equivalent.
+        CompositionLocalProvider(LocalToolbarBackdrop provides null) {
+            SoftGlassHeaderTabs(tabs, tab) { tab = it }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val inner = PaddingValues(bottom = bottomPad)
             when (tab) {

@@ -122,7 +122,6 @@ data class Appearance(
     val customColor: Int = 0xFF7962D9.toInt(),
     val palette: Int = 0,
     val colorSpec: Int = 0,
-    val language: String = "zh",
     val homeContent: String = "local",
     val whitelist: Boolean = false,
     val durationFilter: Boolean = false,
@@ -239,7 +238,6 @@ class AuraSettings(context: Context) {
             color = prefs.getString("color", "system")!!,
             customColor = prefs.getInt("customColor", 0xFF7962D9.toInt()),
             palette = prefs.getInt("palette", 0), colorSpec = prefs.getInt("colorSpec", 0),
-            language = prefs.getString("language", "zh")!!,
             homeContent = normalizeHomeContent(prefs.getString("homeContent", null)),
             whitelist = prefs.getBoolean("whitelist", false),
             durationFilter = prefs.getBoolean("durationFilter", false),
@@ -295,7 +293,7 @@ class AuraSettings(context: Context) {
             .putBoolean("monet", v.colorExtractionMode == ColorExtractionMode.MONET)
             .putString("color", v.color)
             .putInt("customColor", v.customColor).putInt("palette", v.palette).putInt("colorSpec", v.colorSpec)
-            .putString("language", v.language).putBoolean("whitelist", v.whitelist)
+            .putBoolean("whitelist", v.whitelist)
             .putString("homeContent", v.homeContent)
             .putBoolean("durationFilter", v.durationFilter).putInt("minimumSeconds", v.minimumSeconds)
             .putStringSet("blacklist", v.blacklist)

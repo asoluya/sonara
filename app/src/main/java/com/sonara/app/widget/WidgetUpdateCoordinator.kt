@@ -96,7 +96,7 @@ internal object WidgetUpdateCoordinator {
             else -> isSystemDark
         }
         val advancedMaterial = !appearance.disableAdvancedMaterial
-        val lang = appearance.language
+        val lang = "zh"
         val useOklab = appearance.isOklabColor
         val paletteIndex = appearance.palette
 
@@ -684,7 +684,6 @@ internal object WidgetUpdateCoordinator {
                 legacyMonet = prefs.getBoolean("monet", false),
             ),
             palette = prefs.getInt("palette", 0),
-            language = prefs.getString("language", "zh") ?: "zh",
             disableAdvancedMaterial = prefs.getBoolean("disableAdvancedMaterial", false),
         )
     }
