@@ -341,7 +341,7 @@ internal fun BatchPlaylistPickerSheet(
     val cloudSongs = remember(songs) { songs.filter { it.cloud } }
     val isCloudMode = cloudSongs.isNotEmpty() && localSongs.isEmpty()
 
-    val expressive: PlayerExpressiveColors? = null
+    val expressive: com.sonara.app.ui.player.PlayerExpressiveColors? = null
     val sheetModifier = if (expressive != null) {
         val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         Modifier.clip(sheetShape).background(expressive.surfaceContainerLow, sheetShape)
