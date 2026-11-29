@@ -103,7 +103,8 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.work:work-runtime-ktx:2.11.0")
     implementation("com.mocharealm.accompanist:lyrics-core:0.4.7")
-    implementation("com.materialkolor:material-color-utilities:5.0.0")
+    // 必须与 miuix-ui 0.9.5-rc02 传递带入的版本一致（见下方 constraints 说明）。
+    implementation("com.materialkolor:material-color-utilities:6.0.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.31.0")
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc02")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-rc02")
@@ -129,6 +130,18 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    constraints {
+        // miuix-ui 0.9.5-rc02 在其 Gradle 模块元数据里仅以 runtime 方式带入
+        // material-color-utilities-android:6.0.0：它不进编译类路径，却会在运行时
+        // 类路径上按「取最高版本」顶掉 app 自己声明的版本。曾因此出现 app 按
+        // 5.0.0 编译、运行时却是 6.0.0，SchemeExpressive 构造签名对不上，
+        // 首启 NoSuchMethodError 闪退。这里把 android 变体严格钉死在与 app
+        // 编译版本相同的 6.0.0，任何一侧漂移都会在解析期报错而不是运行时崩。
+        implementation("com.materialkolor:material-color-utilities-android") {
+            version { strictly("6.0.0") }
+            because("app compiles against materialkolor 6.0.0; miuix-ui brings it runtime-only")
+        }
+    }
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

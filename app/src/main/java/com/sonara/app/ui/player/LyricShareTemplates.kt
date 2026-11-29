@@ -43,7 +43,6 @@ import com.sonara.app.playback.TokyoSceneLandmark
 import com.sonara.app.playback.TokyoSceneTime
 import com.sonara.app.ui.lyricThemeLabels
 import com.sonara.app.ui.tr
-import com.materialkolor.palettes.CorePalette
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
@@ -325,7 +324,7 @@ private data class PosterRenderProps(
     val title: String,
     val artist: String,
     val coverBitmap: ImageBitmap?,
-    val coverPalette: CorePalette,
+    val coverPalette: AuraCorePalette,
     val lines: List<LyricLine>,
     val showTranslation: Boolean,
     val showPronunciation: Boolean,
@@ -343,7 +342,7 @@ private data class PosterRenderProps(
 private const val SHARE_THEME_STATIC_PHASE = 2.4f
 
 @Composable
-private fun posterPalette(id: LyricShareTemplateId, palette: CorePalette, paperDarkMode: Boolean): PosterPalette {
+private fun posterPalette(id: LyricShareTemplateId, palette: AuraCorePalette, paperDarkMode: Boolean): PosterPalette {
     lyricThemeForShareTemplate(id)?.let { theme ->
         val spec = lyricThemeSpec(theme)
         return PosterPalette(
@@ -379,7 +378,7 @@ internal fun SharePosterCard(
     title: String,
     artist: String,
     coverBitmap: ImageBitmap?,
-    coverPalette: CorePalette,
+    coverPalette: AuraCorePalette,
     lines: List<LyricLine>,
     showTranslation: Boolean,
     showPronunciation: Boolean,
@@ -1064,7 +1063,7 @@ private fun NeonPulsePosterLayout(props: PosterRenderProps) {
 @Composable
 private fun CoverThumb(
     coverBitmap: ImageBitmap?,
-    coverPalette: CorePalette,
+    coverPalette: AuraCorePalette,
     modifier: Modifier,
     radius: Dp,
     borderColor: Color,
@@ -1153,7 +1152,7 @@ private fun LyricsColumn(props: PosterRenderProps, align: TextAlign) {
 private fun PosterBackgroundLayer(
     id: LyricShareTemplateId,
     coverBitmap: ImageBitmap?,
-    coverPalette: CorePalette,
+    coverPalette: AuraCorePalette,
     customBackground: ImageBitmap?,
     customBackgroundBlur: Float,
     roundedCorners: Boolean,
@@ -1368,7 +1367,7 @@ private fun PosterBackgroundLayer(
 internal fun ShareTemplateThumbnail(
     template: LyricShareTemplate,
     coverBitmap: ImageBitmap?,
-    coverPalette: CorePalette,
+    coverPalette: AuraCorePalette,
     tokyoSceneTime: TokyoSceneTime = TokyoSceneTime.FOLLOW_SYSTEM,
     tokyoSceneLandmark: TokyoSceneLandmark = TokyoSceneLandmark.CITY_WALK,
     tokyoWeather: PlayerWeather = PlayerWeather.NONE,

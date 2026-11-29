@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import com.sonara.app.playback.LyricTheme
 import com.sonara.app.playback.TokyoSceneLandmark
 import com.sonara.app.playback.TokyoSceneTime
-import com.materialkolor.palettes.CorePalette
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -436,7 +435,7 @@ internal fun PlayerLyricThemeBackdrop(
     theme: LyricTheme,
     blend: Float,
     phase: Float,
-    palette: CorePalette,
+    palette: AuraCorePalette,
     spatialTilt: Offset = Offset.Zero,
     tokyoSceneTime: TokyoSceneTime = TokyoSceneTime.FOLLOW_SYSTEM,
     tokyoSceneLandmark: TokyoSceneLandmark = TokyoSceneLandmark.CITY_WALK,
@@ -678,7 +677,7 @@ private fun DrawScope.drawAfterglowShore(
 private fun DrawScope.drawStreamingShadows(
     phase: Float,
     particles: List<BackdropParticle>,
-    palette: CorePalette,
+    palette: AuraCorePalette,
     hasShaderBase: Boolean,
 ) {
     val tintA = Color(palette.a1.tone(68))
@@ -1043,7 +1042,7 @@ private fun DrawScope.drawLimeSoda(
 private fun DrawScope.drawMonetGarden(
     phase: Float,
     particles: List<BackdropParticle>,
-    palette: CorePalette,
+    palette: AuraCorePalette,
     hasShaderBase: Boolean,
 ) {
     val lilyGreen = Color(0xFF69B58C)

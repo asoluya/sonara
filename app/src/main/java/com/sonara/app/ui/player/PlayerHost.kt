@@ -73,7 +73,6 @@ import com.kyant.backdrop.effects.blur as backdropBlur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
-import com.materialkolor.palettes.CorePalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -210,7 +209,7 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
     val lyricThemeActiveOnScreen = appearance.lyricTheme != com.sonara.app.playback.LyricTheme.BLUR && lyricsOpen && !queueOpen
     val effectivePlayerDark = appearance.resolveDarkTheme(dark) || lyricThemeActiveOnScreen
     val coverSeed = rememberPlayerArtworkColorSeed(song.artwork, useOklab = colorStyle.isOklab)
-    val coverPalette = remember(coverSeed) { CorePalette.of(coverSeed) }
+    val coverPalette = remember(coverSeed) { AuraCorePalette.of(coverSeed) }
     val oklabAmbient = remember(colorStyle, coverSeed, effectivePlayerDark) {
         if (colorStyle.isOklab) {
             OklabThemeEngine.generatePlayerAmbient(coverSeed, effectivePlayerDark, colorStyle.palette)
@@ -646,7 +645,7 @@ private fun FullPlayer(model: AuraViewModel, progress: Float, expansion: State<F
                        onSwipeRelease: (Float) -> Unit, onSwipeCancel: () -> Unit,
                        onClose: () -> Unit, onLyrics: () -> Unit, queueOpen: Boolean,
                        lyricsOpen: Boolean, queueBlend: Float, backdrop: Backdrop, menuTint: Color,
-                       coverPalette: com.materialkolor.palettes.CorePalette,
+                       coverPalette: AuraCorePalette,
                        onLyricMenuExpanded: (Boolean) -> Unit,
                        miuixBackdrop: top.yukonga.miuix.kmp.blur.Backdrop, onMore: () -> Unit,
                        spatialCoverRequested: Boolean,
@@ -997,7 +996,7 @@ private fun rememberFullPlayerMetrics(
     secondaryInk: Color,
     expressive: PlayerExpressiveColors?,
     oneUi: PlayerOneUiColors?,
-    coverPalette: com.materialkolor.palettes.CorePalette,
+    coverPalette: AuraCorePalette,
     sharedClick: () -> Unit,
 ): FullPlayerMetrics {
     val fullscreen = appearance.theme == PlayerTheme.FULLSCREEN
@@ -1352,7 +1351,7 @@ private fun FullPlayerArtworkLayer(
     m: FullPlayerMetrics,
     song: com.sonara.app.data.Song,
     appearance: NowPlayingConfig,
-    coverPalette: com.materialkolor.palettes.CorePalette,
+    coverPalette: AuraCorePalette,
     expressive: PlayerExpressiveColors?,
     oneUi: PlayerOneUiColors?,
     active: Boolean,
@@ -1544,7 +1543,7 @@ private fun FullPlayerCoverThemeStageLayer(
     model: AuraViewModel,
     song: com.sonara.app.data.Song,
     appearance: NowPlayingConfig,
-    coverPalette: com.materialkolor.palettes.CorePalette,
+    coverPalette: AuraCorePalette,
     expressive: PlayerExpressiveColors?,
     oneUi: PlayerOneUiColors?,
     backdrop: Backdrop,
@@ -1641,7 +1640,7 @@ private fun FullPlayerChromeAndLyricsLayer(
     model: AuraViewModel,
     song: com.sonara.app.data.Song,
     appearance: NowPlayingConfig,
-    coverPalette: com.materialkolor.palettes.CorePalette,
+    coverPalette: AuraCorePalette,
     expressive: PlayerExpressiveColors?,
     oneUi: PlayerOneUiColors?,
     backdrop: Backdrop,
@@ -2437,7 +2436,7 @@ internal fun PlayerProgressSection(
     model: AuraViewModel,
     song: com.sonara.app.data.Song,
     appearance: NowPlayingConfig,
-    coverPalette: com.materialkolor.palettes.CorePalette,
+    coverPalette: AuraCorePalette,
     expressive: PlayerExpressiveColors?,
     oneUi: PlayerOneUiColors?,
     backdrop: Backdrop,

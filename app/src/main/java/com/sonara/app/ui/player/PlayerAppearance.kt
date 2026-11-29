@@ -37,7 +37,6 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.size.Precision
 import coil3.toBitmap
-import com.materialkolor.palettes.CorePalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -83,7 +82,7 @@ private fun flowingCoverScale(width: Float, height: Float, maxTxFraction: Float,
 @Composable
 internal fun PlayerThemeBackground(
     artwork: String,
-    palette: CorePalette,
+    palette: AuraCorePalette,
     config: NowPlayingConfig,
     compactProgress: Float,
     animate: Boolean,
@@ -357,7 +356,7 @@ private fun AnimatedPlayerLyricBackdrop(
     config: NowPlayingConfig,
     blend: Float,
     animate: Boolean,
-    palette: CorePalette,
+    palette: AuraCorePalette,
     spatialTilt: Offset,
     modifier: Modifier,
 ) {

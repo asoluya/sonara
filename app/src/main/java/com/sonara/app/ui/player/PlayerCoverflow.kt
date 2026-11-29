@@ -65,7 +65,6 @@ import com.kyant.backdrop.effects.blur as backdropBlur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
-import com.materialkolor.palettes.CorePalette
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.material.EdgeStrokes
@@ -770,7 +769,7 @@ internal data class CoverThemeStageParams(
     val model: AuraViewModel,
     val song: Song,
     val appearance: NowPlayingConfig,
-    val coverPalette: CorePalette,
+    val coverPalette: AuraCorePalette,
     val expressive: PlayerExpressiveColors?,
     val oneUi: PlayerOneUiColors?,
     val backdrop: Backdrop,

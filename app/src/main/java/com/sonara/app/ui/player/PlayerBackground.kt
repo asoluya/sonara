@@ -29,7 +29,6 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.hct.Hct
-import com.materialkolor.palettes.CorePalette
 import com.materialkolor.quantize.QuantizerCelebi
 import com.materialkolor.scheme.SchemeExpressive
 import com.materialkolor.score.Score
@@ -253,9 +252,9 @@ internal fun rememberSmoothArtworkColorSeed(
 }
 
 @Composable
-internal fun rememberPlayerMonetPalette(artwork: String): CorePalette {
+internal fun rememberPlayerMonetPalette(artwork: String): AuraCorePalette {
     val seed = rememberPlayerArtworkSeed(artwork)
-    return remember(seed) { CorePalette.of(seed) }
+    return remember(seed) { AuraCorePalette.of(seed) }
 }
 
 @Immutable
@@ -472,7 +471,7 @@ private class AmbientAuroraShaderRenderer {
 
 @Composable
 internal fun PlayerAmbientBackground(
-    palette: CorePalette,
+    palette: AuraCorePalette,
     modifier: Modifier = Modifier,
     animate: Boolean = true,
     visible: Boolean = true,

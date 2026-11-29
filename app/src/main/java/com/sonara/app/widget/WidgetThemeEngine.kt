@@ -20,7 +20,7 @@ import com.sonara.app.ui.OklabThemeEngine
 import com.sonara.app.ui.toOneUiMonetTones
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.hct.Hct
-import com.materialkolor.palettes.CorePalette
+import com.sonara.app.ui.player.AuraCorePalette
 import com.materialkolor.quantize.QuantizerCelebi
 import com.materialkolor.scheme.SchemeExpressive
 import com.materialkolor.score.Score
@@ -84,7 +84,7 @@ internal object WidgetThemeEngine {
         useOklab: Boolean = false,
         paletteIndex: Int = 0,
     ): WidgetThemeColors {
-        val palette = CorePalette.of(seedArgb)
+        val palette = AuraCorePalette.of(seedArgb)
         val effectiveDark = config.resolveDarkTheme(appDark)
         val oklabScheme = if (useOklab) OklabThemeEngine.generateScheme(seedArgb, effectiveDark, paletteIndex) else null
         val oklabAmbient = if (useOklab) OklabThemeEngine.generatePlayerAmbient(seedArgb, effectiveDark, paletteIndex) else null
@@ -239,7 +239,7 @@ internal object WidgetThemeEngine {
         val h = heightPx.coerceAtLeast(32)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val palette = CorePalette.of(seedArgb)
+        val palette = AuraCorePalette.of(seedArgb)
 
         val isMaterial = config.theme == PlayerTheme.MATERIAL
         val isOne = config.theme == PlayerTheme.ONE
@@ -444,7 +444,7 @@ internal object WidgetThemeEngine {
         return out
     }
 
-    private fun drawAuroraBackground(canvas: Canvas, w: Int, h: Int, palette: CorePalette) {
+    private fun drawAuroraBackground(canvas: Canvas, w: Int, h: Int, palette: AuraCorePalette) {
         canvas.drawColor(palette.n1.tone(8))
         val orbRadius = max(w, h) * 0.85f
         drawRadialOrb(canvas, w * 0.22f, h * 0.25f, orbRadius, withAlpha(palette.a1.tone(70), 0.72f))

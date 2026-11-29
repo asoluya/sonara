@@ -87,7 +87,6 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.materialkolor.palettes.CorePalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -1170,7 +1169,7 @@ private fun SharePosterStep(
     title: String,
     artist: String,
     coverBitmap: ImageBitmap?,
-    coverPalette: CorePalette,
+    coverPalette: AuraCorePalette,
     lines: List<LyricLine>,
     templates: List<LyricShareTemplate>,
     activeTemplate: LyricShareTemplate,
