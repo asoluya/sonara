@@ -872,7 +872,7 @@ fun SpatialCoverPreviewPage(cacheKey: String, back: () -> Unit) {
 private fun SpatialLiquidGlassBackButton(backdrop: com.kyant.backdrop.Backdrop, onClick: () -> Unit) {
     val surface = MiuixTheme.colorScheme.surface
     val dark = surface.luminance() < 0.5f
-    val advancedMaterial = LocalAdvancedMaterialEnabled.current && top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported()
+    val advancedMaterial = LocalAdvancedMaterialEnabled.current && top.yukonga.miuix.kmp.material.isRuntimeShaderSupported()
     Box(
         modifier = Modifier
             .size(46.dp)

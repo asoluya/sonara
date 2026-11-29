@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -69,8 +68,7 @@ import com.kyant.backdrop.highlight.Highlight
 import com.materialkolor.palettes.CorePalette
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.LocalRuntimeShaderCache
-import top.yukonga.miuix.kmp.blur.highlight.Highlight as MiuixHighlight
+import top.yukonga.miuix.kmp.material.EdgeStrokes
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan
@@ -1156,10 +1154,8 @@ internal fun PlayerCoverflowStage(
     }
     val cornerRadius = (metrics.cardSize * 0.088f).coerceIn(16.dp, 26.dp)
     val cardShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
-    val shaderCache = LocalRuntimeShaderCache.current
-    val highlightPaint = remember { Paint() }
     val useMiuixHighlight = advancedMaterial && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    val miuixCenteredHighlight = remember { MiuixHighlight.Default.copy(width = 0.85.dp, alpha = 0.86f) }
+    val miuixCenteredStroke = remember { EdgeStrokes.Default.copy(width = 0.85.dp) }
 
     Box(modifier = modifier.fillMaxSize()) {
         PlayerQueueCounterBadge(
@@ -1369,7 +1365,7 @@ internal fun PlayerCoverflowStage(
                                     .matchParentSize()
                                     .drawWithContent {
                                         drawContent()
-                                        drawMiuixHighlight(miuixCenteredHighlight, cardShape, shaderCache, highlightPaint)
+                                        drawMiuixEdgeStroke(miuixCenteredStroke, cardShape, 0.86f)
                                     },
                             )
                         } else {

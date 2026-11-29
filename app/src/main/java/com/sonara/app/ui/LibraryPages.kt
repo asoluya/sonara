@@ -84,7 +84,7 @@ import com.kyant.shapes.RoundedCornerStyle
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
-import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.sonara.app.ui.navigation.appleMusicTabIcon
 import com.sonara.app.ui.player.LocalSongActions

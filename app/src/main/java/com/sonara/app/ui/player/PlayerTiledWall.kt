@@ -35,7 +35,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.RectangleShape
@@ -79,10 +78,9 @@ import com.materialkolor.palettes.CorePalette
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.LocalRuntimeShaderCache
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
-import top.yukonga.miuix.kmp.blur.highlight.Highlight as MiuixHighlight
 import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
+import top.yukonga.miuix.kmp.material.EdgeStrokes
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop as rememberMiuixLayerBackdrop
 import kotlin.math.abs
@@ -605,10 +603,8 @@ internal fun PlayerTiledStage(
     }
     val focusShadowAmbient = remember { Color.Black.copy(alpha = 0.24f) }
     val focusShadowSpot = remember { Color.Black.copy(alpha = 0.34f) }
-    val shaderCache = LocalRuntimeShaderCache.current
-    val highlightPaint = remember { Paint() }
     val useMiuixHighlight = advancedMaterial && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    val miuixHeroHighlight = remember { MiuixHighlight.Default.copy(width = 0.55.dp, alpha = 0.88f) }
+    val miuixHeroStroke = remember { EdgeStrokes.Default.copy(width = 0.55.dp) }
 
     Box(modifier = modifier.fillMaxSize()) {
         // 2D Interactive Edge-to-Edge Album Mosaic Wall (captured for MIUIX progressive blur behind controls)
@@ -874,7 +870,7 @@ internal fun PlayerTiledStage(
                                             drawRect(color = Color.Black, alpha = darkenAlpha)
                                         }
                                     } else if (drawPooledHighlight && useMiuixHighlight) {
-                                        drawMiuixHighlight(miuixHeroHighlight, tileShape, shaderCache, highlightPaint)
+                                        drawMiuixEdgeStroke(miuixHeroStroke, tileShape, 0.88f)
                                     }
                                 }
                                 .then(
@@ -968,7 +964,7 @@ internal fun PlayerTiledStage(
                             if (useMiuixHighlight) {
                                 Modifier.drawWithContent {
                                     drawContent()
-                                    drawMiuixHighlight(miuixHeroHighlight, tileShape, shaderCache, highlightPaint)
+                                    drawMiuixEdgeStroke(miuixHeroStroke, tileShape, 0.88f)
                                 }
                             } else {
                                 Modifier.border(width = 0.6.dp, color = Color.White.copy(alpha = 0.28f), shape = tileShape)

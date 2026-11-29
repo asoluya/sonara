@@ -44,7 +44,7 @@ internal fun Modifier.glassMenuSurface(backdrop: Backdrop?, shape: Shape): Modif
     val lensAmount = if (isOne) 4.dp else 28.dp
     val chromatic = !isOne
     val highlightAlpha = .70f
-    val advancedMaterial = LocalAdvancedMaterialEnabled.current && top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported()
+    val advancedMaterial = LocalAdvancedMaterialEnabled.current && top.yukonga.miuix.kmp.material.isRuntimeShaderSupported()
     if (!advancedMaterial) {
         val solidTint = tint.copy(alpha = 1f)
         return shadow(10.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = if (light) .16f else .35f), spotColor = Color.Black.copy(alpha = if (light) .16f else .35f))

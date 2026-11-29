@@ -44,7 +44,7 @@ internal fun InteractiveToolbarGlass(
             Offset(offset.x.coerceIn(0f, size.width), offset.y.coerceIn(0f, size.height))
         }
     }
-    val advancedMaterial = LocalAdvancedMaterialEnabled.current && top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported()
+    val advancedMaterial = LocalAdvancedMaterialEnabled.current && top.yukonga.miuix.kmp.material.isRuntimeShaderSupported()
     val surfaceModifier = if (backdrop == null || !advancedMaterial) {
         Modifier.background(tint.copy(alpha = if (!LocalAdvancedMaterialEnabled.current) 1f else tint.alpha), shape)
     } else {
