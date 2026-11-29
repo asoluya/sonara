@@ -793,7 +793,7 @@ private fun FullPlayer(model: AuraViewModel, progress: Float, expansion: State<F
             onTextHeightChange = { textHeight = it },
             queueBlend = queueBlend,
             onMore = onMore,
-            onOpenArtist = { model.openSongArtist(song); onOpenChange(false) },
+            onOpenArtist = { model.openSongArtist(song); onClose() },
             onLyricMenuExpanded = onLyricMenuExpanded,
         )
     }
