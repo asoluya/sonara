@@ -491,7 +491,8 @@ class KugouApi(
         (0 until list.length()).mapNotNull { i ->
             val o = list.optJSONObject(i) ?: return@mapNotNull null
             val id = o.optString("fmid", o.optString("fm_id", o.optString("id")))
-            val name = o.optString("name", o.optString("fm_name"))
+            // The live /fm/recommend payload names the field "fmname".
+            val name = o.optString("fmname", o.optString("name", o.optString("fm_name")))
             if (id.isBlank() || name.isBlank()) return@mapNotNull null
             val artwork = o.optString("imgurl", o.optString("img", o.optString("cover"))).replace("{size}", "480")
             KugouRadio(id, name, artwork, o.optString("desc", o.optString("description")))
@@ -502,9 +503,44 @@ class KugouApi(
     suspend fun fmSongs(radioId: String, size: Int = 20): List<Song> = withContext(Dispatchers.IO) {
         val json = requestBlocking("fm/songs", mapOf("fmid" to radioId, "size" to "$size"))
         val data = json.optJSONObject("data") ?: json
-        val list = data.optJSONArray("list") ?: data.optJSONArray("songs") ?: data.optJSONArray("info")
+        val rawList = data.optJSONArray("list") ?: data.optJSONArray("songs") ?: data.optJSONArray("info")
             ?: json.optJSONArray("data") ?: JSONArray()
+        // The live /fm/songs payload wraps the songs: data is an array of
+        // batch objects {fmid, …, songs: [...]}, not the songs themselves.
+        // Unwrap any element carrying a "songs" array; keep flat elements
+        // as-is for back-compat with the flat shape.
+        val list = JSONArray()
+        for (i in 0 until rawList.length()) {
+            val el = rawList.optJSONObject(i) ?: continue
+            val inner = el.optJSONArray("songs")
+            if (inner != null) {
+                for (j in 0 until inner.length()) inner.optJSONObject(j)?.let { list.put(splitMergedName(it)) }
+            } else {
+                list.put(splitMergedName(el))
+            }
+        }
         parseSongs(list).distinctBy { it.key }
+    }
+
+    /**
+     * Radio songs arrive as flat old-style items whose only title field is
+     * "name" in the merged "歌手 - 歌名" form, with no artist fields at all.
+     * Split it into songname/author_name so [parseSongs] picks up both (its
+     * own split fallback never fires because "name" is a primary title
+     * candidate). Objects already carrying a songname are returned untouched.
+     */
+    private fun splitMergedName(o: JSONObject): JSONObject {
+        if (o.optString("songname").isBlank() && o.optString("SongName").isBlank()) {
+            val name = o.optString("name")
+            val sep = name.indexOf(" - ")
+            if (sep > 0) {
+                o.put("songname", name.substring(sep + 3).trim())
+                if (o.optString("author_name").isBlank() && o.optString("SingerName").isBlank()) {
+                    o.put("author_name", name.substring(0, sep).trim())
+                }
+            }
+        }
+        return o
     }
 
     suspend fun recommendSongs(pageSize: Int = 30): List<Song> = withContext(Dispatchers.IO) {
@@ -826,7 +862,11 @@ class KugouApi(
     internal fun parseSongs(array: JSONArray): List<Song> = (0 until array.length()).mapNotNull { i ->
         val raw = array.optJSONObject(i) ?: return@mapNotNull null
         val o = flatten(raw)
-        val hash = o.str("hash", "FileHash", "Hash128", "SQFileHash", "HQFileHash", "sd_hash")
+        // kmr-shaped items (e.g. /rank/audio) carry no plain "hash": their
+        // audio_info only has the hash_128 / hash_320 / hash_flac family,
+        // which flatten() merges to the top level. hash_128 is the canonical
+        // playback identity (the usual 128k hash), so it heads this fallback.
+        val hash = o.str("hash", "FileHash", "Hash128", "SQFileHash", "HQFileHash", "sd_hash", "hash_128", "hash_320", "hash_flac")
         if (hash.isBlank()) return@mapNotNull null
         var title = o.str("songname", "SongName", "name", "ori_audio_name")
         var artist = singerNames(o)
@@ -846,7 +886,7 @@ class KugouApi(
         val album = o.str("album_name", "AlbumName", "albumname")
         val albumId = o.str("album_id", "AlbumID", "albumid").toLongOrNull() ?: 0L
         val artistId = o.str("artist_id", "SingerId", "singerid", "AuthorID").toLongOrNull() ?: 0L
-        val rawDuration = o.optLong("duration", o.optLong("Duration", o.optLong("timeLength", 0L)))
+        val rawDuration = o.optLong("duration", o.optLong("Duration", o.optLong("timeLength", o.optLong("duration_128", 0L))))
         val durationMs = when {
             rawDuration <= 0L -> 0L
             rawDuration < 20_000L -> rawDuration * 1000L

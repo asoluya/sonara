@@ -3,6 +3,8 @@
 // HomeFragment, abs_playlists, item_suggestions and HomeAdapter ported to MIUIX Compose.
 package com.sonara.app.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,10 +32,12 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sonara.app.AuraViewModel
@@ -59,12 +63,15 @@ import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Calendar
+import kotlin.math.roundToInt
 
 /**
  * Home shell (md3-style): a search bar opening the existing search overlay,
- * then four tabs — 推荐 / 排行榜 / 电台 / 本地. The previous home page content
- * lives on unchanged as the 本地 tab ([LocalHomePage]), which is also the
- * default tab.
+ * then three tabs — 推荐 / 排行榜 / 电台 — in Mibo's top-tab style (see
+ * [MiboStyleSegmentedTabs]); 推荐 is the default tab. The previous home page
+ * content lives on unchanged as [LocalHomePage]: it lost its tab entry in
+ * r8 (the bottom bar's 本地 tab opens the library song list instead) and is
+ * kept in place, currently without an entry point, pending a decision.
  */
 @Composable
 fun HomePage(
@@ -74,13 +81,19 @@ fun HomePage(
     immersiveTopPadding: Dp = 0.dp,
     onSearch: () -> Unit = {},
 ) {
-    var tab by rememberSaveable { mutableIntStateOf(3) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     val tabs = listOf(
         tr("home_tab_recommend", "推荐"),
         tr("home_tab_rank", "排行榜"),
         tr("home_tab_radio", "电台"),
-        tr("home_tab_local", "本地"),
     )
+    // Installed builds may have persisted the removed 本地 tab's index (3):
+    // clamp any out-of-range value to 推荐 and write it back once, so the
+    // stored state converges instead of re-clamping on every recomposition.
+    val activeTab = if (tab in tabs.indices) tab else 0
+    LaunchedEffect(activeTab) {
+        if (tab != activeTab) tab = activeTab
+    }
     val bottomPad = padding.calculateBottomPadding()
     Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
         SeamlessCard(
@@ -110,15 +123,122 @@ fun HomePage(
         // Behind the tabs is only the opaque page surface, so the component's
         // solid-tint fallback (backdrop == null) is visually equivalent.
         CompositionLocalProvider(LocalToolbarBackdrop provides null) {
-            SoftGlassHeaderTabs(tabs, tab) { tab = it }
+            HomeTopTabs(tabs, activeTab) { tab = it }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val inner = PaddingValues(bottom = bottomPad)
-            when (tab) {
-                0 -> HomeRecommendTab(model, inner)
+            when (activeTab) {
                 1 -> HomeRankTab(model, inner)
                 2 -> HomeRadioTab(model, inner)
-                else -> LocalHomePage(model, inner, requestPermission, immersiveTopPadding)
+                else -> HomeRecommendTab(model, inner)
+            }
+        }
+    }
+}
+
+/**
+ * Home top tabs. Keeps [SoftGlassHeaderTabs]' AppUiStyle dispatch — the
+ * MATERIAL and ONE styles keep their own segmented renderers — but the
+ * HYPER style (the default look, and the one the bottom bar follows) now
+ * renders in Mibo's top-tab style via [MiboStyleSegmentedTabs] instead of
+ * the glass pill. Tab state and click handling are unchanged.
+ */
+@Composable
+private fun HomeTopTabs(
+    tabs: List<String>,
+    selected: Int,
+    onSelected: (Int) -> Unit,
+) {
+    when (LocalAppUiStyle.current) {
+        AppUiStyle.MATERIAL -> {
+            MaterialExpressiveSegmentedTabs(tabs = tabs, selected = selected, onSelected = onSelected)
+            return
+        }
+        AppUiStyle.ONE -> {
+            OneUiSegmentedTabs(tabs = tabs, selected = selected, onSelected = onSelected)
+            return
+        }
+        AppUiStyle.HYPER -> Unit
+    }
+    MiboStyleSegmentedTabs(tabs, selected, onSelected)
+}
+
+/**
+ * Mibo-style segmented tabs: visual spec taken from Mibo's timeline top
+ * tabs (关注/推荐…), re-implemented with Sonara's own Miuix components —
+ * a content-width, fully rounded capsule (solid surfaceContainer fill,
+ * 5.dp inner padding, 45.dp total height) with equal-width segments sized
+ * for "4 characters + arrow" of label room (total width capped at
+ * screen width − 64.dp, shrinking evenly). The selection indicator is a
+ * sliding pill driven by a spring (dampingRatio 0.7, stiffness 380) that
+ * stretches with animation velocity (×0.12, capped at 0.6 segment widths),
+ * filled primary α0.15 and outlined 1.5.dp primary α0.55. Labels are
+ * 14.sp Medium; the selected label is primary, the rest onSurface.
+ *
+ * This composable never reads LocalToolbarBackdrop and samples no
+ * backdrop at all (solid fill only), so the r7 anti-cycle arrangement —
+ * the home call site providing a null backdrop — is preserved by
+ * construction: the tabs cannot record or sample themselves.
+ */
+@Composable
+private fun MiboStyleSegmentedTabs(
+    tabs: List<String>,
+    selected: Int,
+    onSelected: (Int) -> Unit,
+) {
+    val scheme = MiuixTheme.colorScheme
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(50)
+    val position = remember { Animatable(selected.toFloat()) }
+    LaunchedEffect(selected) {
+        position.animateTo(selected.toFloat(), spring(dampingRatio = 0.7f, stiffness = 380f))
+    }
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val wanted = with(density) { (14.sp * 4).toDp() } + 34.dp
+        val segment = minOf(wanted, (maxWidth - 64.dp) / tabs.size)
+        val segmentPx = with(density) { segment.toPx() }
+        Box(
+            Modifier
+                .clip(shape)
+                .background(scheme.surfaceContainer)
+                .padding(5.dp),
+        ) {
+            val pos = position.value.coerceIn(0f, (tabs.size - 1).toFloat())
+            val stretch = (position.velocity * 0.12f).coerceIn(-0.6f, 0.6f)
+            val start = pos + minOf(stretch, 0f)
+            val end = pos + 1f + maxOf(stretch, 0f)
+            Box(
+                Modifier
+                    .offset { IntOffset((start * segmentPx).roundToInt(), 0) }
+                    .width(segment * (end - start))
+                    .height(35.dp)
+                    .clip(shape)
+                    .background(scheme.primary.copy(alpha = 0.15f))
+                    .border(1.5.dp, scheme.primary.copy(alpha = 0.55f), shape),
+            )
+            Row {
+                tabs.forEachIndexed { index, label ->
+                    Box(
+                        Modifier
+                            .width(segment)
+                            .height(35.dp)
+                            .clip(shape)
+                            .clickable { onSelected(index) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label,
+                            color = if (index == selected) scheme.primary else scheme.onSurface,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
