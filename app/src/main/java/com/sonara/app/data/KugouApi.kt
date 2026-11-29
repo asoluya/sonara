@@ -560,9 +560,9 @@ class KugouApi(
      * True only on a business-ok response.
      */
     fun editBlacklistSongBlocking(song: Song, delete: Boolean): Boolean {
-        if (!hasSession() || song.hash.isBlank()) return false
+        if (!hasSession() || song.kugouHash().isBlank()) return false
         val values = linkedMapOf(
-            "hash" to song.hash.trim().lowercase(),
+            "hash" to song.kugouHash().trim().lowercase(),
             "name" to "${song.artist} - ${song.title}",
             "label" to "song",
         )

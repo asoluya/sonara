@@ -203,7 +203,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private var dislikeLoading = false
 
     fun isSongDisliked(song: Song): Boolean =
-        song.hash.isNotBlank() && song.hash.trim().lowercase() in kugouDislikedHashes
+        song.kugouHash().isNotBlank() && song.kugouHash().trim().lowercase() in kugouDislikedHashes
 
     /** Lazy whole-bucket load; safe to call on every menu open. */
     fun refreshDislikeState() {
@@ -221,8 +221,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleSongDislike(song: Song) {
-        if (!app.kugou.hasSession() || song.hash.isBlank()) return
-        val hash = song.hash.trim().lowercase()
+        if (!app.kugou.hasSession() || song.kugouHash().isBlank()) return
+        val hash = song.kugouHash().trim().lowercase()
         val delete = hash in kugouDislikedHashes
         viewModelScope.launch {
             // md3 marks only against a fully loaded bucket, so a stale

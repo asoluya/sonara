@@ -334,8 +334,8 @@ private fun CloudUploadPickerSheet(
                             }
                             AuraCheckbox(
                                 checked = song.key in selected,
-                                onCheckedChange = { checked ->
-                                    selected = if (checked) selected + song.key else selected - song.key
+                                onCheckedChange = {
+                                    selected = if (song.key in selected) selected - song.key else selected + song.key
                                 },
                             )
                         }
