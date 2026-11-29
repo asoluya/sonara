@@ -771,22 +771,6 @@ internal fun OklabColorScheme.toOneUiMonetTones(): MonetTones = MonetTones(
     segmentThumb = oneUiSegmentThumb.toArgb(),
 )
 
-internal fun OklabColorScheme.toPlayerOneUiColors(): PlayerOneUiColors = PlayerOneUiColors(
-    dark = dark,
-    background = oneUiBackground,
-    card = oneUiCard,
-    cardAlt = oneUiCardAlt,
-    text = oneUiText,
-    subText = oneUiSubText,
-    divider = oneUiDivider,
-    accent = oneUiAccent,
-    accentDeep = oneUiAccentDeep,
-    onAccent = oneUiOnAccent,
-    chip = oneUiChip,
-    onChip = oneUiOnChip,
-    track = oneUiTrack,
-)
-
 internal fun Colors.withOklabColors(s: OklabColorScheme): Colors = copy(
     primary = s.primary,
     onPrimary = s.onPrimary,

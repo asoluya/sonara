@@ -53,54 +53,6 @@ internal fun EditableSliderPreference(
         if (center == null) adjusted else normalizeSliderValue(adjusted, valueRange, steps)
     }
     when (LocalAppUiStyle.current) {
-        AppUiStyle.MATERIAL -> {
-            val scheme = rememberActiveExpressiveScheme()
-            val alpha = if (enabled) 1f else .38f
-            Column(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (!title.isNullOrBlank()) {
-                        Text(
-                            text = title,
-                            color = scheme.onSurface.copy(alpha = alpha),
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    if (!valueText.isNullOrBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(scheme.secondaryContainer.copy(alpha = alpha))
-                                .clickable(enabled = enabled) { showValueDialog = true }
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = valueText,
-                                color = scheme.onSecondaryContainer.copy(alpha = alpha),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
-                MaterialExpressiveSlider(
-                    value = sliderValue,
-                    onValueChange = { position -> onValueChange(mapSliderPosition(position)) },
-                    onValueChangeFinished = onValueChangeFinished,
-                    valueRange = if (center == null) valueRange else 0f..1f,
-                    steps = if (center == null) steps else 0,
-                    enabled = enabled,
-                )
-            }
-        }
         AppUiStyle.ONE -> {
             val palette = rememberActiveOneUiPalette()
             val alpha = if (enabled) 1f else .42f

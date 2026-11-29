@@ -37,9 +37,7 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
     val song = request.song
     val editTags = LocalOpenTagEditor.current
     val foreground = sheetForeground()
-    val expressive = if (LocalAppUiStyle.current == AppUiStyle.MATERIAL) {
-        LocalAuraExpressiveScheme.current?.toPlayerExpressiveColors()
-    } else null
+    val expressive: PlayerExpressiveColors? = null
     var artists by remember(song.key) { mutableStateOf(song.creditedArtists()) }
     var playlistOpen by remember(song.key) { mutableStateOf(false) }
     var playlistMounted by remember(song.key) { mutableStateOf(false) }

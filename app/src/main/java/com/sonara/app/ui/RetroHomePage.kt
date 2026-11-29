@@ -95,7 +95,7 @@ internal fun HomeTopTabs(
             OneUiSegmentedTabs(tabs = tabs, selected = selected, onSelected = onSelected)
             return
         }
-        AppUiStyle.MATERIAL, AppUiStyle.HYPER -> Unit
+        AppUiStyle.HYPER -> Unit
     }
     MiboStyleSegmentedTabs(tabs, selected, navigationStyle, onSelected)
 }

@@ -319,48 +319,6 @@ internal fun BatchDeleteConfirmDialog(
     }
 }
 
-
-@Composable
-private fun BatchQualityOptionRow(
-    title: String,
-    selected: Boolean,
-    enabled: Boolean,
-    expressive: com.sonara.app.ui.player.PlayerExpressiveColors?,
-    foreground: Color,
-    position: SheetItemPosition,
-    onClick: () -> Unit,
-) {
-    if (expressive != null || LocalAppUiStyle.current == AppUiStyle.ONE) {
-        SheetActionRow(
-            icon = MiuixIcons.Regular.Download,
-            title = title,
-            summary = if (selected) tr("current_default_quality", "当前默认音质") else null,
-            enabled = enabled,
-            expressive = expressive,
-            position = position,
-            onClick = onClick,
-        )
-    } else {
-        BasicComponent(
-            title = title,
-            summary = if (selected) tr("current_default_quality", "当前默认音质") else null,
-            titleColor = BasicComponentColors(foreground, foreground.copy(alpha = .35f)),
-            summaryColor = BasicComponentColors(foreground.copy(alpha = .68f), foreground.copy(alpha = .3f)),
-            startAction = {
-                Image(
-                    MiuixIcons.Regular.Download,
-                    null,
-                    Modifier.padding(end = 14.dp).size(22.dp),
-                    colorFilter = ColorFilter.tint(foreground),
-                )
-            },
-            insideMargin = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            enabled = enabled,
-            onClick = onClick,
-        )
-    }
-}
-
 @Composable
 internal fun BatchPlaylistPickerSheet(
     model: AuraViewModel,
@@ -383,9 +341,7 @@ internal fun BatchPlaylistPickerSheet(
     val cloudSongs = remember(songs) { songs.filter { it.cloud } }
     val isCloudMode = cloudSongs.isNotEmpty() && localSongs.isEmpty()
 
-    val expressive = if (LocalAppUiStyle.current == AppUiStyle.MATERIAL) {
-        LocalAuraExpressiveScheme.current?.toPlayerExpressiveColors()
-    } else null
+    val expressive: PlayerExpressiveColors? = null
     val sheetModifier = if (expressive != null) {
         val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         Modifier.clip(sheetShape).background(expressive.surfaceContainerLow, sheetShape)

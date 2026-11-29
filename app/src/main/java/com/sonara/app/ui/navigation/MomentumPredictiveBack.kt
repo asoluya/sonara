@@ -2,38 +2,24 @@
 // Copyright 2026 btm_m
 package com.sonara.app.ui.navigation
 
-import android.os.Build
-import android.view.RoundedCorner
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.min
 
@@ -46,79 +32,44 @@ private val momentumRecoverSpring = spring<Float>(
 @Stable
 internal class MomentumBackState {
     private val animProgress = Animatable(0f, visibilityThreshold = 0.0005f)
-    private val animVerticalOffset = Animatable(0f)
 
     val progress: Float
         get() = animProgress.value
     var gestureProgress by mutableFloatStateOf(0f)
         private set
-    val verticalOffsetPx: Float
-        get() = animVerticalOffset.value
     var isSwiping by mutableStateOf(false)
         private set
-    var swipeEdge by mutableIntStateOf(BackEventCompat.EDGE_LEFT)
-        private set
-    private var hasGestureEvent = false
-    private var firstTouchY: Float? = null
-    private var activeJob: Job? = null
-
-    // A button/key back can complete with an empty event flow. It must retain
-    // the default exit instead of reusing a previous gesture's edge.
-    val exitDirection: Int
-        get() = if (isSwiping && hasGestureEvent && swipeEdge == BackEventCompat.EDGE_LEFT) 1 else -1
-
-    internal fun stopAnimations() {
-        activeJob?.cancel()
-        activeJob = null
-    }
 
     internal suspend fun reset() {
-        stopAnimations()
         animProgress.snapTo(0f)
-        animVerticalOffset.snapTo(0f)
         gestureProgress = 0f
         isSwiping = false
-        hasGestureEvent = false
-        firstTouchY = null
     }
 
     internal fun begin() {
-        stopAnimations()
-        hasGestureEvent = false
-        firstTouchY = null
         isSwiping = true
     }
 
     internal suspend fun update(event: BackEventCompat, maxProgress: Float) {
-        hasGestureEvent = true
-        val baseY = firstTouchY ?: event.touchY
-        if (firstTouchY == null) firstTouchY = baseY
         val p = min(event.progress, maxProgress).coerceIn(0f, 1f)
         animProgress.snapTo(p)
-        animVerticalOffset.snapTo(event.touchY - baseY)
         gestureProgress = p
-        swipeEdge = event.swipeEdge
     }
 
-    internal fun commit(scope: CoroutineScope) {
-        stopAnimations()
-        activeJob = scope.launch {
-            animVerticalOffset.animateTo(0f, momentumRecoverSpring)
-        }
+    internal fun commit() {
+        // Nothing animates here: the gesture progress stays frozen at the
+        // release value, and the page's own fade-out (AuraShell) multiplies
+        // on top of the gesture alpha (see momentumBackFade), so the fade
+        // continues from exactly where the finger left it. reset() runs
+        // once the page has been removed from the stack.
     }
 
     internal suspend fun recoverAfterCancel() {
-        stopAnimations()
         try {
-            coroutineScope {
-                launch { animProgress.animateTo(0f, momentumRecoverSpring) }
-                launch { animVerticalOffset.animateTo(0f, momentumRecoverSpring) }
-            }
+            animProgress.animateTo(0f, momentumRecoverSpring)
         } finally {
             gestureProgress = 0f
             isSwiping = false
-            hasGestureEvent = false
-            firstTouchY = null
         }
     }
 }
@@ -132,7 +83,6 @@ internal fun rememberMomentumPredictiveBack(
 ): MomentumBackState {
     val state = remember { MomentumBackState() }
     val latestOnBack by rememberUpdatedState(onBack)
-    val scope = rememberCoroutineScope()
 
     PredictiveBackHandler(enabled = enabled) { events ->
         state.begin()
@@ -140,7 +90,7 @@ internal fun rememberMomentumPredictiveBack(
         try {
             events.collect { event -> state.update(event, maxProgress.coerceIn(0.1f, 1f)) }
             committed = true
-            state.commit(scope)
+            state.commit()
             latestOnBack()
         } catch (_: CancellationException) {
             withContext(NonCancellable) {
@@ -161,48 +111,14 @@ internal fun rememberMomentumPredictiveBack(
     return state
 }
 
-@Composable
-private fun rememberDeviceCornerRadius(): Dp {
-    val view = LocalView.current
-    val density = LocalDensity.current
-    var radius by remember { mutableStateOf(28.dp) }
-    LaunchedEffect(view) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            var insets = view.rootWindowInsets
-            if (insets == null) {
-                delay(100)
-                insets = view.rootWindowInsets
-            }
-            val pixels = insets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
-            if (pixels > 0) radius = with(density) { pixels.toDp() }
-        }
-    }
-    return radius
-}
-
-@Composable
-internal fun Modifier.momentumBackTransform(state: MomentumBackState): Modifier {
-    val deviceCorner = rememberDeviceCornerRadius()
-    // Gesture state is read in the draw phase: per-frame swipe updates invalidate
-    // only this layer, not the page composition (which would re-record the page
-    // backdrop that feeds the glass chrome on every gesture frame).
+internal fun Modifier.momentumBackFade(state: MomentumBackState): Modifier {
+    // Gesture state is read in the draw phase: per-frame swipe updates
+    // invalidate only this layer, not the page composition (which would
+    // re-record the page backdrop that feeds the glass chrome on every
+    // gesture frame). r15: the gesture drives alpha only — drag further,
+    // fade further; no displacement, scale, rotation or corner growth
+    // follows the finger any more.
     return graphicsLayer {
-        val progress = if (state.isSwiping) state.progress.coerceIn(0f, 1f) else 0f
-        val direction = if (state.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
-        val scale = 1f - progress * 0.12f
-        val maxFollowY = 80.dp.toPx().coerceAtLeast(1f)
-        val clampedFollowY = state.verticalOffsetPx.coerceIn(-maxFollowY, maxFollowY)
-        val followNormY = (clampedFollowY / maxFollowY).coerceIn(-1f, 1f)
-        transformOrigin = TransformOrigin.Center
-        scaleX = scale
-        scaleY = scale
-        translationX = direction * progress * 44.dp.toPx()
-        translationY = progress * 8.dp.toPx() + clampedFollowY * 0.45f
-        rotationX = -followNormY * 4.5f * (0.35f + 0.65f * progress)
-        rotationY = direction * progress * 7.5f
-        rotationZ = direction * progress * 1.4f + followNormY * direction * 0.8f
-        cameraDistance = 22f
-        shape = RoundedCornerShape(deviceCorner * progress)
-        clip = true
+        alpha = if (state.isSwiping) 1f - state.progress.coerceIn(0f, 1f) else 1f
     }
 }

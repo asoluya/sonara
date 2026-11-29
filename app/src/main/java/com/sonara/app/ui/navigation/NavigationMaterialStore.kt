@@ -43,7 +43,6 @@ internal object NavigationMaterialCodec {
                 dispersion = if (!item.has("dispersion") || item.isNull("dispersion")) defaults.dispersion
                     else item.optBoolean("dispersion", defaults.dispersion ?: false),
                 selectionOpacity = item.optInt("selectionOpacity", defaults.selectionOpacity),
-                pressBoost = item.optInt("pressBoost", defaults.pressBoost),
             ).normalized()
         }
     }
@@ -56,7 +55,7 @@ internal object NavigationMaterialCodec {
                 put("refraction", material.refraction); put("thickness", material.thickness)
                 put("highlight", material.highlight)
                 put("dispersion", material.dispersion ?: JSONObject.NULL)
-                put("selectionOpacity", material.selectionOpacity); put("pressBoost", material.pressBoost)
+                put("selectionOpacity", material.selectionOpacity)
             })
         }
     }.toString()

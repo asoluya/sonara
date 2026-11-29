@@ -208,18 +208,15 @@ fun WindowDialog(
             WindowInsets.displayCutout.asPaddingValues().calculateTopPadding(),
         )
         val uiStyle = LocalAppUiStyle.current
-        val materialUi = uiStyle == AppUiStyle.MATERIAL
         val oneUi = uiStyle == AppUiStyle.ONE
-        val expressiveScheme = if (materialUi) rememberActiveExpressiveScheme() else null
         val onePalette = if (oneUi) rememberActiveOneUiPalette() else null
         val dialogShape = RoundedCornerShape(
             when {
                 oneUi -> 26.dp
-                materialUi -> 28.dp
                 else -> 40.dp
             }
         )
-        val contentAlignment = if (isLargeScreen || materialUi) Alignment.Center else Alignment.BottomCenter
+        val contentAlignment = if (isLargeScreen) Alignment.Center else Alignment.BottomCenter
         val imeBottomSafetyOffsetPx = if (imeInsets.getBottom(density) > 0) {
             with(density) {
                 (windowInfo.containerDpSize.height * imeBottomSafetyFraction.coerceIn(0f, 1f)).toPx()
@@ -230,14 +227,14 @@ fun WindowDialog(
         val contentModifier = modifier
             .widthIn(max = DialogDefaults.MaxWidth)
             .heightIn(
-                max = if (isLargeScreen || materialUi) windowInfo.containerDpSize.height * (2f / 3f)
+                max = if (isLargeScreen) windowInfo.containerDpSize.height * (2f / 3f)
                 else androidx.compose.ui.unit.Dp.Unspecified,
             )
             .onGloballyPositioned { dialogHeightPx.intValue = it.size.height }
             .graphicsLayer {
                 val progress = animationProgress.value
-                if (isLargeScreen || materialUi) {
-                    val scale = (if (materialUi) 0.90f else 0.8f) + (if (materialUi) 0.10f else 0.2f) * progress
+                if (isLargeScreen) {
+                    val scale = 0.8f + 0.2f * progress
                     scaleX = scale
                     scaleY = scale
                     alpha = progress
@@ -259,12 +256,7 @@ fun WindowDialog(
             }
             .pointerInput(Unit) { detectTapGestures { /* Consume taps inside the dialog. */ } }
             .then(
-                if (materialUi && expressiveScheme != null) {
-                    Modifier
-                        .shadow(16.dp, dialogShape, clip = false)
-                        .clip(dialogShape)
-                        .background(expressiveScheme.surfaceContainerHigh, dialogShape)
-                } else if (oneUi && onePalette != null) {
+                if (oneUi && onePalette != null) {
                     Modifier
                         .shadow(14.dp, dialogShape, clip = false)
                         .clip(dialogShape)
@@ -353,18 +345,6 @@ fun GlassDialogButton(
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
     when (LocalAppUiStyle.current) {
-        AppUiStyle.MATERIAL -> {
-            val isPrimary = colors == ButtonDefaults.buttonColorsPrimary()
-            MaterialExpressiveButton(
-                onClick = onClick,
-                modifier = modifier,
-                enabled = enabled,
-                primary = isPrimary,
-                colors = if (isPrimary || colors == ButtonDefaults.buttonColors()) null else colors,
-                content = content,
-            )
-            return
-        }
         AppUiStyle.ONE -> {
             val isPrimary = colors == ButtonDefaults.buttonColorsPrimary()
             OneUiButton(

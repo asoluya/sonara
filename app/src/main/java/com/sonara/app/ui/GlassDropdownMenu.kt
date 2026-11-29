@@ -145,39 +145,6 @@ fun GlassDropdownPreference(
     )
 }
 
-@Composable
-fun GlassMultiSelectDropdownPreference(
-    title: String,
-    items: List<String>,
-    selectedIndices: Set<Int>,
-    summaryText: String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    backdrop: Backdrop? = null,
-    showValueOnEnd: Boolean = false,
-    onToggleIndex: (Int) -> Unit,
-) {
-    GlassDropdownMenu(
-        entry = DropdownEntry(
-            items = items.mapIndexed { index, text ->
-                DropdownItem(
-                    text = text,
-                    selected = index in selectedIndices,
-                    enabled = true,
-                    onClick = { onToggleIndex(index) },
-                )
-            },
-        ),
-        title = title,
-        modifier = modifier,
-        enabled = enabled,
-        backdrop = backdrop,
-        showValueOnEnd = showValueOnEnd,
-        dismissOnItemClick = false,
-        summaryOverride = summaryText,
-    )
-}
-
 private val MaterialExpandMoreIcon: ImageVector by lazy {
     ImageVector.Builder("M3ExpandMore", 24.dp, 24.dp, 24f, 24f).apply {
         path(fill = SolidColor(Color.Black)) {
@@ -213,48 +180,6 @@ fun GlassDropdownMenu(
 
     Box(modifier) {
         when (uiStyle) {
-            AppUiStyle.MATERIAL -> {
-                val scheme = rememberActiveExpressiveScheme()
-                val alpha = if (available) 1f else .38f
-                val chevronRotation by animateFloatAsState(
-                    targetValue = if (expanded.value) 180f else 0f,
-                    animationSpec = m3ExpressiveSpatialSpring(),
-                    label = "m3eDropdownChevron",
-                )
-                MaterialExpressivePreferenceRow(
-                    title = title,
-                    summary = selectedSummary.takeUnless { showValueOnEnd },
-                    enabled = available,
-                    onClick = { if (available) expanded.value = !expanded.value },
-                    trailing = {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(scheme.secondaryContainer.copy(alpha = alpha))
-                                .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (selectedSummary != null) {
-                                Text(
-                                    text = selectedSummary,
-                                    color = scheme.onSecondaryContainer.copy(alpha = alpha),
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Spacer(Modifier.width(4.dp))
-                            }
-                            Image(
-                                imageVector = MaterialExpandMoreIcon,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .graphicsLayer { rotationZ = chevronRotation },
-                                colorFilter = ColorFilter.tint(scheme.onSecondaryContainer.copy(alpha = alpha)),
-                            )
-                        }
-                    },
-                )
-            }
             AppUiStyle.ONE -> {
                 val palette = rememberActiveOneUiPalette()
                 val alpha = if (available) 1f else .42f
@@ -591,31 +516,6 @@ private fun GlassPopupSurface(
     content: @Composable () -> Unit,
 ) {
     val uiStyle = LocalAppUiStyle.current
-    if (uiStyle == AppUiStyle.MATERIAL) {
-        val scheme = rememberActiveExpressiveScheme()
-        val m3Shape = RoundedCornerShape(24.dp)
-        val container = if (scheme.dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLow
-        Box(Modifier.onGloballyPositioned { onSizeChanged(it.size) }.padding(GlassMenuShadowPadding)) {
-            Box(
-                Modifier
-                    .sizeIn(minWidth = 200.dp)
-                    .graphicsLayer {
-                        val scale = .88f + .12f * fraction
-                        scaleX = scale
-                        scaleY = scale
-                        this.alpha = alpha
-                        transformOrigin = TransformOrigin(.5f, 0f)
-                    }
-                    .shadow(12.dp, m3Shape, clip = false)
-                    .clip(m3Shape)
-                    .background(container, m3Shape)
-                    .border(BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = if (scheme.dark) .28f else .18f)), m3Shape),
-            ) {
-                content()
-            }
-        }
-        return
-    }
     val surface = MiuixTheme.colorScheme.surfaceContainer
     val isLightTheme = surface.luminance() > .5f
     val tint = (if (isLightTheme) Color(0xFFF8F8F8) else surface).copy(alpha = .80f)
@@ -664,76 +564,6 @@ private fun GlassDropdownEntries(
     colors: DropdownColors,
     onItemClick: (Int, Int) -> Unit,
 ) {
-    if (LocalAppUiStyle.current == AppUiStyle.MATERIAL) {
-        val scheme = rememberActiveExpressiveScheme()
-        val itemSurface = if (scheme.dark) scheme.surfaceContainerHighest else scheme.surfaceContainer
-        ListPopupColumn {
-            entries.forEachIndexed { entryIndex, entry ->
-                entry.items.forEachIndexed { itemIndex, item ->
-                    val enabled = entry.enabled && item.enabled
-                    val selected = item.selected
-                    val isFirst = itemIndex == 0
-                    val isLast = itemIndex == entry.items.lastIndex
-                    val outerTop = if (isFirst && entryIndex == 0) 6.dp else 1.5.dp
-                    val outerBottom = if (isLast && entryIndex == entries.lastIndex) 6.dp else 1.5.dp
-                    val itemShape = when {
-                        isFirst && isLast -> RoundedCornerShape(18.dp)
-                        isFirst -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
-                        isLast -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
-                        else -> RoundedCornerShape(6.dp)
-                    }
-                    val rowBg = if (selected) scheme.secondaryContainer else itemSurface
-                    val rowFg = when {
-                        !enabled -> scheme.onSurface.copy(alpha = .38f)
-                        selected -> scheme.onSecondaryContainer
-                        else -> scheme.onSurface
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 6.dp, end = 6.dp, top = outerTop, bottom = outerBottom)
-                            .defaultMinSize(minHeight = 46.dp)
-                            .clip(itemShape)
-                            .background(rowBg)
-                            .clickable(enabled = enabled) { onItemClick(entryIndex, itemIndex) }
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        item.icon?.let { iconContent ->
-                            iconContent(Modifier.padding(end = 10.dp))
-                        }
-                        Text(
-                            text = item.text,
-                            color = rowFg,
-                            fontSize = 14.5.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (selected) {
-                            Spacer(Modifier.width(12.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(scheme.primary),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Canvas(Modifier.size(12.dp)) {
-                                    val stroke = 2.dp.toPx()
-                                    drawLine(scheme.onPrimary, Offset(size.width * .18f, size.height * .52f), Offset(size.width * .42f, size.height * .76f), strokeWidth = stroke, cap = StrokeCap.Round)
-                                    drawLine(scheme.onPrimary, Offset(size.width * .42f, size.height * .76f), Offset(size.width * .84f, size.height * .26f), strokeWidth = stroke, cap = StrokeCap.Round)
-                                }
-                            }
-                        }
-                    }
-                }
-                if (entryIndex != entries.lastIndex) {
-                    Spacer(Modifier.padding(vertical = 3.dp))
-                }
-            }
-        }
-        return
-    }
     ListPopupColumn {
         entries.forEachIndexed { entryIndex, entry ->
             entry.items.forEachIndexed { itemIndex, item ->

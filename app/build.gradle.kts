@@ -94,7 +94,6 @@ android {
 }
 dependencies {
     implementation("com.github.Adonai:jaudiotagger:2.3.15")
-    implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.work:work-runtime-ktx:2.11.0")
     implementation("com.mocharealm.accompanist:lyrics-core:0.4.7")
     // 必须与 miuix-ui 0.9.5-rc02 传递带入的版本一致（见下方 constraints 说明）。
@@ -121,8 +120,6 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
     constraints {
         // miuix-ui 0.9.5-rc02 在其 Gradle 模块元数据里仅以 runtime 方式带入
         // material-color-utilities-android:6.0.0：它不进编译类路径，却会在运行时
@@ -137,5 +134,4 @@ dependencies {
     }
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

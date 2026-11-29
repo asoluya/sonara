@@ -33,9 +33,7 @@ import java.util.Locale
 internal fun PlayerActionsSheet(model: AuraViewModel, show: Boolean, menuBackdrop: com.kyant.backdrop.Backdrop,
                                 dismiss: () -> Unit, openPage: (String) -> Unit, closePlayer: () -> Unit,
                                 onBusy: (Boolean) -> Unit, expressive: PlayerExpressiveColors? = null) {
-    val effectiveExpressive = expressive ?: if (LocalAppUiStyle.current == AppUiStyle.MATERIAL) {
-        LocalAuraExpressiveScheme.current?.toPlayerExpressiveColors()
-    } else null
+    val effectiveExpressive = expressive
     val song = model.current ?: return
     // Both menus include the actual stream when the catalogue has not arrived yet.
     val levels = model.qualityDetails.ifEmpty { streamQuality(model.streamInfo)?.let(::listOf).orEmpty() }

@@ -7,8 +7,6 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal val homeContentSources = listOf("local")
-
 /** The home tab only has local content now that the NetEase/QQ home pages are gone. */
 internal fun normalizeHomeContent(value: String?) = "local"
 

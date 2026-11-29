@@ -6,9 +6,6 @@ enum class NavigationStyle(val preferenceValue: String, val displayName: String)
     HYPER_OS_FLOATING("hyper_os_floating", "HyperOS 悬浮导航栏");
 
     companion object {
-        const val PREFERENCE_KEY = "nav_style"
-        const val DEFAULT_VALUE = "hyper_os_floating"
-
         @JvmStatic
         fun fromPreference(value: String?): NavigationStyle =
             entries.firstOrNull { it.preferenceValue == value } ?: HYPER_OS_FLOATING

@@ -23,13 +23,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun Modifier.glassMenuSurface(backdrop: Backdrop?, shape: Shape): Modifier {
     val uiStyle = LocalAppUiStyle.current
-    if (uiStyle == AppUiStyle.MATERIAL) {
-        val scheme = rememberActiveExpressiveScheme()
-        val container = if (scheme.dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLow
-        return shadow(12.dp, shape, clip = false)
-            .background(container, shape)
-            .border(BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = if (scheme.dark) .28f else .18f)), shape)
-    }
     val isOne = uiStyle == AppUiStyle.ONE
     val onePalette = if (isOne) rememberActiveOneUiPalette() else null
     val surface = MiuixTheme.colorScheme.surfaceContainer

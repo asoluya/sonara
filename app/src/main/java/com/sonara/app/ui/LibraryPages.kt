@@ -322,65 +322,6 @@ fun SongRow(
             }
             return
         }
-        AppUiStyle.MATERIAL -> {
-            val scheme = rememberActiveExpressiveScheme()
-            val targetBg = when {
-                selectionMode && selected -> scheme.primaryContainer.copy(alpha = 0.52f)
-                isCurrent -> scheme.secondaryContainer
-                else -> Color.Transparent
-            }
-            val rowBg by animateColorAsState(targetBg, SonaraMotion.colorTween(180), label = "materialRowBg")
-            val titleColor = if (isCurrent) scheme.onSecondaryContainer else scheme.onSurface
-            val subColor = if (isCurrent) scheme.onSecondaryContainer.copy(alpha = 0.78f) else scheme.onSurfaceVariant
-            val vipTint = if (isCurrent) scheme.onSecondaryContainer else scheme.primary
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = outerVerticalPadding)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(rowBg)
-                    .then(rowInteractionModifier)
-                    .padding(vertical = 6.dp, horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SelectionLeading()
-                Artwork(song.artwork, Modifier.size(artworkSize), cornerRadius = ListArtworkCornerRadius)
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(
-                        song.title.ifBlank { tr("unknown_title", "未命名歌曲") },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontSize = 15.5.sp,
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                        color = titleColor,
-                    )
-                    Row(
-                        modifier = Modifier.padding(top = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        if (showVip) SongVipBadge(vipTint)
-                        Text(
-                            "${song.artist} · ${song.album}",
-                            fontSize = 13.sp,
-                            color = subColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(durationText(song.duration), fontSize = 12.sp, color = subColor)
-                    TrailingActions(
-                        buttonSize = 40.dp,
-                        iconSize = 20.dp,
-                        moreTint = if (isCurrent) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-                        dragTint = scheme.onSurfaceVariant,
-                    )
-                }
-            }
-            return
-        }
         AppUiStyle.HYPER -> Unit
     }
     val hyperTargetBg = if (selectionMode && selected) {
@@ -426,9 +367,6 @@ fun SongRow(
         }
     }
 }
-
-@Composable
-fun SectionTitle(title: String) { Text(title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold) }
 
 private fun LazyListScope.songRows(
     tracks: List<Song>,
@@ -559,38 +497,6 @@ fun SongsPage(
                             Text(
                                 text = label,
                                 color = Color(palette.accentDeep),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            } else if (LocalAppUiStyle.current == AppUiStyle.MATERIAL) {
-                val scheme = rememberActiveExpressiveScheme()
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val items = listOf(
-                        tr("albums", "专辑") to 0,
-                        tr("artists", "艺术家") to 1,
-                        tr("playback_lists", "播放列表") to 2,
-                    )
-                    items.forEach { (label, target) ->
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(scheme.secondaryContainer)
-                                .clickable { onOpenSecondary(target) }
-                                .padding(horizontal = 10.dp, vertical = 14.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                color = scheme.onSecondaryContainer,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -763,84 +669,6 @@ internal fun PlaylistHeaderSearchBar(
             }
             if (expanded || query.isNotEmpty()) {
                 OneUiButton(
-                    onClick = {
-                        focusManager.clearFocus()
-                        onQueryChange("")
-                        onExpandedChange(false)
-                    },
-                ) {
-                    Text(tr("cancel", "取消"), fontSize = 13.5.sp)
-                }
-            }
-        }
-        return
-    }
-    if (LocalAppUiStyle.current == AppUiStyle.MATERIAL) {
-        val scheme = rememberActiveExpressiveScheme()
-        val focusManager = LocalFocusManager.current
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = LocalAuraLayout.current.pageMargin)
-                .padding(top = 4.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .clip(CircleShape)
-                    .background(scheme.surfaceContainerHigh, CircleShape)
-                    .clickable { if (!expanded) onExpandedChange(true) }
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    MiuixIcons.Regular.Search,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = scheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.width(12.dp))
-                BasicTextField(
-                    value = query,
-                    onValueChange = {
-                        if (!expanded) onExpandedChange(true)
-                        onQueryChange(it)
-                    },
-                    singleLine = true,
-                    textStyle = MiuixTheme.textStyles.body1.copy(color = scheme.onSurface),
-                    cursorBrush = SolidColor(scheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        focusManager.clearFocus()
-                        onSearch()
-                    }),
-                    modifier = Modifier.weight(1f),
-                    decorationBox = { inner ->
-                        Box(contentAlignment = Alignment.CenterStart) {
-                            if (query.isEmpty()) {
-                                Text(
-                                    placeholder,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MiuixTheme.textStyles.body1,
-                                    color = scheme.onSurfaceVariant,
-                                )
-                            }
-                            inner()
-                        }
-                    },
-                )
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(32.dp)) {
-                        Icon(MiuixIcons.Regular.Close, tr("clear", "清空"), Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-                    }
-                }
-            }
-            if (expanded || query.isNotEmpty()) {
-                MaterialExpressiveButton(
                     onClick = {
                         focusManager.clearFocus()
                         onQueryChange("")
@@ -1713,7 +1541,6 @@ internal fun CollectionPage(
             val slotWidthDp = with(density) { activeSlotWidthPx.toDp() }
             val rowCorner = when (LocalAppUiStyle.current) {
                 AppUiStyle.ONE -> 16.dp
-                AppUiStyle.MATERIAL -> 18.dp
                 AppUiStyle.HYPER -> 12.dp
             }
             val rowShape = RoundedCornerShape(rowCorner)

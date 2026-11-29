@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,6 +67,19 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 @Composable
 internal fun SearchPage(model: AuraViewModel, padding: PaddingValues, open: (String) -> Unit) {
+    // r15: the search capsule sits in DetailPage's title row, and its text
+    // field's focus belongs to the window-level focus manager — the query
+    // itself is ViewModel state that deliberately survives the page. The
+    // pop path (dismissPage -> composition disposal) never cleared that
+    // focus, so the input session (cursor + keyboard) outlived the page
+    // and was still attached when search was re-opened. Clear it at this
+    // page's own dispose point: leaving search drops the focus and hides
+    // the keyboard; a fresh entry starts unfocused, with no pre-placed
+    // cursor.
+    val focusManager = LocalFocusManager.current
+    DisposableEffect(Unit) {
+        onDispose { focusManager.clearFocus() }
+    }
     if (model.searchQuery.isBlank()) {
         SearchDiscoveryPage(model, padding, open)
         return

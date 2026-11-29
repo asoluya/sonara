@@ -687,40 +687,6 @@ internal fun OneUiButton(
     )
 }
 
-@Composable
-internal fun OneUiIconButton(
-    icon: ImageVector,
-    description: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    tonal: Boolean = true,
-    tint: Color? = null,
-) {
-    val palette = rememberActiveOneUiPalette()
-    val container = if (tonal) Color(palette.cardAlt) else Color.Transparent
-    val iconColor = tint ?: Color(palette.text)
-    Box(
-        modifier = modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(container, CircleShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = LocalIndication.current,
-                role = Role.Button,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            imageVector = icon,
-            contentDescription = description,
-            modifier = Modifier.size(21.dp),
-            colorFilter = ColorFilter.tint(iconColor),
-        )
-    }
-}
-
 /**
  * One UI 9 分段切换器：胶囊轨道 (`segmentTrack`) + 轻阴影浮起选中块 (`segmentThumb`)。
  */

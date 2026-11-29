@@ -7,15 +7,6 @@ import kotlinx.coroutines.Job
 /** A cloud request failure; [status] is the provider status (or HTTP code) when known. */
 class CloudApiException(val status: Int, message: String) : IOException(message)
 
-/** Runs one independent cloud section, mapping any failure to null so sibling sections still load. */
-internal suspend fun <T> cloudSection(fetch: suspend () -> T): T? = try {
-    fetch()
-} catch (e: kotlinx.coroutines.CancellationException) {
-    throw e
-} catch (_: Exception) {
-    null
-}
-
 data class CloudPage<T>(val items: List<T>, val nextOffset: Int, val hasMore: Boolean, val total: Int? = null)
 
 /** Shared by the visible collection and its playback queue, including after the page is closed. */
@@ -55,7 +46,6 @@ data class CatalogInfo(val artistId: Long = 0, val artist: String = "", val publ
                        val company: String = "", val description: String = "", val albums: List<CatalogAlbum> = emptyList(),
                        val artistAliases: List<String> = emptyList(), val artistIdentity: String = "",
                        val artistSongCount: Int = 0, val artistAlbumCount: Int = 0)
-data class CloudCatalogPage(val title: String, val artwork: String, val page: CloudPage<Song>, val info: CatalogInfo? = null)
 
 /** Each detail route retains its own content and scroll composition while another route covers it. */
 class CollectionDestination(val id: Long, initial: MusicCollection, initialCloud: CloudPlaylistContent?) {

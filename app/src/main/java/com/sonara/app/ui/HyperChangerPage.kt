@@ -239,35 +239,16 @@ internal fun toolbarGlassHighlight(progress: Float = 0f): Highlight {
     )
 }
 
-private val MaterialArrowBackIcon: ImageVector by lazy {
-    ImageVector.Builder("M3ArrowBack", 24.dp, 24.dp, 24f, 24f).apply {
-        path(fill = SolidColor(ComposeColor.Black)) {
-            moveTo(20f, 11f)
-            horizontalLineTo(7.83f)
-            lineToRelative(5.59f, -5.59f)
-            lineTo(12f, 4f)
-            lineToRelative(-8f, 8f)
-            lineToRelative(8f, 8f)
-            lineToRelative(1.41f, -1.41f)
-            lineTo(7.83f, 13f)
-            horizontalLineTo(20f)
-            verticalLineToRelative(-2f)
-            close()
-        }
-    }.build()
-}
-
 @Composable
 private fun GlassBackButton(backdrop: LayerBackdrop, collapsedFraction: Float, onClick: () -> Unit) {
-    val useArrowBack = LocalAppUiStyle.current == AppUiStyle.MATERIAL
     GlassToolbarIconButton(
-        icon = if (useArrowBack) MaterialArrowBackIcon else MiuixIcons.Regular.ChevronBackward,
+        icon = MiuixIcons.Regular.ChevronBackward,
         description = tr("\u8fd4\u56de", "\u8fd4\u56de"),
         onClick = onClick,
         backdrop = backdrop,
         collapsedFraction = collapsedFraction,
         containerPadding = PaddingValues(start = 8.dp),
-        iconTranslationX = if (useArrowBack) 0.dp else -1.15.dp,
+        iconTranslationX = -1.15.dp,
     )
 }
 

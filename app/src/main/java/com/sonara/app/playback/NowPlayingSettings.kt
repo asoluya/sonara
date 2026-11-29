@@ -63,11 +63,6 @@ internal const val LYRIC_SCALE_MIN_PERCENT = -100f
 internal const val LYRIC_SCALE_MAX_PERCENT = 200f
 internal const val LYRIC_SCALE_DEFAULT_PERCENT = 0f
 
-internal fun clampParallaxSensitivity(value: Float): Float {
-    if (!value.isFinite()) return PARALLAX_SENSITIVITY_DEFAULT
-    return ((value.coerceIn(PARALLAX_SENSITIVITY_MIN, PARALLAX_SENSITIVITY_MAX) * 10f).roundToInt() / 10f)
-}
-
 internal fun clampLyricScalePercent(value: Float): Float {
     if (!value.isFinite()) return LYRIC_SCALE_DEFAULT_PERCENT
     val rounded = (value.coerceIn(LYRIC_SCALE_MIN_PERCENT, LYRIC_SCALE_MAX_PERCENT) * 10f).roundToInt() / 10f
@@ -86,11 +81,6 @@ internal fun shouldPromptLyricThemePowerNotice(
 ): Boolean = target != LyricTheme.BLUR && !dismissed
 
 internal fun shouldPromptSpatialLyricsPowerNotice(
-    enabling: Boolean,
-    dismissed: Boolean,
-): Boolean = enabling && !dismissed
-
-internal fun shouldPromptSpatialCoverPowerNotice(
     enabling: Boolean,
     dismissed: Boolean,
 ): Boolean = enabling && !dismissed
