@@ -475,7 +475,16 @@ class KugouApi(
     suspend fun recommendedPlaylists(pageSize: Int = 30): List<CloudPlaylist> = withContext(Dispatchers.IO) {
         val json = requestBlocking("top/playlist", mapOf("page" to "1", "pagesize" to "$pageSize"))
         val data = json.optJSONObject("data") ?: json
-        val list = data.optJSONArray("list") ?: data.optJSONArray("info") ?: data.optJSONArray("playlists") ?: JSONArray()
+        // The server forwards upstream /v2/special_recommend verbatim; its
+        // payload carries the playlists in data.special_list (md3's
+        // KugouPlaylistCategory reads special_list ?? plist ?? list). The
+        // old candidate chain here never named special_list, so the parse
+        // fell through to an empty array and every consumer of
+        // kugouRecommended (home 推荐， search landing, hot_playlists) starved
+        // silently — refreshKugou saw a non-null empty list, not a failure.
+        val list = data.optJSONArray("special_list") ?: data.optJSONArray("plist")
+            ?: data.optJSONArray("list") ?: data.optJSONArray("info")
+            ?: data.optJSONArray("playlists") ?: JSONArray()
         parsePlaylists(list)
     }
 

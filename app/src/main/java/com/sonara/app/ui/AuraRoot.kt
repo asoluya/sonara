@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -356,7 +357,11 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                 try {
                     if (entry != null) entry.close(if (entry.gesturing) entry.releaseVelocity else 0f,
                         if (entry.gesturing) entry.progress.value else null)
-                    else delay(207)
+                    // r14: the exit is now a full-width card slide on
+                    // pageSpring (~370ms to settle); the old 207ms matched
+                    // the former third-width fade. 330ms lets the spring
+                    // cover ≈98% of the width before the page is removed.
+                    else delay(330)
                     seamless.entries.remove(index)
                     if (pages.lastIndex == index) pages.removeAt(index)
                     if (returnToPlayer) {
@@ -373,7 +378,14 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     val backState = rememberMomentumPredictiveBack(
         enabled = page != null && settings.predictive && seamless.entries[pages.lastIndex] == null && !closing && !playerOpen,
         maxProgress = settings.maxBackProgress, onBack = dismissPage)
-    val exitDirection = remember(closingIndex) { backState.exitDirection }
+    // r14: the exit slide's direction, snapshotted as the close begins. A
+    // committed predictive gesture keeps its own edge (left-edge commits
+    // exit right, right-edge commits continue left — MomentumBackState's
+    // exitDirection); every other back (button, key, in-page) exits the way
+    // the page entered, i.e. the card leaves to the right, Coolapk-style.
+    val exitDirection = remember(closingIndex) {
+        if (backState.isSwiping) backState.exitDirection else 1
+    }
     val momentumOwner = remember(backState.isSwiping) { pages.lastIndex to page }
     LaunchedEffect(pages.size) { if (pages.isNotEmpty()) backState.reset() }
     BackHandler(enabled = page != null && (closing || !settings.predictive) && !playerOpen, onBack = dismissPage)
@@ -389,18 +401,9 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     // stack-size effect resets backState. Never apply that gesture to the revealed page.
     val rootBackGesture = pages.size == 1 && backState.isSwiping && !closing &&
         momentumOwner == (pages.lastIndex to page)
-    // r13: the search page keeps the shell chrome — bottom bar and mini dock
-    // stay visible and operable exactly as on a root page, so the dock
-    // progress stays at 0 while search is the top page (or is being revealed
-    // by the page above it closing). Search is the shell's own entry point,
-    // not a content page; every other stack page still docks the chrome away
-    // as before, and DetailPage gives the search body the root pages' bottom
-    // chrome space to match.
-    val searchKeepsChrome = page == "search" ||
-        (closingIndex == pages.lastIndex && pages.getOrNull(pages.lastIndex - 1) == "search")
     val secondaryProgress by animateFloatAsState(
         targetValue = when {
-            revealingBase || searchKeepsChrome -> 0f
+            revealingBase -> 0f
             rootBackGesture ->
                 1f - (backState.gestureProgress / settings.maxBackProgress).coerceIn(0f, 1f)
             else -> 1f
@@ -413,10 +416,24 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
         if (lyricShareTransition.active && chromeHidden) snap() else SonaraMotion.standardSpring(),
         label = "materialPreviewChromeExit",
     )
+    // r14: the stack-driven target is 0 now — under the sliding card the tab
+    // content stays sharp (the old 12dp base blur was half of the crossfade
+    // look). The layer and its gesture branch are unchanged: a root back
+    // gesture or a seamless entry still softens the reveal via gestureBlur.
     val baseBlurState = animateFloatAsState(when {
         revealingBase -> 0f
         rootBackGesture || (topEntry != null && pages.size == 1) -> gestureBlur
-        else -> 12f
+        else -> 0f
+    }, animationSpec = if (!revealingBase && (rootBackGesture || (topEntry != null && pages.size == 1))) snap() else SonaraMotion.standardSpring())
+    // r14: the Coolapk under-page treatment for the tab content — a slight
+    // left parallax (≤8% of the width) and a dim (≤α .28), driven by this
+    // shade factor: 1 while a stack page covers the base, unwinding with the
+    // same reveal drivers as the blur (reveal, root back gesture, seamless).
+    val baseShadeState = animateFloatAsState(when {
+        revealingBase -> 0f
+        rootBackGesture -> 1f - (backState.gestureProgress / settings.maxBackProgress).coerceIn(0f, 1f)
+        topEntry != null && pages.size == 1 -> topEntry.progress.value
+        else -> 1f
     }, animationSpec = if (!revealingBase && (rootBackGesture || (topEntry != null && pages.size == 1))) snap() else SonaraMotion.standardSpring())
     // r11 glass freeze: while any shell motion runs, surfaces sampling the
     // shell backdrop skip their lens refraction (see LocalGlassMotionActive).
@@ -470,6 +487,10 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                 Box(Modifier.fillMaxSize().graphicsLayer {
                     val radius = baseBlurState.value.dp.toPx()
                     renderEffect = if (radius > .01f) BlurEffect(radius, radius, TileMode.Clamp) else null
+                    // r14 under-page treatment (see baseShadeState), read at
+                    // draw phase like the blur radius above.
+                    val shade = baseShadeState.value
+                    if (shade > .001f) translationX = -size.width * .08f * shade
                 }.drawWithContent {
                     // r11: while an opaque stack page sits settled on top, the tab
                     // content beneath it is invisible — skip its draw entirely (and
@@ -477,7 +498,13 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                     // reveal driver (page enter/exit motion, a close in flight, a
                     // back gesture) re-enables drawing in the same frame it starts;
                     // all four states are read here, at draw phase.
-                    if (pages.isEmpty() || stackTopMotion || closingIndex != -1 || backState.isSwiping) drawContent()
+                    if (pages.isEmpty() || stackTopMotion || closingIndex != -1 || backState.isSwiping) {
+                        drawContent()
+                        // r14: the under-page dim, painted over the content
+                        // but under the sliding card (see baseShadeState).
+                        val shade = baseShadeState.value
+                        if (shade > .001f) drawRect(Color.Black, alpha = .28f * shade)
+                    }
                 }) {
                     AnimatedContent(targetState = selected.intValue, transitionSpec = {
                         val direction = if (targetState >= initialState) 1 else -1
@@ -565,17 +592,37 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                         val entry = remember { seamless.entries[index] }
                         val isTop = index == pages.lastIndex
                         val revealing = isTop || closingIndex == index + 1
+                        // r14: the covered page no longer blurs under the card
+                        // (else-branch 12f → 0f); only the gesture/seamless
+                        // reveal keeps its gestureBlur softening.
                         val coveredBlurState = animateFloatAsState(when {
                             revealing -> 0f
                             index == pages.lastIndex - 1 && (backState.isSwiping || topEntry != null) -> gestureBlur
-                            else -> 12f
+                            else -> 0f
+                        }, animationSpec = if (!revealing && index == pages.lastIndex - 1 && (backState.isSwiping || topEntry != null)) snap() else SonaraMotion.standardSpring())
+                        // r14: the under-page treatment for the page directly
+                        // beneath the top one — same parallax + dim as the tab
+                        // content (see baseShadeState): 1 while covered,
+                        // unwinding on reveal, gesture-tracked during a back
+                        // swipe or a seamless close.
+                        val coveredShadeState = animateFloatAsState(when {
+                            revealing -> 0f
+                            index == pages.lastIndex - 1 && backState.isSwiping ->
+                                1f - (backState.gestureProgress / settings.maxBackProgress).coerceIn(0f, 1f)
+                            index == pages.lastIndex - 1 && topEntry != null -> topEntry.progress.value
+                            else -> 1f
                         }, animationSpec = if (!revealing && index == pages.lastIndex - 1 && (backState.isSwiping || topEntry != null)) snap() else SonaraMotion.standardSpring())
                         val visible = remember { MutableTransitionState(false).apply { targetState = true } }
                         if (closingIndex == index) visible.targetState = false
                         val seamlessLyricEntry = stackPage == "lyricShare" && lyricShareTransition.active
                         AnimatedVisibility(visibleState = visible,
-                            enter = if (entry != null || seamlessLyricEntry) EnterTransition.None else slideInHorizontally(SonaraMotion.pageSpring()) { it / 7 } + fadeIn(SonaraMotion.fadeTween(160)) + scaleIn(SonaraMotion.pageSpring(), initialScale = .985f),
-                            exit = if (entry != null) ExitTransition.None else slideOutHorizontally(SonaraMotion.pageSpring()) { exitDirection * it / 3 } + fadeOut(SonaraMotion.fadeTween(140)) + scaleOut(SonaraMotion.pageSpring(), targetScale = .975f),
+                            // r14: Coolapk card slide — the new page travels the
+                            // full width in from the right on pageSpring; no
+                            // fade, no scale, no blur (the card treatment lives
+                            // in the graphicsLayer below). The exit is the same
+                            // slide reversed, along exitDirection.
+                            enter = if (entry != null || seamlessLyricEntry) EnterTransition.None else slideInHorizontally(SonaraMotion.pageSpring()) { it },
+                            exit = if (entry != null) ExitTransition.None else slideOutHorizontally(SonaraMotion.pageSpring()) { exitDirection * it },
                             modifier = Modifier.fillMaxSize()) {
                             if (isTop) {
                                 // Publish this page's transition state for the r11
@@ -584,14 +631,32 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                 val motion = transition.isRunning || closingIndex == index || backState.isSwiping
                                 if (stackTopMotion != motion) stackTopMotion = motion
                             }
-                            val transitionBlurState = transition.animateFloat(transitionSpec = { SonaraMotion.standardSpring() }) { state ->
-                                if (entry != null || seamlessLyricEntry || state == EnterExitState.Visible) 0f else 12f
+                            // r14: the moving page's cardness — 1 while it is
+                            // travelling (entering or exiting), 0 once settled.
+                            // Replaces the old transition blur: the page stays
+                            // sharp and reads as a physical card instead. The
+                            // graphicsLayer below turns cardness into 28dp
+                            // corners + an edge shadow. Seamless entries morph
+                            // inside SeamlessPageFrame and stay square (0).
+                            val cardState = transition.animateFloat(transitionSpec = { SonaraMotion.pageSpring() }) { state ->
+                                if (entry != null || seamlessLyricEntry || state == EnterExitState.Visible) 0f else 1f
                             }
                             Box(Modifier.fillMaxSize().graphicsLayer {
                                 // Draw-phase blur: per-frame radius changes must not recompose
                                 // the page (recomposition re-records its glass backdrop).
-                                val radius = (coveredBlurState.value + transitionBlurState.value).dp.toPx()
+                                val radius = coveredBlurState.value.dp.toPx()
                                 renderEffect = if (radius > .01f) BlurEffect(radius, radius, TileMode.Clamp) else null
+                                // r14 card treatment for the travelling page,
+                                // and the under-page parallax for the covered
+                                // one — all read at draw phase.
+                                val card = cardState.value
+                                if (card > .001f) {
+                                    shape = RoundedCornerShape(28.dp * card)
+                                    clip = true
+                                    shadowElevation = 24.dp.toPx() * card
+                                }
+                                val shade = coveredShadeState.value
+                                if (shade > .001f) translationX = -size.width * .08f * shade
                             }.then(
                                 if (isTop && entry == null && momentumOwner == (index to stackPage)) Modifier.momentumBackTransform(backState) else Modifier)
                                 // Pages under the top one are fully covered by opaque
@@ -605,7 +670,14 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                     val last = pages.lastIndex
                                     if (index >= last ||
                                         (index == last - 1 && (stackTopMotion || closingIndex == last || backState.isSwiping))
-                                    ) drawContent()
+                                    ) {
+                                        drawContent()
+                                        // r14: the under-page dim (see
+                                        // coveredShadeState); the top page
+                                        // itself always has shade 0.
+                                        val shade = coveredShadeState.value
+                                        if (shade > .001f) drawRect(Color.Black, alpha = .28f * shade)
+                                    }
                                 }) {
                                 SeamlessPageFrame(entry) {
                                     DetailPage(stackPage, model, if (isTop) dismissPage else ({}), open, isActive = isTop && closingIndex != index, onEnterOobe = onEnterOobe, requestPermission = requestPermission)
@@ -1105,13 +1177,11 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             page == "about" -> ({ AboutMaterialBackground(Modifier.matchParentSize(), model.settings.value.dynamicColorEnabled) })
             else -> null
         }) { padding, _ ->
-        // r13: search keeps the bottom bar + mini dock (see searchKeepsChrome
-        // in AuraShell), so its body reserves the ROOT pages' chrome space
-        // (184 with a track loaded, 112 without) instead of the stack pages'
-        // 104/28 — otherwise the last rows would slide under the chrome.
+        // Stack pages reserve the generic chrome space: 104 (+ nav offset)
+        // while a track is loaded, 28 otherwise. (r13 briefly gave search
+        // the root pages' 184/112 while it kept the shell chrome; r14
+        // reverted that along with the chrome exception itself.)
         val chromeSpace = when {
-            page == "search" -> (if (model.current != null) 184 else 112) +
-                model.settings.value.navigationOffsetDp.coerceAtLeast(0)
             model.current != null && page !in CHROME_HIDDEN_ROUTES ->
                 104 + model.settings.value.navigationOffsetDp.coerceAtLeast(0)
             else -> 28

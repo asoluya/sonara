@@ -34,21 +34,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kyant.shapes.Capsule
 import com.sonara.app.AuraViewModel
 import com.sonara.app.data.CloudPlaylist
+import com.sonara.app.data.KugouRank
 import com.sonara.app.data.MusicSearchHit
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Playlist
-import top.yukonga.miuix.kmp.icon.extended.Sort
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -61,9 +55,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * Two states:
  *  - blank query → the discovery landing, laid out after md3Music's search
  *    page: 搜索历史 (local store) / 热门搜索 (the built-in server's
- *    /search/hot boards) / 探索音乐 (two entries) / 推荐歌单 (the existing
- *    recommended-playlists channel). Layout from md3, components and the
- *    neutral selection recipe from Sonara itself.
+ *    /search/hot boards) / 推荐歌单 (the recommended-playlists channel),
+ *    plus the tail 排行榜 section (r13; its 查看全部 opens the rank_list
+ *    page). r14 removed the 探索音乐 entry row the r13 landing carried —
+ *    热门歌单 is reached through 推荐歌单's 查看全部 instead. Layout from
+ *    md3, components and the neutral selection recipe from Sonara itself.
  *  - non-blank query → the results state, unchanged since r10: the
  *    scope/category filter bars over the hit list.
  */
@@ -127,7 +123,7 @@ private const val HOT_WORDS_PER_PAGE = 10
 private fun SearchDiscoveryPage(model: AuraViewModel, padding: PaddingValues, open: (String) -> Unit) {
     LaunchedEffect(Unit) {
         model.loadHotSearch()
-        if (model.kugouRecommended.isEmpty()) model.refreshKugou()
+        if (model.kugouRecommended.isEmpty() || model.kugouRanks.isEmpty()) model.refreshKugou()
     }
     // Tapping a history word or a hot word runs the search and re-files the
     // word at the front of the history (md3's _searchFromKeyword behaviour).
@@ -220,19 +216,6 @@ private fun SearchDiscoveryPage(model: AuraViewModel, padding: PaddingValues, op
                 }
             }
         }
-        item(key = "explore") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SearchSectionHeader(tr("search_explore", "探索音乐"))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SearchExploreEntry(Modifier.weight(1f), MiuixIcons.Regular.Playlist, tr("search_explore_playlists", "热门歌单")) {
-                        open("hot_playlists")
-                    }
-                    SearchExploreEntry(Modifier.weight(1f), MiuixIcons.Regular.Sort, tr("search_explore_ranks", "排行榜")) {
-                        open("rank_list")
-                    }
-                }
-            }
-        }
         if (model.kugouRecommended.isNotEmpty()) {
             item(key = "recommended") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -243,6 +226,23 @@ private fun SearchDiscoveryPage(model: AuraViewModel, padding: PaddingValues, op
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             row.forEach { playlist ->
                                 SearchPlaylistCard(playlist, Modifier.weight(1f)) { model.openCloudPlaylist(playlist) }
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+        if (model.kugouRanks.isNotEmpty()) {
+            item(key = "ranks") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SearchSectionHeader(tr("search_charts", "排行榜"), tr("view_all", "查看全部")) {
+                        open("rank_list")
+                    }
+                    model.kugouRanks.take(6).chunked(2).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { rank ->
+                                SearchRankCard(rank, Modifier.weight(1f)) { model.openKugouRank(rank) }
                             }
                             if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
@@ -296,21 +296,20 @@ private fun SearchHistoryChip(word: String, onClick: () -> Unit, onLongClick: ()
     }
 }
 
-/** Board switch chip; the selected state is the app's neutral recipe (the
- * same translucent neutral fill as the top tab strip), never a colour. */
+/** Board switch chip; the selected state is the app's neutral recipe from
+ * the shared resolver — the exact source the home top tab strip and the
+ * search filter tabs use — never a colour of its own. */
 @Composable
 private fun SearchBoardChip(name: String, active: Boolean, onClick: () -> Unit) {
     val scheme = MiuixTheme.colorScheme
-    val dark = scheme.surface.luminance() < .5f
+    val colors = resolveSoftGlassHeaderTabsColors(
+        surface = scheme.surface,
+        surfaceContainer = scheme.surfaceContainer,
+        onSurface = scheme.onSurface,
+    )
     Box(
         Modifier.clip(Capsule())
-            .background(
-                if (active) {
-                    if (dark) Color.White.copy(alpha = .18f) else Color.Black.copy(alpha = .08f)
-                } else {
-                    scheme.surfaceContainer
-                },
-            )
+            .background(if (active) colors.selectedContainer else colors.surfaceTint)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
@@ -318,7 +317,7 @@ private fun SearchBoardChip(name: String, active: Boolean, onClick: () -> Unit) 
             text = name,
             style = MiuixTheme.textStyles.body2,
             fontWeight = FontWeight.Medium,
-            color = if (active) (if (dark) Color.White else Color.Black) else scheme.onSurface,
+            color = if (active) colors.selectedContent else colors.unselectedContent,
             maxLines = 1,
         )
     }
@@ -351,27 +350,20 @@ private fun HotWordRow(rank: Int, word: String, onClick: () -> Unit) {
     }
 }
 
+/** Two-column rank card for the landing page's tail charts section: the
+ * playlist card's metrics, fed with a chart row. */
 @Composable
-private fun SearchExploreEntry(modifier: Modifier, icon: ImageVector, label: String, onClick: () -> Unit) {
-    val scheme = MiuixTheme.colorScheme
+private fun SearchRankCard(rank: KugouRank, modifier: Modifier, onClick: () -> Unit) {
     SeamlessCard(modifier = modifier, onClick = onClick) {
-        Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = scheme.onSurface,
-            )
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Artwork(rank.artwork, Modifier.size(48.dp), cornerRadius = 10.dp)
             Spacer(Modifier.width(10.dp))
             Text(
-                text = label,
-                style = MiuixTheme.textStyles.body1,
-                fontWeight = FontWeight.Medium,
-                color = scheme.onSurface,
-                maxLines = 1,
+                text = rank.name,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -423,8 +415,9 @@ internal fun SearchPlaylistsPage(model: AuraViewModel, padding: PaddingValues) {
     }
 }
 
-/** The 探索音乐 · 排行榜 destination: the home ranking tab's rank group,
- * hosted on its own stack page. */
+/** The 排行榜 full page, opened from the search landing's tail charts
+ * section （查看全部）: the home ranking tab's rank group, hosted on its own
+ * stack page. */
 @Composable
 internal fun SearchRanksPage(model: AuraViewModel, padding: PaddingValues) {
     LaunchedEffect(Unit) {
