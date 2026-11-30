@@ -158,7 +158,15 @@ internal fun HomeRecommendTab(model: AuraViewModel, padding: PaddingValues) {
         // left this tab; their data channels are untouched (the hot
         // feed's channel stays in KugouApi, the playlist channel still
         // feeds the search landing prefetch above).
-        if (daily.isEmpty() && brush.isEmpty()) {
+        // r38: the login-hint empty text may only render for a genuinely
+        // logged-out user. Both sections are memory-only channels that
+        // start empty on every cold start and land with refreshHome's
+        // fetch, so the old unconditional branch showed a logged-in user
+        // a "登录酷狗后…" message for the whole first load — a
+        // logged-out look flashing on the first screen. Logged in +
+        // still loading now renders nothing (neutral blank); the
+        // sections pop in when their data lands, as before.
+        if (daily.isEmpty() && brush.isEmpty() && model.kugouAccount == null) {
             item("empty") {
                 Text(
                     tr("home_discover_empty", "登录酷狗后，这里会显示每日推荐与刷歌推荐"),

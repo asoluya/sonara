@@ -170,6 +170,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val generation = kugouGeneration
         kugouLoading = true; kugouFailed = false
         kugouAccount = app.kugou.savedAccount()
+        warmMineArtwork()
         kugouCheckInStatus = app.kugou.lastCheckInStatus()
         kugouJob = viewModelScope.launch {
             try {
@@ -192,6 +193,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                     runCatching { app.kugou.userPlaylists() }.getOrNull()?.let { (_, collected) ->
                         applyCollectedState(collected)
                     }
+                    warmMineArtwork()
                     loadKugouFavoriteSongs()
                     refreshDislikeState()
                 }
@@ -542,9 +544,30 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Enqueues the landing rows' artwork into Coil's cache ahead of the
-     * search page, so its first composition decodes from local cache. */
+     * search page, so its first composition decodes from local cache.
+     * r37: both takes go to 12 — the 热门歌单 page and the home 排行
+     * grid both render twelve covers, so warming six still left the
+     * back half of each surface decoding cold on first paint. */
     private fun warmSearchLandingArtwork() {
-        warmArtwork(kugouRecommended.take(6).map { it.artwork } + kugouRanks.take(6).map { it.artwork })
+        warmArtwork(kugouRecommended.take(12).map { it.artwork } + kugouRanks.take(12).map { it.artwork })
+    }
+
+    /** 「我的」 first-screen artwork (r37): the profile avatar and the
+     * collected-playlist rows' covers. The r22/r25 warm-ups covered the
+     * home surfaces and the search landing but never this page's own
+     * images, so its first composition paid the avatar fetch + decode
+     * and every collected row's cover decode inside the tab transition.
+     * Called wherever the underlying data lands (the account is known
+     * synchronously from prefs; the collected covers only exist after
+     * refreshKugou's session block), and again from the startup
+     * prefetch — [warmArtwork] enqueues are cheap no-ops for URLs
+     * already in Coil's caches. */
+    private fun warmMineArtwork() {
+        warmArtwork(
+            listOfNotNull(kugouAccount?.avatar?.takeIf { it.isNotBlank() }) +
+                kugouCollectedPlaylists.take(12).map { it.artwork } +
+                kugouRecommended.take(12).map { it.artwork },
+        )
     }
 
     /** Enqueues artwork URLs into Coil's cache ahead of their surface,
@@ -593,6 +616,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         refreshHome()
         if (app.kugou.hasSession()) loadKugouCloud()
         prefetchRecommendedPlaylists()
+        warmMineArtwork()
     }
 
     private val prefetchedPlaylistKeys = mutableSetOf<Long>()

@@ -26,8 +26,12 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -306,6 +310,39 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
         // itself.
         model.prefetchHomeAndMine()
     }
+    // r37: pre-composition warm-up of every main destination. The data
+    // and artwork prefetches above left one cost unpaid: a destination's
+    // FIRST composition itself — the 我的 tab (CloudHubPage) only ever
+    // composed on its first tap, so that tap paid the whole subtree's
+    // composition + measure + first layout (plus one-time class loading
+    // and Coil first-decodes for its rows) inside the tab transition
+    // and hitched once per process; the home pager's 排行/电台 pages
+    // and the search landing had the same once-per-process hitch on
+    // their first swipe/open. Once the shell has settled (well after
+    // the first interactive frame — nothing here touches the cold-start
+    // path), each not-yet-visited destination is mounted once in the
+    // invisible host at the bottom of the shell (see below) for a few
+    // frames and then unmounted: the one-time costs land in startup
+    // idle time, and a later real entry re-composes against warm
+    // classes, caches and image pipelines. Destinations the user
+    // already reached on their own are skipped.
+    var warmupTarget by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        delay(1_500)
+        val steps: List<Pair<String, () -> Boolean>> = listOf(
+            "mine" to { !model.cloudEnabled || selected.intValue == 1 },
+            "ranking" to { homePagerState.settledPage == 1 },
+            "radio" to { homePagerState.settledPage == 2 },
+            "search" to { pages.contains("search") },
+        )
+        for ((target, visited) in steps) {
+            if (visited()) continue
+            warmupTarget = target
+            delay(700)
+            warmupTarget = null
+            delay(150)
+        }
+    }
     val playerDark = MiuixTheme.colorScheme.surface.luminance() < .5f
     val nowPlayingConfig by (context.applicationContext as com.sonara.app.AuraApplication).nowPlaying.state.collectAsState()
     val playerHasLightSurface = !nowPlayingConfig.resolveDarkTheme(appDark = playerDark)
@@ -494,6 +531,37 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
             val bypassShellBackdropLayer = chromeHidden && !playerMorphVisible
             Box(Modifier.fillMaxSize().background(surface)) {
                 Box(Modifier.fillMaxSize()) {
+                // r37 warm-up host (see the driver next to the prefetch
+                // effect): the current warm-up destination mounted once,
+                // full-size but invisible — alpha 0, out of the semantics
+                // tree, unfocusable, and shielded by a pointer-consuming
+                // sibling so its rows can never take a tap through a gap
+                // in the real content above it. It sits at the very
+                // bottom of the shell stack; the search landing mounts
+                // WITHOUT its SearchPage wrapper on purpose (no focus
+                // machinery, no dispose-time clearFocus — the landing
+                // itself never requests focus; the input lives in
+                // DetailPage's title row, which is not warmed).
+                val warmup = warmupTarget
+                if (warmup != null) {
+                    Box(Modifier.fillMaxSize().alpha(0f).clearAndSetSemantics { }.focusProperties { canFocus = false }) {
+                        val warmPadding = PaddingValues(top = 24.dp, bottom = 200.dp)
+                        when (warmup) {
+                            "mine" -> if (model.cloudEnabled) CloudHubPage(model, warmPadding, open)
+                            "ranking" -> HomeRankingTab(model, warmPadding)
+                            "radio" -> HomeRadioTab(model, warmPadding)
+                            "search" -> SearchDiscoveryPage(model, warmPadding, open)
+                        }
+                        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        })
+                    }
+                }
                 // Record page content only; floating controls sample the currently visible page
                 // without recording themselves back into their own glass backgrounds.
                 // Pages that hide bottom chrome without active search/player blur bypass the extra

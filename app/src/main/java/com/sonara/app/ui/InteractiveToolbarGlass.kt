@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.Dp
@@ -66,8 +65,12 @@ internal fun InteractiveToolbarGlass(
             // pass in the same record. On the first frame of a predictive-back
             // drag (the page subtree re-composites as the shell motion state
             // flips) that layer can present unmasked for one frame: a square
-            // black block behind the round button. The halo is drawn by the
-            // sibling below instead, in the normal composition pass.
+            // black block behind the round button.
+            // r39: no substitute halo either — the r35 plain-composition halo
+            // read as a visible grey ring around the resting button (heavier
+            // at the top-left, uneven), and the user ordered it gone: the
+            // final form is the glass circle alone, no shadow layer of any
+            // kind, at rest or mid-gesture.
             shadow = { null },
             innerShadow = null,
             layerBlock = {
@@ -81,22 +84,6 @@ internal fun InteractiveToolbarGlass(
     Box(modifier.then(highlight.gestureModifier).then(drag.modifier)
         .clickable(interactionSource = null, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center) {
-        if (backdrop != null && advancedMaterial) {
-            // r35: the drop halo, replacing the kyant Shadow element — a plain
-            // black circle, slightly larger than the button and blurred in
-            // its own layer, so only the soft falloff ring shows around the
-            // surface. Same resting read as the old shadow (black, ~5dp
-            // falloff, slight downward bias), but it is ordinary content in
-            // the composition pass: no separate record, no mask pass, and its
-            // corners are transparent by construction — it can never present
-            // as a square block on a gesture's first frame.
-            Box(Modifier.matchParentSize().graphicsLayer {
-                alpha = glassAlpha
-                scaleX = 1.14f
-                scaleY = 1.14f
-                translationY = 1.dp.toPx()
-            }.blur(5.dp).background(Color.Black.copy(alpha = .18f), CircleShape))
-        }
         Box(Modifier.matchParentSize().graphicsLayer { alpha = glassAlpha }
             .then(surfaceModifier).then(highlight.modifier))
         content()

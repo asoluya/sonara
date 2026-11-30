@@ -135,7 +135,7 @@ private const val HOT_WORDS_PER_PAGE = 10
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SearchDiscoveryPage(model: AuraViewModel, padding: PaddingValues, open: (String) -> Unit) {
+internal fun SearchDiscoveryPage(model: AuraViewModel, padding: PaddingValues, open: (String) -> Unit) {
     LaunchedEffect(Unit) {
         model.loadHotSearch()
         if (model.kugouRecommended.isEmpty() || model.kugouRanks.isEmpty()) model.refreshKugou()

@@ -1670,15 +1670,37 @@ class KugouApi(
         // AND the remainder ends in an audio extension are both stripped;
         // anything else (real titles containing " - " or dots) is kept
         // verbatim.
+        // r40: the extension condition was the leak — the same merged
+        // "歌手 - 歌名" form also arrives WITHOUT an extension (this
+        // track's "郑秀文 - 天下看娃娃", artist field 郑秀文）, and on
+        // channels whose title the r26 block never cleaned it reached
+        // the player page verbatim, duplicating the artist row. Every
+        // Kugou channel (search, playlists, album/artist/catalog,
+        // batch detail backfill, and songDetail itself, which wraps
+        // its /audio payload through this same parser) funnels through
+        // parseSongs, so the clean converges here: an exact "<artist>"
+        // prefix followed by a separator is the merged form by
+        // construction and is stripped with or without an extension
+        // (a trailing extension on the remainder still goes, preserving
+        // r26). The guard stays exact-match only — full artist string
+        // or its first-singer head, prefix anchored at the title start,
+        // non-blank remainder — so a real title that merely contains
+        // " - ", or whose head differs from the artist field, is kept
+        // verbatim.
         if (artist.isNotBlank() && title.isNotBlank()) {
             val prefixCandidates = listOf(artist, artist.substringBefore(" / ")).distinct()
+            var stripped = false
             for (candidate in prefixCandidates) {
-                val prefix = "$candidate - "
-                if (!title.startsWith(prefix)) continue
-                val rest = title.substring(prefix.length).trim()
-                val cleaned = stripAudioExtension(rest)
-                if (cleaned != rest && cleaned.isNotBlank()) title = cleaned
-                break
+                if (stripped) break
+                for (separator in listOf(" - ", "-")) {
+                    val prefix = candidate + separator
+                    if (!title.startsWith(prefix)) continue
+                    val rest = title.substring(prefix.length).trim()
+                    if (rest.isBlank()) continue
+                    title = stripAudioExtension(rest)
+                    stripped = true
+                    break
+                }
             }
         }
         if (title.isBlank()) return@mapNotNull null
