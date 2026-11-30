@@ -377,8 +377,9 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                             }?.listId ?: targetListId
                         }
                     }
-                    if (targetListId > 0 && content.songs.isNotEmpty()) {
-                        runCatching { app.kugou.addPlaylistTracks(targetListId, content.songs) }
+                    val resolvedListId = targetListId
+                    if (resolvedListId != null && resolvedListId > 0 && content.songs.isNotEmpty()) {
+                        runCatching { app.kugou.addPlaylistTracks(resolvedListId, content.songs) }
                     }
                 } else {
                     actionMessage = tr("collect_failed", "收藏失败，请重试")
