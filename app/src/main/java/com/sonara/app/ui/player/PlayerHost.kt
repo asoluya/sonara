@@ -161,7 +161,11 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
     val onQueueToggle = remember { { queueOpen = !queueOpen; lyricsOpen = false } }
     val onMoreActions = remember { { actionsOpen = true } }
     LaunchedEffect(open, gesturing, shareOpening) {
-        if (!gesturing && !shareOpening) expansion.animateTo(if (open) 1f else 0f, spring(.88f, 300f, visibilityThreshold = .0005f))
+        // r30: expansion drives a rigid vertical slide of the whole page (see
+        // the page surface in PlayerHost below), so its driver follows the
+        // unified page-level SonaraMotion caliber instead of the old morph
+        // axis' bespoke spring.
+        if (!gesturing && !shareOpening) expansion.animateTo(if (open) 1f else 0f, SonaraMotion.pageSpring(visibilityThreshold = .0005f))
     }
     LaunchedEffect(compactOpen, shareOpening) {
         if (!gesturing && !shareOpening) lyricProgress.animateTo(if (compactOpen) 1f else 0f, spring(.86f, 280f, visibilityThreshold = .0005f))
@@ -313,7 +317,6 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
         val screenWidth = maxWidth; val screenHeight = maxHeight
         val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val metrics = PlayerNavigationGeometry
-        val screenCorner = rememberBottomScreenCornerRadius(0.dp)
         val density = LocalDensity.current
         val densityScale = density.density
         val screenWidthPx = with(density) { screenWidth.toPx() }
@@ -332,12 +335,28 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             }
         }
         val e = morphProgress.value
+        // r30: the expand/collapse transition is a rigid vertical slide, not a
+        // morph. The page surface below only translates by (1 - progress) of
+        // the screen height, and FullPlayer is fed a binary expansion — its
+        // final layout whenever the slide is engaged at all — so the cover,
+        // chrome and lyrics never scale, travel or cross-fade inside the
+        // moving page. The mini bar is a separate frozen surface (below) that
+        // stays put until the sliding page's top edge covers the mini rect.
+        val pageExpansion = remember {
+            derivedStateOf { if (morphProgress.value > 0f) 1f else 0f }
+        }
+        val miniCoverThreshold = (1f - miniY / screenHeight).coerceIn(0f, 1f)
+        val miniFormVisible = remember(miniCoverThreshold) {
+            derivedStateOf { morphProgress.value < miniCoverThreshold }
+        }
         val backgroundVisible = e > 0f
         val backgroundModifier = remember(morphProgress, shareBgAlpha, shareBgBlur, playerBackdrop, miuixBackdrop) {
-            Modifier.fillMaxSize().graphicsLayer { alpha = morphProgress.value * shareBgAlpha }
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = (if (morphProgress.value > 0f) 1f else 0f) * shareBgAlpha
+            }
                 .blur(shareBgBlur).layerBackdrop(playerBackdrop).miuixLayerBackdrop(miuixBackdrop)
         }
-        // Publish the actual morph, including drag/predictive back and cancelled gestures.
+        // Publish the actual slide progress, including drag/predictive back and cancelled gestures.
         // The shell blurs its own page layers so shared artwork/metadata stay sharp.
         SideEffect { onExpansionProgress(e * (1f - shareProgress)) }
         fun settleSwipe(velocity: Float, cancelled: Boolean) {
@@ -349,7 +368,7 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
                 try {
                     expansion.snapTo(releaseExpansion)
                     swipeDistance = 0f
-                    expansion.animateTo(if (dismiss) 0f else 1f, spring(.88f, 320f, visibilityThreshold = .0005f))
+                    expansion.animateTo(if (dismiss) 0f else 1f, SonaraMotion.pageSpring(visibilityThreshold = .0005f))
                     if (dismiss) onOpenChange(false)
                 } finally { settlingSwipe = false; gesturing = false; playerSwipeGesturing = false }
             }
@@ -359,64 +378,17 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             isOneTheme && activeOneUi != null -> activeOneUi.background
             else -> Color(coverPalette.a2.tone(14))
         }
-        val settledFullScreen = open && !playerSwipeGesturing && !backExiting && !settlingSwipe &&
-            !expansion.isRunning && miniDrag.axis != MiniPlayerDragAxis.EXPAND && e >= .999f
-        val restingCorner by animateDpAsState(if (settledFullScreen) 0.dp else screenCorner,
-            animationSpec = if (settledFullScreen) tween(180, easing = FastOutSlowInEasing) else snap(),
-            label = "playerRestingCorner")
-        val radius = if (settledFullScreen) restingCorner else playerMorphCornerRadius(e, miniHeight / 2, screenCorner)
-        val shape = if (radius <= 0.dp) RectangleShape else RoundedCornerShape(radius)
-        Box(Modifier.offset(metrics.outerInset * (1f - e), miniY * (1f - e))
-            .size(lerp(miniWidth, screenWidth, e), lerp(miniHeight, screenHeight, e))
-            .then(when {
-                shareActive && e > .995f -> Modifier
-                settledFullScreen -> Modifier.background(playerBaseColor, shape)
-                else -> Modifier.miniPlayerMaterial(backdrop, style, shape, e, playerBaseColor)
-            })
-            .clip(shape)
-            .playerMiniDragGesture(enabled = !open && !settlingSwipe && !shareOpening && e < .34f,
-                allowTrackSwipe = appearance.swipeTracks,
-                onStart = { axis ->
-                    miniDrag.begin(axis, expansion.value)
-                    if (axis == MiniPlayerDragAxis.EXPAND) gesturing = true
-                },
-                onDelta = { miniDrag.update(it, swipeRange, screenWidthPx) },
-                onEnd = { released ->
-                    if (miniDrag.axis == MiniPlayerDragAxis.EXPAND) {
-                        val releaseProgress = miniDrag.progress
-                        settlingSwipe = true
-                        scope.launch {
-                            try {
-                                // Transfer the exact visual progress before clearing the gesture.
-                                expansion.snapTo(releaseProgress)
-                                miniDrag.reset()
-                                if (released) onOpenChange(true)
-                                expansion.animateTo(if (released || open) 1f else 0f, spring(.88f, 320f))
-                            } finally {
-                                miniDrag.reset()
-                                settlingSwipe = false
-                                gesturing = false
-                            }
-                        }
-                    } else if (miniDrag.axis == MiniPlayerDragAxis.TRACK) {
-                        val offset = miniSwipeOffset.value + miniDrag.horizontalOffset
-                        val changeTrack = released && abs(offset) > miniThresholdPx
-                        val direction = if (offset < 0f) 1 else -1
-                        scope.launch {
-                            try {
-                                miniSwipeOffset.snapTo(offset)
-                                miniDrag.reset()
-                                miniSwipeOffset.animateTo(if (changeTrack) direction * screenWidthPx else 0f,
-                                    SonaraMotion.standardSpring())
-                                if (changeTrack) { if (direction > 0) model.next() else model.previous() }
-                            } finally {
-                                miniDrag.reset()
-                                miniSwipeOffset.snapTo(0f)
-                            }
-                        }
-                    }
-                })) {
-            // Full content keeps its final measurement during the morph; only the container changes.
+        val screenHeightPx = with(density) { screenHeight.toPx() }
+        // r30 page surface: always full-screen at its final layout; the only
+        // motion is this vertical translation. No size lerp, no corner morph,
+        // no glass material, no clip — the page slides over the static shell
+        // and over the mini bar, which stays put underneath (see below). The
+        // mini drag gesture that used to live on this surface moved to the
+        // dedicated mini interaction layer at the end of this scope.
+        Box(Modifier.fillMaxSize()
+            .graphicsLayer { translationY = (1f - morphProgress.value) * screenHeightPx }
+            .then(if (shareActive && e > .995f) Modifier else Modifier.background(playerBaseColor))) {
+            // Full content keeps its final measurement; only the surface moves.
             Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(screenWidth, screenHeight)) {
                 Box(Modifier.fillMaxSize()) {
                     PlayerThemeBackground(song.artwork, coverPalette, appearance, lyricProgress.value.coerceIn(0f, 1f),
@@ -437,7 +409,7 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
                         oklabPaletteIndex = colorStyle.palette,
                         seed = coverSeed)
                     CompositionLocalProvider(LocalPlayerSurfaceStyle provides surfaceStyle) {
-                    FullPlayer(model, lyricProgress.value, expansion = morphProgress, miniColor = miniColor, miniSwipe = miniSwipeOffset.value + miniDrag.horizontalOffset,
+                    FullPlayer(model, lyricProgress.value, expansion = pageExpansion, miniColor = miniColor, miniSwipe = miniSwipeOffset.value + miniDrag.horizontalOffset,
                         miniWidth = miniWidth, miniHeight = miniHeight,
                         miniControlClearance = 110.dp - 50.dp * dock,
                         appearance = appearance, active = open && foreground && !shareActive, controlsUnobscured = !actionsBusy && !lyricMenuOpen && !shareActive,
@@ -510,21 +482,49 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
                     }
                 }
             }
-            val miniAlpha = (1f - e / .34f).coerceIn(0f, 1f)
-            if (miniAlpha > 0f) {
-                Box(Modifier.matchParentSize()
-                    .clickable(enabled = !open && !shareOpening, interactionSource = remember { MutableInteractionSource() }, indication = null,
-                        onClick = { onOpenChange(true) }))
-            }
-            if (miniAlpha > 0f) Box(Modifier.fillMaxWidth().height(miniHeight)
-                .graphicsLayer {
-                    val progress = morphProgress.value
-                    alpha = (1f - progress / .34f).coerceIn(0f, 1f)
-                    setPlayerLayerBlur((progress * 24f).dp)
+        }
+
+        // r30 mini surface: the pre-r30 morph surface frozen at expansion 0 —
+        // same glass material, same FullPlayer rendering (fed a constant-zero
+        // expansion), zero internal motion. Purely visual: interaction lives
+        // on the layer after it. It stays composed until the sliding page's
+        // top edge covers the mini rect, so the bar hands off to the page
+        // with no overlap frame and no pop.
+        val miniShape = RoundedCornerShape(miniHeight / 2)
+        val miniExpansion = remember { mutableStateOf(0f) }
+        if (miniFormVisible.value) {
+            Box(Modifier.offset(metrics.outerInset, miniY).size(miniWidth, miniHeight)
+                .miniPlayerMaterial(backdrop, style, miniShape, 0f, playerBaseColor)
+                .clip(miniShape)) {
+                Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(screenWidth, screenHeight)) {
+                    CompositionLocalProvider(LocalPlayerSurfaceStyle provides surfaceStyle) {
+                        FullPlayer(model, lyricProgress.value, expansion = miniExpansion, miniColor = miniColor, miniSwipe = miniSwipeOffset.value + miniDrag.horizontalOffset,
+                            miniWidth = miniWidth, miniHeight = miniHeight,
+                            miniControlClearance = 110.dp - 50.dp * dock,
+                            appearance = appearance, active = false, controlsUnobscured = false,
+                            spatialTilt = spatialTilt,
+                            mixVisual = mixVisual,
+                            shareTransition = null,
+                            onExpand = { onOpenChange(true) }, onClose = { onOpenChange(false) },
+                            swipeEnabled = false,
+                            onSwipeStart = {}, onSwipeDelta = {}, onSwipeRelease = {}, onSwipeCancel = {},
+                            onLyrics = onLyricsToggle, queueOpen = queueOpen,
+                            lyricsOpen = lyricsOpen, queueBlend = queueBlend.value, backdrop = playerBackdrop, menuTint = resolvedMenuTint,
+                            coverPalette = coverPalette,
+                            expressive = activeExpressive,
+                            oneUi = activeOneUi,
+                            onLyricMenuExpanded = {},
+                            miuixBackdrop = miuixBackdrop, onMore = onMoreActions,
+                            motionVideoPath = amMotionPath,
+                            motionVideoAllowed = false,
+                            prepareStage = false,
+                            onQueue = onQueueToggle,
+                            openSharePage = { _, _, _ -> })
+                    }
                 }
+            }
+            Box(Modifier.offset(metrics.outerInset, miniY).size(miniWidth, miniHeight)
                 .padding(end = 10.dp)) {
-                // Share the page morph's progress so interrupted/predictive back reverses both
-                // the play button's movement and the next button's disappearance in place.
                 Box(Modifier.align(Alignment.CenterEnd).offset(x = (-50.dp) * (1f - dock))) {
                     PlayerButton(if (model.playbackRequested) R.drawable.ic_player_pause else R.drawable.ic_player_play,
                         if (model.playbackRequested) tr("pause", "暂停") else tr("play", "播放"), miniColor,
@@ -538,6 +538,61 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
                     PlayerButton(R.drawable.ic_player_next, tr("next_track", "下一首"), miniColor,
                         38.dp * .8f * .92f, 40.dp, model::next)
                 }
+            }
+        }
+
+        // r30 mini interaction layer: the pre-r30 mini drag gesture and
+        // tap-to-open, on a transparent box at the mini rect. It is keyed on
+        // `open`, not on the slide progress, so an expand drag that crosses
+        // the cover threshold never loses its gesture when the visual mini
+        // surface above leaves composition mid-drag.
+        if (!open) {
+            Box(Modifier.offset(metrics.outerInset, miniY).size(miniWidth, miniHeight)
+                .playerMiniDragGesture(enabled = !open && !settlingSwipe && !shareOpening && e < .34f,
+                    allowTrackSwipe = appearance.swipeTracks,
+                    onStart = { axis ->
+                        miniDrag.begin(axis, expansion.value)
+                        if (axis == MiniPlayerDragAxis.EXPAND) gesturing = true
+                    },
+                    onDelta = { miniDrag.update(it, swipeRange, screenWidthPx) },
+                    onEnd = { released ->
+                        if (miniDrag.axis == MiniPlayerDragAxis.EXPAND) {
+                            val releaseProgress = miniDrag.progress
+                            settlingSwipe = true
+                            scope.launch {
+                                try {
+                                    // Transfer the exact visual progress before clearing the gesture.
+                                    expansion.snapTo(releaseProgress)
+                                    miniDrag.reset()
+                                    if (released) onOpenChange(true)
+                                    expansion.animateTo(if (released || open) 1f else 0f, SonaraMotion.pageSpring())
+                                } finally {
+                                    miniDrag.reset()
+                                    settlingSwipe = false
+                                    gesturing = false
+                                }
+                            }
+                        } else if (miniDrag.axis == MiniPlayerDragAxis.TRACK) {
+                            val offset = miniSwipeOffset.value + miniDrag.horizontalOffset
+                            val changeTrack = released && abs(offset) > miniThresholdPx
+                            val direction = if (offset < 0f) 1 else -1
+                            scope.launch {
+                                try {
+                                    miniSwipeOffset.snapTo(offset)
+                                    miniDrag.reset()
+                                    miniSwipeOffset.animateTo(if (changeTrack) direction * screenWidthPx else 0f,
+                                        SonaraMotion.standardSpring())
+                                    if (changeTrack) { if (direction > 0) model.next() else model.previous() }
+                                } finally {
+                                    miniDrag.reset()
+                                    miniSwipeOffset.snapTo(0f)
+                                }
+                            }
+                        }
+                    })) {
+                Box(Modifier.matchParentSize()
+                    .clickable(enabled = !shareOpening, interactionSource = remember { MutableInteractionSource() }, indication = null,
+                        onClick = { onOpenChange(true) }))
             }
         }
     }
