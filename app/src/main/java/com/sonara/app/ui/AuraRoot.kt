@@ -32,7 +32,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
-import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1517,7 +1516,7 @@ private fun Modifier.mineSwipeToHome(onSwipeHome: () -> Unit): Modifier = pointe
                 // two-finger scroll): stop judging, keep draining to the up.
                 if (event.changes.count { it.pressed } > 1) decided = true
                 val change = event.changes.firstOrNull { it.id == pointerId } ?: continue
-                if (change.changedToUpOrCanceled()) {
+                if (!change.pressed) {
                     tracking = false
                 } else {
                     val dx = change.position.x - startX
@@ -1546,6 +1545,8 @@ private fun Modifier.mineSwipeToHome(onSwipeHome: () -> Unit): Modifier = pointe
     }
 }
 
+/** Original HyperChanger BottomBar geometry; exits with the pushed-page progress. */
+@Composable
 internal fun AuraBottomBar(selected: MutableIntState, model: AuraViewModel, backdrop: com.kyant.backdrop.Backdrop,
     modifier: Modifier, secondaryProgress: Float,
     onSearch: () -> Unit,
