@@ -54,7 +54,9 @@ internal fun AppPage(
     compactTopBar: Boolean = false,
     // r24: render no chrome row at all — the Scaffold top bar shrinks to
     // the status-bar inset, so content starts directly under it (the
-    // home tab's chrome-free look). Title/actions/header are all skipped.
+    // home tab's chrome-free look). Title/actions are skipped; the
+    // header slot still renders (r25: it carries the restored home tab
+    // strip, which must sit in the top bar for its glass sampling).
     hideTopBar: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
     // Actions rendered at the right end of the LARGE title's own row
@@ -115,9 +117,15 @@ internal fun AppPage(
             if (hideTopBar) {
                 // The spacer's height is exactly the status-bar inset,
                 // so the Scaffold content padding still clears the
-                // status bar — and nothing else is reserved above the
-                // content.
-                Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars))
+                // status bar. r25: the header slot renders below the
+                // spacer — the restored home tab strip lives there (the
+                // title row stays gone), and the Scaffold top bar is
+                // still the one place its glass may legally sample the
+                // AppPage backdrop (outside the recorded content).
+                Column(Modifier.fillMaxWidth()) {
+                    Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars))
+                    header()
+                }
             } else {
             Column(Modifier.fillMaxWidth()) {
                 Box(Modifier.fillMaxWidth()) {

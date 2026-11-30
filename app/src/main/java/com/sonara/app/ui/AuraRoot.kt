@@ -194,19 +194,49 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     val selected = rememberSaveable { mutableIntStateOf(0) }
     // Pure local mode has no 我的 tab; never stay on it.
     if (!model.cloudEnabled && selected.intValue == 1) selected.intValue = 0
-    // Home sub-pages (推荐/排行/电台). r22 made them a HorizontalPager
-    // under a top tab strip; r24 removes the strip (and the home title
-    // row with it) at the user's order — swiping is the only switch
-    // left, so the pager state is the single source of truth and no
-    // persisted tab index or strip sync survives. The pager's scroll
-    // state still feeds the unified glass-motion signal below — while
-    // a swipe runs, two pages are visible at once and the glass
-    // freezes its lens exactly as it does for every other motion in
-    // the shell (r11 caliber, unchanged semantics).
-    val homePagerState = rememberPagerState(initialPage = 0) { 3 }
+    // Home sub-tab (推荐/排行/电台), lifted out of HomePage in r11: the strip
+    // renders in the root AppPage's header slot, so the shell holds its
+    // state. r12: 排行 joined as the middle tab — its content is the Kugou
+    // charts, whose only home this is now (the 我的 page's own charts
+    // section was deleted in the same round).
+    // r24 removed the strip (and the persisted state with it); r25
+    // restores both at the user's reversal — the title row stays gone.
+    var homeTab by rememberSaveable { mutableIntStateOf(0) }
+    val homeTabs = listOf(
+        tr("home_tab_recommend", "推荐"),
+        tr("home_tab_ranking", "排行"),
+        tr("home_tab_radio", "电台"),
+    )
+    // Persisted indices from older builds: 1 meant 电台 in r11 builds and
+    // 排行榜 in r9-era builds — it lands on 排行 now, harmless either way;
+    // 2 has meant 电台 since r9 and still does. Out-of-range values (3 was
+    // the long-gone 本地 sub-tab) clamp to 推荐 and write back once, so the
+    // stored state converges instead of re-clamping on every recomposition.
+    val homeTabActive = if (homeTab in homeTabs.indices) homeTab else 0
+    LaunchedEffect(homeTabActive) {
+        if (homeTab != homeTabActive) homeTab = homeTabActive
+    }
+    // r22: the three home tabs also swipe. The pager and the persisted
+    // tab state are kept in two-way sync: a settled swipe writes the
+    // tab state, a tab-strip click (or any other homeTab write)
+    // animates the pager. The settled page is the source the strip
+    // highlights, so click and swipe land identically. The pager's
+    // scroll state also feeds the unified glass-motion signal below —
+    // while a swipe runs, two tab pages are visible at once and the
+    // header glass freezes its lens exactly as it does for every
+    // other motion in the shell (r11 caliber, unchanged semantics).
+    val homePagerState = rememberPagerState(initialPage = homeTabActive) { homeTabs.size }
     var homePagerMotion by remember { mutableStateOf(false) }
     LaunchedEffect(homePagerState) {
+        snapshotFlow { homePagerState.settledPage }.collect { homeTab = it }
+    }
+    LaunchedEffect(homePagerState) {
         snapshotFlow { homePagerState.isScrollInProgress }.collect { homePagerMotion = it }
+    }
+    LaunchedEffect(homeTabActive) {
+        if (homePagerState.currentPage != homeTabActive && !homePagerState.isScrollInProgress) {
+            homePagerState.animateScrollToPage(homeTabActive)
+        }
     }
     val pages = remember { mutableStateListOf<String>() }
     val tagEditorExitGuard = remember { TagEditorExitGuard() }
@@ -563,12 +593,19 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                 AppPage(
                                     // r24: the home tab renders no chrome row
                                     // at all — no "Sonara" title, no settings
-                                    // gear, no tab strip; its pager content
-                                    // starts directly under the status bar.
-                                    // The settings gear lives on the 我的
-                                    // tab instead, level with its large
-                                    // title (largeTitleActions below).
+                                    // gear; its pager content starts directly
+                                    // under the status bar. The settings gear
+                                    // lives on the 我的 tab instead, level
+                                    // with its large title (largeTitleActions
+                                    // below).
+                                    // r25: the tab strip is back in the
+                                    // header slot (the chrome-free top bar
+                                    // renders it under the status-bar
+                                    // spacer); the title row stays gone.
                                     hideTopBar = tab == 0,
+                                    header = {
+                                        if (tab == 0) HomeTopTabs(homeTabs, homeTabActive, settings.navigation, homePagerState) { homeTab = it }
+                                    },
                                     title = if (tab == 0) "Sonara" else rootLabels[tab],
                                     showLargeTitle = !immersiveHomeBanner,
                                     topBarTint = homeBannerTheme?.topBarTint,

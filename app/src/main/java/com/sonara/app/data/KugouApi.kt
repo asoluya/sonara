@@ -757,20 +757,118 @@ class KugouApi(
         json.optInt("status", 0) == 1 || json.optInt("error_code", -1) == 0
     }
 
+    // ------------------------------------- collected store (r25)
+    // md3's CollectedPlaylistStore, ported: the upstream user/playlist
+    // list lags a collect / uncollect by a minute or more (md3
+    // documents ~1–2 min), so any collect state DERIVED from that list
+    // flips back as soon as a lagging fetch lands — r23's local upsert
+    // was overwritten by its own immediate reload exactly this way.
+    // md3 therefore keeps a persistent local record of what the user
+    // just did and lets it outrank the fetched list until the fetch
+    // catches up. Rows are keyed by the original list's gid (the same
+    // identity isPlaylistCollected matches on); an uncollect writes a
+    // tombstone instead of a row, so a lagging fetch that still
+    // carries the row cannot resurrect it either. The ViewModel prunes
+    // an entry once an authoritative fetch confirms it (row present
+    // for a store entry, row absent for a tombstone).
+
+    private val collectedStoreKey = "collected_store_v1"
+    private val collectedTombstoneKey = "collected_tombstones_v1"
+
+    /** Locally recorded collected rows (gid → row snapshot incl. the subscription listId). */
+    fun collectedStoreRows(): List<CloudPlaylist> {
+        val raw = prefs.getString(collectedStoreKey, null) ?: return emptyList()
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { i ->
+            val o = array.optJSONObject(i) ?: return@mapNotNull null
+            val gid = o.optString("gid")
+            if (gid.isBlank()) return@mapNotNull null
+            CloudPlaylist(
+                id = o.optLong("id"), name = o.optString("name"), count = o.optInt("count"),
+                artwork = o.optString("artwork"), creatorId = o.optLong("creatorId"),
+                gid = gid, listId = o.optLong("listId"),
+            )
+        }
+    }
+
+    /** Records (or refreshes) a just-collected row and clears any tombstone for its gid. */
+    fun putCollectedStoreRow(row: CloudPlaylist) {
+        if (row.gid.isBlank()) return
+        val rows = collectedStoreRows().filterNot { it.gid == row.gid } + row
+        val array = JSONArray()
+        rows.forEach { r ->
+            array.put(JSONObject()
+                .put("gid", r.gid).put("listId", r.listId).put("id", r.id)
+                .put("name", r.name).put("count", r.count).put("artwork", r.artwork)
+                .put("creatorId", r.creatorId))
+        }
+        prefs.edit().putString(collectedStoreKey, array.toString()).apply()
+        removeCollectedTombstone(row.gid)
+    }
+
+    fun removeCollectedStoreRow(gid: String) {
+        if (gid.isBlank()) return
+        val current = collectedStoreRows()
+        val rows = current.filterNot { it.gid == gid }
+        if (rows.size == current.size) return
+        val array = JSONArray()
+        rows.forEach { r ->
+            array.put(JSONObject()
+                .put("gid", r.gid).put("listId", r.listId).put("id", r.id)
+                .put("name", r.name).put("count", r.count).put("artwork", r.artwork)
+                .put("creatorId", r.creatorId))
+        }
+        prefs.edit().putString(collectedStoreKey, array.toString()).apply()
+    }
+
+    /** Gids the user uncollected locally that a lagging fetch may still report as collected. */
+    fun collectedTombstones(): Set<String> =
+        prefs.getStringSet(collectedTombstoneKey, emptySet()).orEmpty()
+
+    fun putCollectedTombstone(gid: String) {
+        if (gid.isBlank()) return
+        prefs.edit().putStringSet(collectedTombstoneKey, collectedTombstones() + gid).apply()
+    }
+
+    fun removeCollectedTombstone(gid: String) {
+        if (gid.isBlank() || gid !in collectedTombstones()) return
+        prefs.edit().putStringSet(collectedTombstoneKey, collectedTombstones() - gid).apply()
+    }
+
+    /** Drops the whole local collect record (logout / pure-local shutdown). */
+    fun clearCollectedStore() {
+        prefs.edit().remove(collectedStoreKey).remove(collectedTombstoneKey).apply()
+    }
+
     /**
      * Copies [songs] into a freshly collected playlist (md3's documented
      * follow-up: without it the collected list exists server-side but is
      * empty). Batches are submitted sequentially — add_song is a
      * read-modify-write per list, so parallel batches would overwrite
      * each other — and the copy stops at the first failed batch.
-     * Best effort: the collect itself already succeeded either way.
+     * Returns false when any batch fails so the caller can surface
+     * md3's partial-sync message instead of a silent empty copy.
+     *
+     * The per-song data segment is md3's buildTrackAddData verbatim:
+     * `标题|hash|专辑id|album_audio_id` — the server's tracks/add
+     * handler parses segment 4 as the mixsongid (the song's
+     * album_audio_id), and md3 documents that omitting the trailing
+     * segments makes some catalogs reject the write. r25: this used to
+     * hard-code segment 4 to 0, so every migrated row landed with a
+     * bogus mixsongid and the collected copy stayed empty (r23
+     * on-device verdict). Sonara's [Song.id] IS the album_audio_id in
+     * the dominant parse case (parseSongs' numericId), so it fills the
+     * segment directly; the title keeps its defensive |/, scrub (md3
+     * sends the raw title — a title containing ',' would corrupt the
+     * comma-joined payload either way, so the scrub only removes a
+     * failure mode md3 happens not to hit).
      */
     suspend fun addPlaylistTracks(listId: Long, songs: List<Song>): Boolean = withContext(Dispatchers.IO) {
         if (!hasSession() || listId <= 0 || songs.isEmpty()) return@withContext false
         fun clean(value: String): String = value.replace('|', ' ').replace(',', ' ')
         for (batch in songs.chunked(20)) {
             val data = batch.joinToString(",") { song ->
-                "${clean(song.title)}|${song.kugouHash()}|${song.albumId}|0"
+                "${clean(song.title)}|${song.kugouHash()}|${song.albumId}|${song.id}"
             }
             val json = request("playlist/tracks/add", mapOf("listid" to "$listId", "data" to data))
             if (json.optInt("status", 0) != 1 && json.optInt("error_code", -1) != 0) return@withContext false
@@ -1513,6 +1611,12 @@ class KugouApi(
         return ""
     }
 
+    /** Trailing audio-file extension (md3's Song.displayName set). */
+    private val audioExtensionRegex = Regex("""\.(mp3|flac|wav|m4a|ogg|aac|ape|wma|opus)$""", RegexOption.IGNORE_CASE)
+
+    /** [name] without a trailing audio extension; unchanged when it has none. */
+    private fun stripAudioExtension(name: String): String = name.replace(audioExtensionRegex, "").trim()
+
     /** union_cover out of an item's trans_param, which rec-family
      * payloads carry either as a nested object or as a stringified
      * JSON blob (optJSONObject drops the string form silently). */
@@ -1548,6 +1652,34 @@ class KugouApi(
             } else {
                 title = fileName
             }
+            // r26: this title IS a filename by construction — drop its
+            // audio extension ("玻璃.mp3" -> "玻璃"), the same name the
+            // playback side shows from the /audio detail's songname.
+            title = stripAudioExtension(title)
+        }
+        // r26: some list payloads (the /playlist/track/all/new family that
+        // serves the server 「我喜欢」 list) carry the track's only title
+        // in `name` as a raw filename — "Gareth.T - 玻璃.mp3" — while the
+        // artist arrives separately in the singer fields. The split
+        // fallback above never fires (the primary chain found a title),
+        // so the favorites page rendered the whole filename, extension
+        // and all, where the mini player (fed by songDetail's clean
+        // songname) shows just "玻璃". Clean it the conservative way,
+        // md3's toSong() prefix caliber narrowed to the filename form:
+        // only when the title starts with the exact "<artist> - " prefix
+        // AND the remainder ends in an audio extension are both stripped;
+        // anything else (real titles containing " - " or dots) is kept
+        // verbatim.
+        if (artist.isNotBlank() && title.isNotBlank()) {
+            val prefixCandidates = listOf(artist, artist.substringBefore(" / ")).distinct()
+            for (candidate in prefixCandidates) {
+                val prefix = "$candidate - "
+                if (!title.startsWith(prefix)) continue
+                val rest = title.substring(prefix.length).trim()
+                val cleaned = stripAudioExtension(rest)
+                if (cleaned != rest && cleaned.isNotBlank()) title = cleaned
+                break
+            }
         }
         if (title.isBlank()) return@mapNotNull null
         val album = o.str("album_name", "AlbumName", "albumname")
@@ -1560,7 +1692,15 @@ class KugouApi(
         val flatArtistId = o.str("artist_id", "SingerId", "singerid", "singer_id", "AuthorID").toLongOrNull() ?: 0L
         val credits = singerCredits(o)
         val artistId = if (flatArtistId > 0L) flatArtistId else credits.firstOrNull()?.id ?: 0L
-        val rawDuration = o.optLong("duration", o.optLong("Duration", o.optLong("timeLength", o.optLong("duration_128", 0L))))
+        // r26: timelength / time_length join the chain (md3's duration
+        // caliber) — the track/all/new family carries the length ONLY
+        // under the lowercase timelength (ms), which the old chain
+        // missed, leaving favorites rows at 0:00. Appended after the
+        // existing keys so working payloads keep their precedence; the
+        // shared normalization below treats it like every other key
+        // (ms values clear the 20s threshold untouched, second values
+        // are scaled up).
+        val rawDuration = o.optLong("duration", o.optLong("Duration", o.optLong("timeLength", o.optLong("timelength", o.optLong("time_length", o.optLong("duration_128", 0L))))))
         val durationMs = when {
             rawDuration <= 0L -> 0L
             rawDuration < 20_000L -> rawDuration * 1000L
@@ -1586,12 +1726,31 @@ class KugouApi(
         // (the recognition caliber) and a stringified-trans_param
         // tolerance (some rec payloads carry trans_param as a JSON
         // string, which optJSONObject silently drops).
+        // r25: r22's rescue still missed the path md3's chain actually
+        // ends on. In the discover item the album_info object lives
+        // INSIDE audio_info; flatten() spreads audio_info's keys into
+        // the merged object, so that object lands under the merged
+        // object's own "album_info" key as a JSONObject value — which
+        // str() cannot read into — while the raw top level has no
+        // album_info at all, so r22's raw reads missed too. md3 reads
+        // json2['album_info'] (the MERGED object's entry) directly.
+        // Both reads land here: the merged object's album_info object,
+        // and the raw two-level audio_info.album_info path (which also
+        // covers the case where a blank top-level album_info object
+        // shadowed the spread one in flatten()'s top-level pass). The
+        // merged trans_param read joins the raw one for the same
+        // reason — md3 reads trans_param off the merged object.
         val artwork = o.str("sizable_cover", "album_sizable_cover", "Image", "ImgUrl", "img", "pic", "cover",
             "image", "cover_pic", "union_cover")
             .ifBlank { transParamUnionCover(raw) }
+            .ifBlank { transParamUnionCover(o) }
             .ifBlank { raw.optJSONObject("audio_info")?.optString("img").orEmpty() }
+            .ifBlank { o.optJSONObject("album_info")?.optString("sizable_cover").orEmpty() }
+            .ifBlank { o.optJSONObject("album_info")?.optString("cover").orEmpty() }
             .ifBlank { raw.optJSONObject("album_info")?.optString("sizable_cover").orEmpty() }
             .ifBlank { raw.optJSONObject("album_info")?.optString("cover").orEmpty() }
+            .ifBlank { raw.optJSONObject("audio_info")?.optJSONObject("album_info")?.optString("sizable_cover").orEmpty() }
+            .ifBlank { raw.optJSONObject("audio_info")?.optJSONObject("album_info")?.optString("cover").orEmpty() }
             .ifBlank { raw.optJSONObject("audio_info")?.optString("union_cover").orEmpty() }
             .ifBlank { o.str("album_img") }
             .replace("{size}", "480")

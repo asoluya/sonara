@@ -184,12 +184,13 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     kugouRecommended = recList.orEmpty(); kugouRanks = rankList.orEmpty()
                     warmSearchLandingArtwork()
+                    prefetchRecommendedPlaylists()
                 }
                 if (app.kugou.hasSession()) {
                     runCatching { app.kugou.account() }.getOrNull()?.let { kugouAccount = it }
                     kugouVip = runCatching { app.kugou.userVipDetail() }.getOrNull()
                     runCatching { app.kugou.userPlaylists() }.getOrNull()?.let { (_, collected) ->
-                        kugouCollectedPlaylists = collected
+                        applyCollectedState(collected)
                     }
                     loadKugouFavoriteSongs()
                     refreshDislikeState()
@@ -252,8 +253,37 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private fun reloadUserPlaylists() {
         if (!app.kugou.hasSession()) return
         viewModelScope.launch {
-            fetchCollectedPlaylists()?.let { kugouCollectedPlaylists = it }
+            fetchCollectedPlaylists()?.let { applyCollectedState(it) }
         }
+    }
+
+    /**
+     * The single writer for authoritative collected-list fetches (r25).
+     * The upstream list lags a collect / uncollect by a minute or more
+     * (md3 documents ~1–2 min and keeps a persistent CollectedPlaylistStore
+     * for exactly this reason), so a raw assignment lets a lagging
+     * snapshot erase a just-collected row — r23's heart flipped back
+     * within seconds because the toggle's own immediate reload landed
+     * a pre-collect snapshot over its local upsert. Every fetch now
+     * merges through here: tombstoned gids are filtered out of the
+     * fetch, locally stored rows the fetch does not carry yet are
+     * appended, and store entries the fetch has caught up with are
+     * pruned (a store row whose gid the fetch now carries; a tombstone
+     * whose gid the fetch no longer carries).
+     */
+    private fun applyCollectedState(authoritative: List<CloudPlaylist>) {
+        val authGids = authoritative.mapNotNull { it.gid.takeIf { g -> g.isNotBlank() } }.toSet()
+        app.kugou.collectedTombstones()
+            .filter { it !in authGids }
+            .forEach { app.kugou.removeCollectedTombstone(it) }
+        app.kugou.collectedStoreRows()
+            .filter { it.gid in authGids }
+            .forEach { app.kugou.removeCollectedStoreRow(it.gid) }
+        val tombstones = app.kugou.collectedTombstones()
+        val base = authoritative.filterNot { it.gid.isNotBlank() && it.gid in tombstones }
+        val pending = app.kugou.collectedStoreRows()
+            .filter { row -> base.none { it.gid == row.gid } }
+        kugouCollectedPlaylists = base + pending
     }
 
     /** One authoritative fetch of the collected partition, or null on failure. */
@@ -275,12 +305,23 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
      * Whether [playlist] already sits in the user's collected list.
      * Matching is by gid: a collected row's global_collection_id IS the
      * original list's gid (the same field md3's _findCollectedListId
-     * matches on). State is derived from the r12 userPlaylists channel,
-     * so the button can never drift from the 我的-收藏歌单 list.
+     * matches on). r25: the local collected store outranks the derived
+     * list in both directions — md3 never derives its collect button
+     * from the (lagging) server list at all, it keeps page-local state
+     * backed by its persistent store; a tombstone therefore reads
+     * "not collected" and a stored row reads "collected" even while
+     * every fetch still shows the pre-toggle world. The list
+     * derivation below stays as the fallback for rows collected
+     * outside this session (other devices, pre-r25 installs).
      */
-    fun isPlaylistCollected(playlist: CloudPlaylist): Boolean =
-        (playlist.gid.isNotBlank() && kugouCollectedPlaylists.any { it.gid == playlist.gid }) ||
+    fun isPlaylistCollected(playlist: CloudPlaylist): Boolean {
+        if (playlist.gid.isNotBlank()) {
+            if (playlist.gid in app.kugou.collectedTombstones()) return false
+            if (app.kugou.collectedStoreRows().any { it.gid == playlist.gid }) return true
+        }
+        return (playlist.gid.isNotBlank() && kugouCollectedPlaylists.any { it.gid == playlist.gid }) ||
             (playlist.listId > 0L && kugouCollectedPlaylists.any { it.listId == playlist.listId })
+    }
 
     /**
      * Whether the collect button's COLLECT direction applies to
@@ -318,23 +359,60 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         // before this, opening a collected playlist from 我的 showed
         // no button at all and the list row had no menu either, so a
         // collected playlist could never be uncollected in-app.
-        val collectedRow = kugouCollectedPlaylists.firstOrNull {
+        val listedRow = kugouCollectedPlaylists.firstOrNull {
             (playlist.gid.isNotBlank() && it.gid == playlist.gid) ||
                 (playlist.listId > 0L && it.listId == playlist.listId)
+        }
+        // r25: the persistent collected store is the second source for
+        // the uncollect handle — while the server list still lags, the
+        // row may exist ONLY there. A tombstone vetoes a listed row, so
+        // a just-uncollected playlist cannot be "uncollected" a second
+        // time off a stale snapshot.
+        val tombstoned = playlist.gid.isNotBlank() && playlist.gid in app.kugou.collectedTombstones()
+        val collectedRow = when {
+            tombstoned -> null
+            listedRow != null -> listedRow
+            else -> app.kugou.collectedStoreRows().firstOrNull {
+                playlist.gid.isNotBlank() && it.gid == playlist.gid
+            }
         }
         if (collectedRow == null && !canCollectPlaylist(playlist)) return
         collectJob = viewModelScope.launch {
             if (collectedRow != null) {
                 // /playlist/del wants the SUBSCRIPTION listid, which only
-                // the collected row carries.
-                if (runCatching { app.kugou.uncollectPlaylist(collectedRow.listId) }.getOrDefault(false)) {
+                // the collected row carries. r25: a row whose listId was
+                // never resolved (the collect response carried none and
+                // the recovery fetch raced the server lag) resolves it
+                // now from a fresh fetch — md3's _findCollectedListId
+                // fallback (match by gid, then by name) — instead of
+                // calling del with 0 and failing invisibly.
+                var deleteListId = collectedRow.listId
+                if (deleteListId <= 0) {
+                    fetchCollectedPlaylists()?.let { fresh ->
+                        applyCollectedState(fresh)
+                        deleteListId = fresh.firstOrNull {
+                            (playlist.gid.isNotBlank() && it.gid == playlist.gid) || it.name == playlist.name
+                        }?.listId ?: deleteListId
+                    }
+                }
+                if (deleteListId > 0 && runCatching { app.kugou.uncollectPlaylist(deleteListId) }.getOrDefault(false)) {
                     actionMessage = tr("uncollect_success", "已取消收藏")
-                    // r23: drop the row locally at once — the same
-                    // local-first step uncollectCollectedPlaylist already
-                    // took. The detail button derives from this list, so
-                    // it flips in the same frame as the toast instead of
-                    // waiting on the reload below.
-                    kugouCollectedPlaylists = kugouCollectedPlaylists.filterNot { it.listId == collectedRow.listId }
+                    // r23: drop the row locally at once. The detail
+                    // button derives from this list, so it flips in the
+                    // same frame as the toast instead of waiting on the
+                    // reload below.
+                    val rowGid = collectedRow.gid.ifBlank { playlist.gid }
+                    kugouCollectedPlaylists = kugouCollectedPlaylists.filterNot {
+                        it.listId == deleteListId || (rowGid.isNotBlank() && it.gid == rowGid)
+                    }
+                    // r25: record the uncollect in the persistent
+                    // store too, so a lagging reload cannot resurrect
+                    // the row (md3's store discipline, mirrored for
+                    // the delete direction).
+                    if (rowGid.isNotBlank()) {
+                        app.kugou.removeCollectedStoreRow(rowGid)
+                        app.kugou.putCollectedTombstone(rowGid)
+                    }
                     reloadUserPlaylists()
                 } else {
                     actionMessage = tr("uncollect_failed", "取消收藏失败，请重试")
@@ -356,6 +434,20 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                     // synchronously on success for the same reason. The
                     // reload still runs and re-syncs authoritative rows.
                     upsertCollectedRow(playlist.copy(listId = if (newListId > 0) newListId else playlist.listId))
+                    // r25: persist the same row in the local collected
+                    // store in the same frame. r23's upsert alone was
+                    // not enough — the reload fired just below (and any
+                    // concurrently finishing refreshKugou) assigns the
+                    // fetched list wholesale, and the server list lags
+                    // a collect by a minute or more, so the pre-collect
+                    // snapshot erased the upsert and the heart flipped
+                    // back hollow in the same screenshot that toasted
+                    // success. The store is what survives those writes:
+                    // applyCollectedState re-appends it over every
+                    // lagging fetch, and isPlaylistCollected consults
+                    // it before the derived list (md3's
+                    // CollectedPlaylistStore discipline).
+                    app.kugou.putCollectedStoreRow(playlist.copy(listId = if (newListId > 0) newListId else playlist.listId))
                     // md3's follow-up: copy the tracks over, else the new
                     // list is an empty shell server-side. Background and
                     // best-effort — the collect itself already stands.
@@ -371,15 +463,30 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                         reloadUserPlaylists()
                     } else {
                         fetchCollectedPlaylists()?.let { fresh ->
-                            kugouCollectedPlaylists = fresh
+                            applyCollectedState(fresh)
                             targetListId = fresh.firstOrNull {
                                 (playlist.gid.isNotBlank() && it.gid == playlist.gid) || it.name == playlist.name
                             }?.listId ?: targetListId
                         }
                     }
                     val resolvedListId = targetListId
-                    if (resolvedListId != null && resolvedListId > 0 && content.songs.isNotEmpty()) {
-                        runCatching { app.kugou.addPlaylistTracks(resolvedListId, content.songs) }
+                    if (resolvedListId != null && resolvedListId > 0) {
+                        // Keep the stored row's listId current so a
+                        // later uncollect never has to re-resolve it.
+                        app.kugou.putCollectedStoreRow(playlist.copy(listId = resolvedListId))
+                        if (content.songs.isNotEmpty()) {
+                            // r25: the migration result is no longer
+                            // discarded — md3 checks every batch and
+                            // tells the user when the copy only partly
+                            // landed, instead of leaving a silently
+                            // empty shell behind a success toast.
+                            val migrated = runCatching {
+                                app.kugou.addPlaylistTracks(resolvedListId, content.songs)
+                            }.getOrDefault(false)
+                            if (!migrated) {
+                                actionMessage = tr("collect_partial", "收藏成功，但部分歌曲未同步完成")
+                            }
+                        }
                     }
                 } else {
                     actionMessage = tr("collect_failed", "收藏失败，请重试")
@@ -402,6 +509,13 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             if (runCatching { app.kugou.uncollectPlaylist(playlist.listId) }.getOrDefault(false)) {
                 actionMessage = tr("uncollect_success", "已取消收藏")
                 kugouCollectedPlaylists = kugouCollectedPlaylists.filterNot { it.listId == playlist.listId }
+                // r25: same store bookkeeping as the detail toggle —
+                // drop the stored row and tombstone the gid so a
+                // lagging reload cannot bring the row back.
+                if (playlist.gid.isNotBlank()) {
+                    app.kugou.removeCollectedStoreRow(playlist.gid)
+                    app.kugou.putCollectedTombstone(playlist.gid)
+                }
                 reloadUserPlaylists()
             } else {
                 actionMessage = tr("uncollect_failed", "取消收藏失败，请重试")
@@ -478,6 +592,52 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         if (!cloudEnabled) return
         refreshHome()
         if (app.kugou.hasSession()) loadKugouCloud()
+        prefetchRecommendedPlaylists()
+    }
+
+    private val prefetchedPlaylistKeys = mutableSetOf<Long>()
+    private var playlistPrefetchJob: Job? = null
+
+    /**
+     * Recommended-playlist first-screen prefetch (r25, the app-wide
+     * preload rule): the 推荐歌单 rows on the home / 我的 surfaces
+     * previously paid their first songs request inside the detail
+     * page's opening frames, so the first tap on any of them stalled.
+     * Once the recommended list lands, the first few playlists' first
+     * pages are pulled in the background through the SAME loader the
+     * detail page uses — [loadCloudSongs] into the same [cloudContents]
+     * entry [openCloudPlaylist] will hand out — so a first open hits
+     * the warm content instead of the network, and each loaded
+     * playlist's song covers join the Coil warm-up.
+     *
+     * Discipline: strictly sequential (one playlist at a time, never a
+     * burst), idempotent per playlist per process, and a no-op while a
+     * previous pass is still running. The r19 poisoned-cache guard is
+     * inherited, not bypassed: songs only ever land in a content
+     * through loadCloudSongs' success path, a failed / empty prefetch
+     * writes no songs, and openCloudPlaylist's stale-content rule
+     * drops a failed prefetch entry (empty + loaded + count > 0) and
+     * reloads fresh when the user actually opens it.
+     */
+    fun prefetchRecommendedPlaylists() {
+        if (!cloudEnabled || playlistPrefetchJob?.isActive == true) return
+        val targets = kugouRecommended
+            .filter { it.gid.isNotBlank() || it.id > 0 }
+            .take(6)
+        if (targets.isEmpty()) return
+        playlistPrefetchJob = viewModelScope.launch {
+            for (playlist in targets) {
+                val key = contentKey(playlist)
+                if (!prefetchedPlaylistKeys.add(key)) continue
+                val content = cloudContents.getOrPut(key) { CloudPlaylistContent(playlist) }
+                if (content.songs.isNotEmpty() || content.loading) continue
+                loadCloudSongs(content)
+                content.job?.join()
+                if (content.songs.isNotEmpty()) {
+                    warmArtwork(content.songs.take(12).map { it.artwork })
+                }
+            }
+        }
     }
 
     /**
@@ -793,6 +953,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     fun logoutKugou() {
         kugouGeneration++; kugouJob?.cancel(); kugouLoading = false
         app.kugou.clearSession()
+        app.kugou.clearCollectedStore()
         kugouAccount = null; kugouMessage = ""; kugouVip = null
         kugouCollectedPlaylists = emptyList()
         kugouDislikedHashes = emptySet(); dislikeLoaded = false
@@ -842,6 +1003,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
         resetCloudPaging()
         kugouRecommended = emptyList(); kugouRanks = emptyList(); cloudBusy = false
+        app.kugou.clearCollectedStore()
         kugouCollectedPlaylists = emptyList()
         kugouDislikedHashes = emptySet(); dislikeLoaded = false
         kugouCloudSongs = emptyList(); kugouCloudLoaded = false
@@ -1623,21 +1785,38 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
      * the own-list first page comes back empty and a gid is available,
      * fall back to that channel for display; the content remembers the
      * fallback so later pages stay on the channel that served page one.
-     * Only a business-OK empty page falls back — real failures still
-     * throw out of playlistSongs and mark the load failed.
+     * (r25 widened the trigger: a business-ERROR first page falls back
+     * too — see the note inside.)
      */
     private suspend fun loadPlaylistPage(content: CloudPlaylistContent): CloudPage<Song> {
         val routed = if (content.gidFallback) content.playlist.copy(listId = 0) else content.playlist
-        val page = app.kugou.playlistSongs(routed, content.offset)
-        if (content.offset == 0 && page.items.isEmpty() && !content.gidFallback &&
-            content.playlist.listId > 0 && content.playlist.gid.isNotBlank()) {
+        val primary = runCatching { app.kugou.playlistSongs(routed, content.offset) }
+        val page = primary.getOrNull()
+        // r25: the gid fallback now also fires when the subscription
+        // channel THROWS, not only when it returns a biz-OK empty page.
+        // md3's PlaylistSongsLoader treats both the same way (any
+        // listid-channel failure or empty result falls through to the
+        // gid channel); r23 only handled the empty case, so a
+        // subscription copy whose track/all/new answered with a
+        // business error (the server wraps upstream biz errors as
+        // HTTP 502 + body, which playlistSongs surfaces as a
+        // CloudApiException — the 「酷狗请求失败 (-1)」 dialog in the
+        // r23 verdict) never reached the fallback and the page settled
+        // on 加载失败 even though the same songs were servable through
+        // the public gid channel. The primary failure still propagates
+        // when the gid channel also fails or comes back empty-handed
+        // in the throw case (md3 settles its error state the same way);
+        // a biz-OK empty primary keeps settling as an empty page.
+        if (content.offset == 0 && !content.gidFallback &&
+            content.playlist.listId > 0 && content.playlist.gid.isNotBlank() &&
+            (page == null || page.items.isEmpty())) {
             val pub = runCatching { app.kugou.playlistSongs(content.playlist.copy(listId = 0), 0) }.getOrNull()
             if (pub != null && pub.items.isNotEmpty()) {
                 content.gidFallback = true
                 return pub
             }
         }
-        return page
+        return page ?: throw primary.exceptionOrNull() ?: IllegalStateException("PLAYLIST_SONGS_FAILED")
     }
 
     private fun loadCloudSongs(content: CloudPlaylistContent, refresh: Boolean = false) {
