@@ -277,7 +277,6 @@ class AuraSettings(context: Context) {
             .putString("localBannerStyleConfigs", encodeBannerStyleConfigs(v.localBannerStyleConfigs))
             .apply()
         value = v
-        com.sonara.app.widget.WidgetUpdateCoordinator.requestUpdate(appContext)
     }
 
     companion object {

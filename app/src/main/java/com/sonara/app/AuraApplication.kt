@@ -2,7 +2,6 @@ package com.sonara.app
 
 import android.app.Application
 import android.content.Context
-import android.content.res.Configuration
 import com.sonara.app.data.*
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -27,15 +26,6 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
         history = LibraryHistory(this)
         kugou = KugouApi(this)
         com.sonara.app.download.MusicDownloads.resume(this)
-        if (com.sonara.app.widget.WidgetUpdateCoordinator.hasActiveWidgets(this)) {
-            com.sonara.app.widget.WidgetUpdateCoordinator.requestUpdate(this)
-        }
-    }
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        if (com.sonara.app.widget.WidgetUpdateCoordinator.hasActiveWidgets(this)) {
-            com.sonara.app.widget.WidgetUpdateCoordinator.requestUpdate(this)
-        }
     }
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
         .components {

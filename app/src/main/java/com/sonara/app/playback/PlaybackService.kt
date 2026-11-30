@@ -1,13 +1,8 @@
 package com.sonara.app.playback
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.core.app.NotificationCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -24,13 +19,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.sonara.app.AuraApplication
 import com.sonara.app.MainActivity
-import com.sonara.app.R
 import com.sonara.app.auramix.AuraMixManager
 import com.sonara.app.data.LocalAudioArtwork
-import com.sonara.app.widget.WidgetActionReceiver
-import com.sonara.app.widget.WidgetPlaybackSnapshot
-import com.sonara.app.widget.WidgetPlaybackState
-import com.sonara.app.widget.WidgetUpdateCoordinator
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -47,14 +37,6 @@ import kotlinx.coroutines.cancel
 
 @UnstableApi
 class PlaybackService : MediaSessionService() {
-    companion object {
-        @Volatile
-        internal var activeInstance: PlaybackService? = null
-            private set
-        private const val WIDGET_FALLBACK_CHANNEL_ID = "aura.widget.fallback"
-        private const val WIDGET_FALLBACK_NOTIFICATION_ID = 9001
-    }
-
     private var session: MediaSession? = null
     private var playerInstance: ExoPlayer? = null
     private var transportInstance: com.sonara.app.audio.FadingPlayer? = null
@@ -63,7 +45,6 @@ class PlaybackService : MediaSessionService() {
     private var auraMix: AuraMixManager? = null
     override fun onCreate() {
         super.onCreate()
-        activeInstance = this
         val app = application as AuraApplication
         val http = OkHttpDataSource.Factory(com.sonara.app.data.CloudHttpClient.media)
         val audioCache = PlaybackAudioCache.get(this)
@@ -169,7 +150,6 @@ class PlaybackService : MediaSessionService() {
                         androidx.media3.common.Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
                     )) {
                     saveState(player)
-                    WidgetUpdateCoordinator.requestUpdate(this@PlaybackService)
                 }
             }
         })
@@ -185,7 +165,6 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(activity)
             .setBitmapLoader(bitmapLoader)
             .build()
-        WidgetUpdateCoordinator.requestUpdate(this)
         serviceScope.launch {
             val prefs = PlaybackPreferences(this@PlaybackService)
             var lastSavedPosition = -1L
@@ -209,86 +188,6 @@ class PlaybackService : MediaSessionService() {
             }
         }
     }
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val result = super.onStartCommand(intent, flags, startId)
-        val action = intent?.action
-        if (action in WidgetActionReceiver.SUPPORTED_ACTIONS) {
-            if ((playerInstance?.mediaItemCount ?: 0) <= 0) {
-                ensureFallbackForegroundAndStop()
-            } else {
-                handleWidgetAction(intent, forcePlayOnColdStart = true)
-            }
-        }
-        return result
-    }
-
-    internal fun currentWidgetSnapshot(): WidgetPlaybackSnapshot? {
-        val player = playerInstance ?: return null
-        val playRequested = transportInstance?.isPlayRequested ?: player.playWhenReady
-        return WidgetPlaybackState.fromLivePlayer(player, playRequested)
-    }
-
-    internal fun handleWidgetAction(intent: Intent?, forcePlayOnColdStart: Boolean = false) {
-        val player = playerInstance ?: return
-        val transport = transportInstance ?: return
-        when (intent?.action) {
-            WidgetActionReceiver.ACTION_PLAY_PAUSE -> {
-                if (!forcePlayOnColdStart && transport.isPlayRequested) {
-                    transport.pause()
-                } else {
-                    if (player.playbackState == androidx.media3.common.Player.STATE_IDLE) {
-                        player.prepare()
-                    }
-                    transport.play()
-                }
-            }
-            WidgetActionReceiver.ACTION_NEXT -> {
-                if (player.playbackState == androidx.media3.common.Player.STATE_IDLE) {
-                    player.prepare()
-                }
-                transport.seekToNextMediaItem()
-                if (forcePlayOnColdStart) transport.play()
-            }
-            WidgetActionReceiver.ACTION_PREV -> {
-                if (player.playbackState == androidx.media3.common.Player.STATE_IDLE) {
-                    player.prepare()
-                }
-                transport.seekToPrevious()
-                if (forcePlayOnColdStart) transport.play()
-            }
-            WidgetActionReceiver.ACTION_PLAY_QUEUE_INDEX -> {
-                val index = intent.getIntExtra(WidgetActionReceiver.EXTRA_QUEUE_INDEX, -1)
-                if (index in 0 until player.mediaItemCount) {
-                    player.seekToDefaultPosition(index)
-                    player.prepare()
-                    transport.play()
-                }
-            }
-        }
-        WidgetUpdateCoordinator.requestUpdate(this)
-    }
-
-    private fun ensureFallbackForegroundAndStop() {
-        val nm = getSystemService(NotificationManager::class.java)
-        if (nm != null && nm.getNotificationChannel(WIDGET_FALLBACK_CHANNEL_ID) == null) {
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    WIDGET_FALLBACK_CHANNEL_ID,
-                    "Sonara Playback",
-                    NotificationManager.IMPORTANCE_LOW,
-                ),
-            )
-        }
-        val notification: Notification = NotificationCompat.Builder(this, WIDGET_FALLBACK_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_aura)
-            .setContentTitle("Sonara")
-            .setSilent(true)
-            .build()
-        startForeground(WIDGET_FALLBACK_NOTIFICATION_ID, notification)
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
-
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
     override fun onTaskRemoved(rootIntent: Intent?) {
         session?.player?.let(::saveState)
@@ -297,14 +196,12 @@ class PlaybackService : MediaSessionService() {
         }
     }
     override fun onDestroy() {
-        if (activeInstance === this) activeInstance = null
         serviceScope.cancel()
         auraMix?.close(); auraMix = null
         playerInstance = null
         transportInstance = null
         session?.run { saveState(player); player.release(); release() }
         session = null
-        WidgetUpdateCoordinator.requestUpdate(this)
         super.onDestroy()
     }
 

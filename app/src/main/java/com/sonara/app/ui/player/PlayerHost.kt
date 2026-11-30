@@ -1405,7 +1405,13 @@ private fun FullPlayerArtworkLayer(
             placeholderTint = m.activeInk.copy(alpha = .3f),
             immersiveFeather = immFeather,
             immersiveHorizontal = landscapeGeom != null,
-            featherBlurScale = if (m.e > .001f && m.e < .999f) .45f else 1f,
+            // r36: the r11 mid-morph cost reduction also applies while the
+            // lyrics toggle is mid-flight (0 < p < 1): the recorded cover
+            // backdrop and the feather blur over it re-run per frame as the
+            // cover's layout size animates, and on the return leg the cover
+            // grows back to full size, so the full 1f radius stacked onto
+            // the most expensive frames. At rest (p = 0 or 1) it is 1f.
+            featherBlurScale = if ((m.e > .001f && m.e < .999f) || (m.p > .001f && m.p < .999f)) .45f else 1f,
             motionVideoPath = motionVideoPath,
             motionPlaying = motionVideoAllowed && m.motionOverlayAlpha > 0.01f && m.coverflowReveal < 0.5f && mixVisual == null,
             motionOverlayAlpha = m.motionOverlayAlpha * (1f - m.coverflowReveal),
@@ -1946,7 +1952,17 @@ private fun FullPlayerChromeAndLyricsLayer(
                     val morphAlpha = m.alpha
                     val shareExitAlpha = if (m.shareActive) 1f - lyricShareSmoothStep(.06f, .62f, m.shareP) else 1f
                     this.alpha = morphAlpha * m.p * (1f - queueBlend) * shareExitAlpha
-                    setPlayerLayerBlur(((1f - morphAlpha) * 14f + (1f - m.p) * 12f + queueBlend * (1f - queueBlend) * 20f).dp)
+                    // r36: no live blur on the lyrics layer during the
+                    // lyrics<->cover toggle. The old (1f - p) * 12dp term ran
+                    // a changing-radius BlurEffect over the self-redrawing
+                    // native lyric view for the whole transition; on the way
+                    // back its radius grows exactly while the cover grows
+                    // back to full size, stacking two full-screen GPU passes
+                    // into the same frames (the enter direction staggers
+                    // them: the cover only shrinks). The exit keeps its
+                    // form — alpha by p plus the 24dp rise below. The morph
+                    // and queue-blend terms are other transitions' and stay.
+                    setPlayerLayerBlur(((1f - morphAlpha) * 14f + queueBlend * (1f - queueBlend) * 20f).dp)
                     var tx = 0f
                     var ty = (1f - m.p) * 24.dp.toPx()
                     if (m.shareActive && shareTransition != null) {
@@ -2892,7 +2908,18 @@ internal fun Cover(uri: String, modifier: Modifier, radius: Dp, bottomRadius: Dp
                             animation = animation,
                             enabled = animate,
                             shape = coverShape,
-                            placeholderBackgroundColor = placeholderColor,
+                            // r36: no white placeholder wash behind the
+                            // artwork. placeholderColor is white at an alpha
+                            // coupled to the lyrics feather ((1f - feather)
+                            // rises as the lyrics view closes), and the
+                            // immersive cover box — whose layout size
+                            // animates during the toggle — could show that
+                            // wash at the top of the screen for a frame on
+                            // the return leg. The decoded artwork (fixed
+                            // 1600px request) covers the box in both
+                            // directions; the empty-uri branch below still
+                            // paints the placeholder itself.
+                            placeholderBackgroundColor = Color.Transparent,
                             slideDistancePx = slideDistancePx,
                         )
                     } else if (showPlaceholderBackground) {

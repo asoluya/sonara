@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.Dp
@@ -16,7 +17,6 @@ import com.sonara.app.ui.navigation.InteractiveHighlight
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.*
-import com.kyant.backdrop.shadow.Shadow
 import kotlin.math.abs
 
 /** Shared toolbar material and touch/drag behavior, also used by the morphing lyric menu. */
@@ -60,7 +60,15 @@ internal fun InteractiveToolbarGlass(
                     chromaticAberration = opticalStrength >= .75f && refractionScale >= .75f)
             },
             highlight = { toolbarGlassHighlight(drag.pressProgress).let { it.copy(alpha = it.alpha * opticalStrength) } },
-            shadow = { Shadow.Default.copy(radius = 5.dp, color = Color.Black, alpha = .24f) },
+            // r35: no kyant Shadow element. It records its own offscreen layer
+            // OUTSIDE this node's shape-clipped layer — a black shape fill in a
+            // square-bounded layer, hollowed out only by a second Clear-mask
+            // pass in the same record. On the first frame of a predictive-back
+            // drag (the page subtree re-composites as the shell motion state
+            // flips) that layer can present unmasked for one frame: a square
+            // black block behind the round button. The halo is drawn by the
+            // sibling below instead, in the normal composition pass.
+            shadow = { null },
             innerShadow = null,
             layerBlock = {
                 scaleX = drag.scaleX; scaleY = drag.scaleY
@@ -73,6 +81,22 @@ internal fun InteractiveToolbarGlass(
     Box(modifier.then(highlight.gestureModifier).then(drag.modifier)
         .clickable(interactionSource = null, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center) {
+        if (backdrop != null && advancedMaterial) {
+            // r35: the drop halo, replacing the kyant Shadow element — a plain
+            // black circle, slightly larger than the button and blurred in
+            // its own layer, so only the soft falloff ring shows around the
+            // surface. Same resting read as the old shadow (black, ~5dp
+            // falloff, slight downward bias), but it is ordinary content in
+            // the composition pass: no separate record, no mask pass, and its
+            // corners are transparent by construction — it can never present
+            // as a square block on a gesture's first frame.
+            Box(Modifier.matchParentSize().graphicsLayer {
+                alpha = glassAlpha
+                scaleX = 1.14f
+                scaleY = 1.14f
+                translationY = 1.dp.toPx()
+            }.blur(5.dp).background(Color.Black.copy(alpha = .18f), CircleShape))
+        }
         Box(Modifier.matchParentSize().graphicsLayer { alpha = glassAlpha }
             .then(surfaceModifier).then(highlight.modifier))
         content()
