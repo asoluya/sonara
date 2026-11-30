@@ -1,6 +1,8 @@
 name: cleanup-r34
 on:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   cleanup:
     runs-on: ubuntu-latest
