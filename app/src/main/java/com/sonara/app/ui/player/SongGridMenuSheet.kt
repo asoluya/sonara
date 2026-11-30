@@ -33,6 +33,7 @@ import com.kyant.backdrop.Backdrop
 import com.sonara.app.AuraViewModel
 import com.sonara.app.data.Song
 import com.sonara.app.ui.Artwork
+import com.sonara.app.ui.FavoriteActiveColor
 import com.sonara.app.ui.ListArtworkCornerRadius
 import com.sonara.app.ui.tr
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -88,10 +89,10 @@ internal fun SongGridMenuSheet(
     LaunchedEffect(song.key) { model.refreshDislikeState() }
 
     @Composable
-    fun RowScope.cell(icon: ImageVector, label: String, active: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    fun RowScope.cell(icon: ImageVector, label: String, active: Boolean = false, enabled: Boolean = true, activeColor: Color = MiuixTheme.colorScheme.primary, onClick: () -> Unit) {
         val tint = when {
             !enabled -> foreground.copy(alpha = .35f)
-            active -> MiuixTheme.colorScheme.primary
+            active -> activeColor
             else -> foreground
         }
         Column(
@@ -135,6 +136,7 @@ internal fun SongGridMenuSheet(
                     if (favorite) MiuixIcons.Regular.FavoritesFill else MiuixIcons.Regular.Favorites,
                     if (favorite) tr("unfavorite", "取消收藏") else tr("favorite", "收藏"),
                     active = favorite,
+                    activeColor = FavoriteActiveColor,
                 ) { model.toggleFavorite(song) }
                 cell(MiuixIcons.Regular.Layers, tr("play_next", "下一首播放")) { model.enqueueNext(song); dismiss() }
                 cell(MiuixIcons.Regular.AddFolder, tr("add_to_playlist", "收藏到歌单")) { playlistMounted = true; playlistOpen = true }

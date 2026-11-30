@@ -147,6 +147,13 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     var kugouRanks by mutableStateOf<List<KugouRank>>(emptyList()); private set
     /** r12 （我的 page): the user's collected Kugou playlists from /user/playlist. (The created half of the same response lost its only consumer when r19 removed the 「我创建的歌单」 section; the channel still returns both.) */
     var kugouCollectedPlaylists by mutableStateOf<List<CloudPlaylist>>(emptyList()); private set
+    /** r22: the server 「我喜欢」 playlist's songs, paged in whole by
+     * [loadKugouFavoriteSongs] on every refreshKugou. Sonara's hearts
+     * are a local-only history set and never imported this list, so
+     * the 我的喜欢 card counted only songs hearted inside Sonara
+     * (2 on the user's device) against a Kugou-side favorites list
+     * built up over years — the "wrong number" he reported. */
+    var kugouFavoriteSongs by mutableStateOf<List<Song>>(emptyList()); private set
     var kugouCloudSongs by mutableStateOf<List<Song>>(emptyList()); private set
     var kugouCloudLoaded by mutableStateOf(false); private set
     var kugouCloudLoading by mutableStateOf(false); private set
@@ -184,6 +191,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                     runCatching { app.kugou.userPlaylists() }.getOrNull()?.let { (_, collected) ->
                         kugouCollectedPlaylists = collected
                     }
+                    loadKugouFavoriteSongs()
                     refreshDislikeState()
                 }
             } catch (e: CancellationException) { throw e }
@@ -372,14 +380,76 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     /** Enqueues the landing rows' artwork into Coil's cache ahead of the
      * search page, so its first composition decodes from local cache. */
     private fun warmSearchLandingArtwork() {
-        val urls = kugouRecommended.take(6).map { it.artwork } + kugouRanks.take(6).map { it.artwork }
-        if (urls.none { it.isNotBlank() }) return
+        warmArtwork(kugouRecommended.take(6).map { it.artwork } + kugouRanks.take(6).map { it.artwork })
+    }
+
+    /** Enqueues artwork URLs into Coil's cache ahead of their surface,
+     * so the surface's first composition decodes from local cache
+     * instead of paying the fetch + decode in its first frames. The
+     * enqueue is asynchronous (Coil fetches on its own dispatchers);
+     * nothing here touches the main thread beyond the call itself. */
+    private fun warmArtwork(urls: List<String>) {
+        val distinct = urls.filter { it.isNotBlank() }.distinct()
+        if (distinct.isEmpty()) return
         runCatching {
             val loader = SingletonImageLoader.get(app)
-            urls.filter { it.isNotBlank() }.distinct().forEach { url ->
+            distinct.forEach { url ->
                 loader.enqueue(ImageRequest.Builder(app).data(url).build())
             }
         }
+    }
+
+    /** Home first-screen covers (r22): the daily + brush rows and the
+     * radio tiles of the 电台 tab — the three home surfaces whose
+     * artwork previously decoded cold inside their first paint. */
+    private fun warmHomeArtwork() {
+        warmArtwork(
+            homeDaily.take(8).map { it.artwork } + homeBrush.take(8).map { it.artwork } +
+                kugouRadios.take(6).map { it.artwork },
+        )
+    }
+
+    /**
+     * Startup warm-up for the home and 我的 first screens (r22),
+     * called from the shell's existing delayed prefetch point next to
+     * [prefetchSearchLanding]. Everything kicked here is an existing
+     * idempotent loader with its own in-flight guard, and all of the
+     * work runs on viewModelScope / IO: refreshHome is the same call
+     * the home tab makes on first composition (this just makes its
+     * timing deterministic and lets its covers warm inside the job),
+     * and loadKugouCloud is the once-per-session cloud-drive load
+     * whose absence left the 我的 page's 云盘音乐 card sitting at
+     * its initial 0 until the cloud page itself was first opened.
+     * The 我的 page's other data (collected playlists, favorites,
+     * account) already rides refreshKugou, which the search prefetch
+     * kicks in the same delayed block.
+     */
+    fun prefetchHomeAndMine() {
+        if (!cloudEnabled) return
+        refreshHome()
+        if (app.kugou.hasSession()) loadKugouCloud()
+    }
+
+    /**
+     * Pages the server 「我喜欢」 playlist's songs in whole (r22) —
+     * the favorites list is a card-count + page source, so a partial
+     * first page would understate both; the loop follows the
+     * playlistSongs paging caliber and caps at 1000 songs. Runs
+     * inside refreshKugou's session block, on its IO context.
+     */
+    private suspend fun loadKugouFavoriteSongs() {
+        val playlist = runCatching { app.kugou.favoritesPlaylist() }.getOrNull() ?: return
+        val all = mutableListOf<Song>()
+        var offset = 0
+        while (all.size < 1000) {
+            val page = runCatching { app.kugou.playlistSongs(playlist, offset, 100) }.getOrNull() ?: break
+            if (page.items.isEmpty()) break
+            all += page.items
+            offset = page.nextOffset
+            if (!page.hasMore) break
+        }
+        kugouFavoriteSongs = all
+        knownSongs.putAll(all.associateBy { it.key })
     }
 
     /** Loads the Kugou cloud-drive songs once per session （我的云盘 page); [force] re-fetches (upload completion refresh). */
@@ -616,6 +686,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             radios.await()?.let { kugouRadios = it }
+            warmHomeArtwork()
         }
     }
 
@@ -1721,6 +1792,20 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val favorites = history.favorites()
         return (songs + knownSongs.values).distinctBy { it.key }.filter { it.key in favorites }
     }
+
+    /**
+     * What the 我的 page's 我的喜欢 card counts and opens (r22): the
+     * server 「我喜欢」 songs ([kugouFavoriteSongs]) merged ahead of
+     * the local heart history ([favoriteTracks]), deduped by key — one
+     * list, so the card's number is the page's song count by
+     * construction, from the same source, with no metadata count
+     * field involved. Songs hearted only inside Sonara still appear
+     * (the local half); when signed out or before the first
+     * refreshKugou lands, the merged list is exactly the local half,
+     * which is the pre-r22 behavior.
+     */
+    fun favoriteDisplayTracks(): List<Song> =
+        (kugouFavoriteSongs + favoriteTracks()).distinctBy { it.key }
 
     /** Recently played songs, newest first, resolved like [favoriteTracks]. */
     fun recentTracks(): List<Song> =

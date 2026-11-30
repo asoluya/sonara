@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -62,15 +64,36 @@ fun HomePage(
     model: AuraViewModel,
     padding: PaddingValues,
     activeTab: Int,
+    pagerState: PagerState,
+    userScrollEnabled: Boolean,
 ) {
     val bottomPad = padding.calculateBottomPadding()
     Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val inner = PaddingValues(bottom = bottomPad)
-            when (activeTab) {
-                1 -> HomeRankingTab(model, inner)
-                2 -> HomeRadioTab(model, inner)
-                else -> HomeRecommendTab(model, inner)
+            // r22: the three tabs live in a HorizontalPager so the
+            // content swipes between them; the pager is the codebase's
+            // existing foundation pager (the player coverflow's), no
+            // new dependency. Gesture arbitration is the pager's own:
+            // it only claims drags that pass touch slop as
+            // predominantly horizontal, so the tabs' vertical
+            // LazyColumns keep their scrolls and a page turn never
+            // starts from a list scroll. userScrollEnabled is the
+            // stack-base gate from AuraRoot (locked while any page is
+            // pushed). The pages themselves sit under this subtree's
+            // existing null-toolbar-backdrop context, so two pages
+            // being visible mid-swipe records nothing — no new
+            // backdrop surface is created by the swipe.
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = userScrollEnabled,
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                when (page) {
+                    1 -> HomeRankingTab(model, inner)
+                    2 -> HomeRadioTab(model, inner)
+                    else -> HomeRecommendTab(model, inner)
+                }
             }
         }
     }
@@ -88,6 +111,7 @@ internal fun HomeTopTabs(
     tabs: List<String>,
     selected: Int,
     navigationStyle: String,
+    pagerState: PagerState?,
     onSelected: (Int) -> Unit,
 ) {
     when (LocalAppUiStyle.current) {
@@ -97,7 +121,7 @@ internal fun HomeTopTabs(
         }
         AppUiStyle.HYPER -> Unit
     }
-    MiboStyleSegmentedTabs(tabs, selected, navigationStyle, onSelected)
+    MiboStyleSegmentedTabs(tabs, selected, navigationStyle, pagerState, onSelected)
 }
 
 /**
@@ -135,6 +159,7 @@ private fun MiboStyleSegmentedTabs(
     tabs: List<String>,
     selected: Int,
     navigationStyle: String,
+    pagerState: PagerState?,
     onSelected: (Int) -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
@@ -146,8 +171,27 @@ private fun MiboStyleSegmentedTabs(
     val selectedSurface = if (dark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
     val contentColor = if (dark) Color.White else Color.Black
     val position = remember { Animatable(selected.toFloat()) }
-    LaunchedEffect(selected) {
-        position.animateTo(selected.toFloat(), SonaraMotion.smallSpring())
+    // r22: with a pager in play the pill is driven by the pager's
+    // fractional position — the same 0.7/380 spring Animatable chases
+    // (currentPage + offsetFraction), so the indicator follows the
+    // finger mid-swipe with its velocity (and the velocity stretch
+    // below) intact, and a strip click lands through the pager's own
+    // animateScrollToPage along the identical path. The settled-page
+    // LaunchedEffect driver remains only as the no-pager fallback.
+    if (pagerState != null) {
+        LaunchedEffect(pagerState) {
+            snapshotFlow { pagerState.currentPage + pagerState.currentPageOffsetFraction }
+                .collect { target ->
+                    position.animateTo(
+                        target.coerceIn(0f, (tabs.size - 1).toFloat()),
+                        SonaraMotion.smallSpring(),
+                    )
+                }
+        }
+    } else {
+        LaunchedEffect(selected) {
+            position.animateTo(selected.toFloat(), SonaraMotion.smallSpring())
+        }
     }
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),

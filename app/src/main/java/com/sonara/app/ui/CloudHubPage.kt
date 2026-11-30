@@ -1,8 +1,10 @@
 package com.sonara.app.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -14,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,13 +29,16 @@ import com.sonara.app.data.SearchCategory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.DropdownDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.basic.ArrowRight
 import top.yukonga.miuix.kmp.icon.extended.CloudFill
 import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
 import top.yukonga.miuix.kmp.icon.extended.Music
@@ -196,9 +203,13 @@ private fun KugouProfileHeader(model: AuraViewModel) {
 @Composable
 private fun KugouShortcutGrid(model: AuraViewModel, open: (String) -> Unit) {
     val revision = model.history.revision
-    val favoriteTracks = remember(revision, model.songs) { model.favoriteTracks() }
+    // r22: the card counts and opens ONE merged list (server 「我喜欢」
+    // + local hearts, see favoriteDisplayTracks) — the old count read
+    // the raw local key set, which both ignored the Kugou-side list
+    // entirely and counted keys the page itself could not resolve.
+    val favoriteTracks = remember(revision, model.songs, model.kugouFavoriteSongs) { model.favoriteDisplayTracks() }
     val recentTracks = remember(revision, model.songs) { model.recentTracks() }
-    val favoriteCount = model.history.favorites().size
+    val favoriteCount = favoriteTracks.size
     val favoritesTitle = tr("favorites", "我的喜欢")
     val recentTitle = tr("history", "播放历史")
     val localTitle = tr("mine_music", "我的音乐")
@@ -272,25 +283,8 @@ private fun MineCollectedPlaylistsGroup(model: AuraViewModel) {
                 Text(tr("mine_empty_content", "这里还没有内容"), Modifier.padding(20.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             } else {
                 collected.forEach { playlist ->
-                    // r20: the row grew the trailing ⋯ menu the app's
-                    // other playlist rows carry (LocalPlaylistsPage) —
-                    // before this the row was click-only and a collected
-                    // playlist had no uncollect entry anywhere.
-                    Row(
-                        Modifier.fillMaxWidth().clickable { model.openCloudPlaylist(playlist) }
-                            .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Artwork(playlist.artwork, Modifier.size(48.dp), cornerRadius = ListArtworkCornerRadius)
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(playlist.name, style = MiuixTheme.textStyles.body1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (playlist.count > 0) {
-                                Text("${playlist.count} ${tr("song_count", "首歌曲")}", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
-                            }
-                        }
-                        GlassIconDropdownMenu(DropdownEntry(listOf(
-                            DropdownItem(tr("uncollect_playlist", "取消收藏"), onClick = { uncollectTarget = playlist }),
-                        )), LocalToolbarBackdrop.current) { Text("···", fontSize = 24.sp) }
+                    key(playlist.gid.ifBlank { "id:${playlist.id}:${playlist.listId}" }) {
+                        CollectedPlaylistRow(model, playlist) { uncollectTarget = playlist }
                     }
                 }
             }
@@ -305,6 +299,65 @@ private fun MineCollectedPlaylistsGroup(model: AuraViewModel) {
                 uncollectTarget = null
             }, Modifier.weight(1f)) { Text(tr("uncollect_playlist", "取消收藏")) }
         }
+    }
+}
+
+/**
+ * One 「我收藏的歌单」 row (r22): the trailing affordance is the same
+ * > arrow the 推荐歌单 ArrowPreference rows below carry — the r20 ⋯
+ * button is gone, with no second entry left behind. Uncollect moved
+ * to a long-press (the app's row caliber, cf. SongRow): the press
+ * opens the same glass dropdown surface the ⋯ menu used, holding the
+ * same single 取消收藏 entry, and picking it runs the unchanged
+ * chain — the group's confirm dialog, then
+ * [AuraViewModel.uncollectCollectedPlaylist].
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CollectedPlaylistRow(
+    model: AuraViewModel,
+    playlist: CloudPlaylist,
+    onUncollect: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().combinedClickable(
+                onClick = { model.openCloudPlaylist(playlist) },
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    menuOpen = true
+                },
+            ).padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Artwork(playlist.artwork, Modifier.size(48.dp), cornerRadius = ListArtworkCornerRadius)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(playlist.name, style = MiuixTheme.textStyles.body1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (playlist.count > 0) {
+                    Text("${playlist.count} ${tr("song_count", "首歌曲")}", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                }
+            }
+            Image(
+                MiuixIcons.Basic.ArrowRight,
+                null,
+                Modifier.size(DropdownDefaults.ArrowSize),
+                colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurfaceVariantActions),
+            )
+        }
+        GlassDropdownPopup(
+            entries = listOf(DropdownEntry(listOf(
+                DropdownItem(tr("uncollect_playlist", "取消收藏"), onClick = onUncollect),
+            ))),
+            show = menuOpen,
+            onDismiss = { menuOpen = false },
+            dropdownColors = glassDropdownColors(),
+            backdrop = LocalToolbarBackdrop.current,
+            alignment = PopupPositionProvider.Align.End,
+            horizontalOffset = 0.dp,
+            useAnchorVerticalPosition = true,
+        )
     }
 }
 

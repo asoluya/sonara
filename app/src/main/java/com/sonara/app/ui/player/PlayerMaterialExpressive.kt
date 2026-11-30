@@ -356,13 +356,19 @@ internal fun MaterialExpressiveBottomButton(
     touchSize: Dp,
     iconSize: Dp,
     useTertiary: Boolean = false,
+    selectedContentColor: Color? = null,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val unselectedBg = colors.surfaceContainerHigh.copy(alpha = if (colors.dark) .82f else .94f)
     val selectedBg = if (useTertiary) colors.tertiaryContainer else colors.secondaryContainer
-    val selectedFg = if (useTertiary) colors.onTertiaryContainer else colors.onSecondaryContainer
+    // r22: a caller whose selected state carries its own fixed color
+    // (the favorite heart's red) overrides just the icon tint via
+    // selectedContentColor; it only takes effect in the selected
+    // state (selectedFg is read solely for that state below), and the
+    // selected container and every other button keep palette colors.
+    val selectedFg = selectedContentColor ?: if (useTertiary) colors.onTertiaryContainer else colors.onSecondaryContainer
     val containerColor by animateColorAsState(
         targetValue = if (selected) selectedBg else unselectedBg,
         animationSpec = expressiveEffectsSpring(),

@@ -50,6 +50,7 @@ import com.sonara.app.playback.CoverAnimation
 import com.sonara.app.playback.CoverTheme
 import com.sonara.app.playback.GlowProgressStyle
 import com.sonara.app.playback.NowPlayingConfig
+import com.sonara.app.ui.FavoriteActiveColor
 import com.sonara.app.ui.LocalAdvancedMaterialEnabled
 import com.sonara.app.ui.tr
 import coil3.compose.AsyncImage
@@ -543,6 +544,7 @@ internal fun PlayerActionRow(
                     touchSize = bottomTouch,
                     iconSize = bottomIcon * PlayerIconScale,
                     useTertiary = true,
+                    selectedContentColor = FavoriteActiveColor,
                     onClick = { model.toggleFavorite(song) },
                 )
                 Box(Modifier.semantics { selected = queueOpen }) {
@@ -585,6 +587,7 @@ internal fun PlayerActionRow(
                     colors = oneUi,
                     touchSize = bottomTouch,
                     iconSize = bottomIcon * PlayerIconScale,
+                    selectedContentColor = FavoriteActiveColor,
                     onClick = { model.toggleFavorite(song) },
                 )
                 Box(Modifier.semantics { selected = queueOpen }) {
@@ -618,7 +621,7 @@ internal fun PlayerActionRow(
                     touchSize = bottomTouch,
                     onClick = model::cyclePlaybackMode,
                 )
-                val favTint = if (favorite) Color(0xFFFF4F6F) else activeInk.copy(alpha = 0.86f)
+                val favTint = if (favorite) FavoriteActiveColor else activeInk.copy(alpha = 0.86f)
                 PlayerButton(
                     icon = if (favorite) R.drawable.ic_player_favorite_on else R.drawable.ic_player_favorite,
                     label = if (favorite) tr("unfavorite", "取消收藏") else tr("favorite", "收藏"),

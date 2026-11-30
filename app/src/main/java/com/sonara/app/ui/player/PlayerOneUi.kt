@@ -315,6 +315,7 @@ internal fun OneUiPlayerBottomButton(
     colors: PlayerOneUiColors,
     touchSize: Dp,
     iconSize: Dp,
+    selectedContentColor: Color? = null,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -325,7 +326,9 @@ internal fun OneUiPlayerBottomButton(
         label = "oneBottomScale",
     )
     val bg = if (selected) colors.chip else colors.cardAlt
-    val fg = if (selected) colors.onChip else colors.subText
+    // r22: selectedContentColor lets one caller (the favorite heart)
+    // fix its selected icon color; all other buttons keep onChip.
+    val fg = if (selected) selectedContentColor ?: colors.onChip else colors.subText
 
     Box(
         modifier = Modifier

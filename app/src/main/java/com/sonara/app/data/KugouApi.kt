@@ -671,6 +671,52 @@ class KugouApi(
     }
 
     /**
+     * The signed-in user's server-side favorites playlist — the
+     * 「我喜欢」 system list (r22). [userPlaylists] deliberately hides
+     * its row from the created/collected split (r18/r19: it duplicated
+     * the 我的 page's 收藏 shortcut), which also cut the only channel
+     * that could see it; this accessor pages the same /user/playlist
+     * response and returns just that row, subscription listid stamped
+     * on like every other row, so [playlistSongs] can page its songs
+     * through the usual track/all/new channel. Row preference follows
+     * md3's favorites-page caliber: the is_def == 2 system marker
+     * first, then the exact name 「我喜欢」, then 「默认收藏」 (md3
+     * treats the two names as the same favorites list under two
+     * titles). Returns null when signed out or the account has no
+     * such list.
+     */
+    suspend fun favoritesPlaylist(): CloudPlaylist? = withContext(Dispatchers.IO) {
+        if (!hasSession()) return@withContext null
+        val uid = userId()
+        var byMarker: CloudPlaylist? = null
+        var byName: CloudPlaylist? = null
+        var byFallbackName: CloudPlaylist? = null
+        var page = 1
+        while (page <= 5) {
+            val json = requestBlocking("user/playlist", mapOf(
+                "page" to "$page", "pagesize" to "50", "userid" to uid))
+            val data = json.optJSONObject("data") ?: json
+            val list = data.optJSONArray("info") ?: data.optJSONArray("list") ?: JSONArray()
+            if (list.length() == 0) break
+            for (i in 0 until list.length()) {
+                val raw = list.optJSONObject(i) ?: continue
+                val parsed = parsePlaylists(JSONArray().put(raw)).firstOrNull() ?: continue
+                val flat = flatten(raw)
+                val row = parsed.copy(listId = flat.str("listid", "list_id").toLongOrNull() ?: 0L)
+                when {
+                    flat.optInt("is_def", 0) == 2 -> if (byMarker == null) byMarker = row
+                    row.name == "我喜欢" -> if (byName == null) byName = row
+                    row.name == "默认收藏" -> if (byFallbackName == null) byFallbackName = row
+                }
+            }
+            if (byMarker != null) break
+            if (list.length() < 50) break
+            page++
+        }
+        byMarker ?: byName ?: byFallbackName
+    }
+
+    /**
      * Collects a public playlist into the signed-in user's list via
      * /playlist/add with type=1 (md3's createPlaylist collect form — a real
      * server-side collect, not a local bookmark). The server wants the
@@ -1154,9 +1200,19 @@ class KugouApi(
      * already stores as [Song.id]): one request per batch, only the
      * songs missing an id, and only the missing fields are filled.
      * Best-effort — any failure returns the songs untouched.
+     *
+     * r22: the completion set also admits songs whose artwork parsed
+     * blank. Before this, a rec item that carried its artist/album ids
+     * (so it never entered the set) but lost its cover to the flatten
+     * shadowing described in [parseSongs] got no krm rescue either —
+     * the detail rows carry the album cover under album_info, which
+     * the fixed parse chain reads, so the backfill below now closes
+     * that hole too. Songs without an album_audio_id still cannot be
+     * completed (their [Song.id] is a hash-code fallback the krm rows
+     * never match) — the same limit md3 has.
      */
     suspend fun completeCatalogIds(songs: List<Song>): List<Song> = withContext(Dispatchers.IO) {
-        val missing = songs.filter { (it.artistId <= 0L || it.albumId <= 0L) && it.id > 0L }
+        val missing = songs.filter { (it.artistId <= 0L || it.albumId <= 0L || it.artwork.isBlank()) && it.id > 0L }
         if (missing.isEmpty()) return@withContext songs
         val ids = missing.map { it.id }.distinct().take(50)
         val json = runCatching {
@@ -1457,6 +1513,19 @@ class KugouApi(
         return ""
     }
 
+    /** union_cover out of an item's trans_param, which rec-family
+     * payloads carry either as a nested object or as a stringified
+     * JSON blob (optJSONObject drops the string form silently). */
+    private fun transParamUnionCover(raw: JSONObject): String {
+        raw.optJSONObject("trans_param")?.optString("union_cover")?.takeIf { it.isNotBlank() }?.let { return it }
+        val asString = raw.optString("trans_param")
+        if (asString.isNotBlank()) {
+            runCatching { JSONObject(asString).optString("union_cover") }.getOrNull()
+                ?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return ""
+    }
+
     internal fun parseSongs(array: JSONArray): List<Song> = (0 until array.length()).mapNotNull { i ->
         val raw = array.optJSONObject(i) ?: return@mapNotNull null
         val o = flatten(raw)
@@ -1497,17 +1566,33 @@ class KugouApi(
             rawDuration < 20_000L -> rawDuration * 1000L
             else -> rawDuration
         }
-        // Artwork candidate chain aligned to md3's KugouSongDetail.fromJson
-        // (r21). The old five-key chain missed the rec-family cover keys —
-        // above all union_cover / trans_param.union_cover, which is where
-        // /home/discover （刷歌推荐） items carry their cover: every brush
-        // row parsed with blank artwork and rendered the note placeholder
-        // on device, while /everyday/recommend items (sizable_cover
-        // family) were fine. Nested audio_info/img and album_info covers
-        // still arrive through flatten() under the plain key names.
+        // Artwork candidate chain aligned to md3's KugouSongDetail.fromJson.
+        // r21 aligned the key NAMES but read them only off the flattened
+        // object — and flatten() is lossy for exactly the rec-family
+        // shape /home/discover （刷歌推荐） ships: the item carries its
+        // cover inside audio_info / album_info while a same-named
+        // top-level key sits blank ("" img / sizable_cover), and
+        // flatten()'s top-level pass overwrites the merged nested value
+        // with that blank, destroying the only copy before the chain
+        // ever runs. md3 survives the same merge because its chain ends
+        // with explicit reads of the RAW nested objects
+        // (audio_info.img, album_info.sizable_cover, album_info.cover);
+        // r21 shipped without those reads, so on device every brush row
+        // still parsed blank and rendered the note placeholder, while
+        // /everyday/recommend items (real top-level sizable_cover) were
+        // never affected. r22: the flattened chain stays first (it is
+        // what every working surface parses through), then md3's raw
+        // nested reads land as the rescue, plus audio_info.union_cover
+        // (the recognition caliber) and a stringified-trans_param
+        // tolerance (some rec payloads carry trans_param as a JSON
+        // string, which optJSONObject silently drops).
         val artwork = o.str("sizable_cover", "album_sizable_cover", "Image", "ImgUrl", "img", "pic", "cover",
             "image", "cover_pic", "union_cover")
-            .ifBlank { raw.optJSONObject("trans_param")?.optString("union_cover").orEmpty() }
+            .ifBlank { transParamUnionCover(raw) }
+            .ifBlank { raw.optJSONObject("audio_info")?.optString("img").orEmpty() }
+            .ifBlank { raw.optJSONObject("album_info")?.optString("sizable_cover").orEmpty() }
+            .ifBlank { raw.optJSONObject("album_info")?.optString("cover").orEmpty() }
+            .ifBlank { raw.optJSONObject("audio_info")?.optString("union_cover").orEmpty() }
             .ifBlank { o.str("album_img") }
             .replace("{size}", "480")
         val vip = o.optInt("privilege", 0) >= 10 || o.optInt("is_vip", 0) == 1

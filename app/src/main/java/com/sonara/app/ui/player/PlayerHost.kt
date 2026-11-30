@@ -2627,6 +2627,7 @@ private fun PlayerBottomActionsSection(
                 if (favorite) R.drawable.ic_player_favorite_on else R.drawable.ic_player_favorite,
                 if (favorite) tr("unfavorite", "取消收藏") else tr("favorite", "收藏"),
                 favorite, expressive, bottomTouch, bottomIcon * PlayerIconScale, useTertiary = true,
+                selectedContentColor = FavoriteActiveColor,
             ) { model.toggleFavorite(song) }
             Box(Modifier.semantics { selected = queueOpen }) {
                 MaterialExpressiveBottomButton(
@@ -2648,6 +2649,7 @@ private fun PlayerBottomActionsSection(
                 if (favorite) R.drawable.ic_player_favorite_on else R.drawable.ic_player_favorite,
                 if (favorite) tr("unfavorite", "取消收藏") else tr("favorite", "收藏"),
                 favorite, oneUi, bottomTouch, bottomIcon * PlayerIconScale,
+                selectedContentColor = FavoriteActiveColor,
             ) { model.toggleFavorite(song) }
             Box(Modifier.semantics { selected = queueOpen }) {
                 OneUiPlayerBottomButton(
@@ -2664,7 +2666,7 @@ private fun PlayerBottomActionsSection(
             PlayerButton(
                 if (favorite) R.drawable.ic_player_favorite_on else R.drawable.ic_player_favorite,
                 if (favorite) tr("unfavorite", "取消收藏") else tr("favorite", "收藏"),
-                ink,
+                if (favorite) FavoriteActiveColor else ink,
                 bottomIcon,
                 bottomTouch,
             ) { model.toggleFavorite(song) }

@@ -103,7 +103,7 @@ private fun DiscoverSongRow(song: Song, model: AuraViewModel, modifier: Modifier
                     if (favorite) tr("unfavorite", "取消收藏") else tr("favorite", "收藏"),
                     Modifier.size(20.dp),
                     colorFilter = ColorFilter.tint(
-                        if (favorite) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        if (favorite) FavoriteActiveColor else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     ),
                 )
             }

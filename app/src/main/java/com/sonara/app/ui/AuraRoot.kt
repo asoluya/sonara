@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -213,6 +214,28 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     LaunchedEffect(homeTabActive) {
         if (homeTab != homeTabActive) homeTab = homeTabActive
     }
+    // r22: the three home tabs also swipe. The pager and the persisted
+    // tab state are kept in two-way sync: a settled swipe writes the
+    // tab state, a tab-strip click (or any other homeTab write)
+    // animates the pager. The settled page is the source the strip
+    // highlights, so click and swipe land identically. The pager's
+    // scroll state also feeds the unified glass-motion signal below —
+    // while a swipe runs, two tab pages are visible at once and the
+    // header glass freezes its lens exactly as it does for every
+    // other motion in the shell (r11 caliber, unchanged semantics).
+    val homePagerState = rememberPagerState(initialPage = homeTabActive) { homeTabs.size }
+    var homePagerMotion by remember { mutableStateOf(false) }
+    LaunchedEffect(homePagerState) {
+        snapshotFlow { homePagerState.settledPage }.collect { homeTab = it }
+    }
+    LaunchedEffect(homePagerState) {
+        snapshotFlow { homePagerState.isScrollInProgress }.collect { homePagerMotion = it }
+    }
+    LaunchedEffect(homeTabActive) {
+        if (homePagerState.currentPage != homeTabActive && !homePagerState.isScrollInProgress) {
+            homePagerState.animateScrollToPage(homeTabActive)
+        }
+    }
     val pages = remember { mutableStateListOf<String>() }
     val tagEditorExitGuard = remember { TagEditorExitGuard() }
     val seamless = remember { SeamlessNavigationState() }
@@ -290,6 +313,12 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     LaunchedEffect(Unit) {
         delay(600)
         model.prefetchSearchLanding()
+        // r22: the same delayed, off-first-frame point also warms the
+        // home feeds and the 我的 page's cloud-drive count (see
+        // prefetchHomeAndMine) — "open the app and the resources are
+        // already loading", with nothing added to the cold-start path
+        // itself.
+        model.prefetchHomeAndMine()
     }
     val playerDark = MiuixTheme.colorScheme.surface.luminance() < .5f
     val nowPlayingConfig by (context.applicationContext as com.sonara.app.AuraApplication).nowPlaying.state.collectAsState()
@@ -460,7 +489,8 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     val glassMotionActive by remember {
         derivedStateOf {
             (playerExpansion > .001f && playerExpansion < .999f) ||
-                backState.isSwiping || closingIndex != -1 || stackTopMotion || tabTransitionActive
+                backState.isSwiping || closingIndex != -1 || stackTopMotion || tabTransitionActive ||
+                homePagerMotion
         }
     }
     val rootLabels = listOf(tr("home", "首页"), tr("mine", "我的"))
@@ -565,7 +595,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                         // slot (top bar, outside the recorded content),
                                         // where its glass may legally sample the
                                         // AppPage backdrop.
-                                        if (tab == 0) HomeTopTabs(homeTabs, homeTabActive, settings.navigation) { homeTab = it }
+                                        if (tab == 0) HomeTopTabs(homeTabs, homeTabActive, settings.navigation, homePagerState) { homeTab = it }
                                     },
                                     title = if (immersiveHomeBanner) "" else if (tab == 0) "Sonara" else rootLabels[tab],
                                     showLargeTitle = !immersiveHomeBanner,
@@ -599,6 +629,14 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                             model = model,
                                             padding = homeContentPadding,
                                             activeTab = homeTabActive,
+                                            pagerState = homePagerState,
+                                            // Tab swipes exist only at the
+                                            // stack base: with any page
+                                            // pushed, the pager locks and
+                                            // the stack's own gestures
+                                            // (incl. predictive back) own
+                                            // every touch.
+                                            userScrollEnabled = pages.isEmpty(),
                                         )
                                         1 -> CloudHubPage(model, contentPadding, open)
                                     }

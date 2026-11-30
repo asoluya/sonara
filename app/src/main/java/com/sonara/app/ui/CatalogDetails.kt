@@ -530,7 +530,7 @@ private fun AlbumHeroActions(
                     painterResource(if (isFavorite) R.drawable.ic_player_favorite_on else R.drawable.ic_player_favorite),
                     tr("favorite_album", "收藏专辑"),
                     Modifier.size(18.dp),
-                    colorFilter = ColorFilter.tint(if (isFavorite) accent else foreground),
+                    colorFilter = ColorFilter.tint(if (isFavorite) FavoriteActiveColor else foreground),
                 )
             }
             Box(
@@ -730,7 +730,7 @@ internal fun CatalogDetailPage(
                             modifier = Modifier.size(42.dp).background(heroCardFill, CircleShape),
                         ) {
                             Image(painterResource(if (artistFavorite) R.drawable.ic_player_favorite_on else R.drawable.ic_player_favorite),
-                                tr("favorite_artist", "收藏艺术家"), Modifier.size(24.dp), colorFilter = ColorFilter.tint(foreground))
+                                tr("favorite_artist", "收藏艺术家"), Modifier.size(24.dp), colorFilter = ColorFilter.tint(if (artistFavorite) FavoriteActiveColor else foreground))
                         }
                     }
                 }

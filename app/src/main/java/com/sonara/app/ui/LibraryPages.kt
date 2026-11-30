@@ -111,6 +111,18 @@ fun AuraTabIcon(index: Int, color: Color) {
 // Slightly tighter than the mini player's 13.dp artwork corners.
 internal val ListArtworkCornerRadius = 11.dp
 
+/**
+ * The filled favorite heart's color everywhere (r22, md3 caliber):
+ * a fixed red that does not follow the theme primary — a favorited
+ * song or playlist reads red the moment it is marked, on every
+ * surface (song rows, sheets, player, catalog pages, the playlist
+ * collect button). The value is the one the coverflow player's plain
+ * branch already used, promoted to the single source so the surfaces
+ * cannot drift apart again. The outline (unfavorited) heart keeps
+ * each surface's own ink.
+ */
+internal val FavoriteActiveColor = Color(0xFFFF4F6F)
+
 @Composable
 fun Artwork(
     uri: String,
@@ -1041,7 +1053,7 @@ private fun PlaylistHeroHeader(
                                     if (collectCollected) "已收藏" else "收藏歌单",
                                 ),
                                 modifier = Modifier.size(20.dp),
-                                colorFilter = ColorFilter.tint(titleColor),
+                                colorFilter = ColorFilter.tint(if (collectCollected) FavoriteActiveColor else titleColor),
                             )
                         }
                     }

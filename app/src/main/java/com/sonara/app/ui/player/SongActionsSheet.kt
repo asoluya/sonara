@@ -101,7 +101,7 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
                     IconButton(onClick = { model.toggleFavorite(song) }, modifier = Modifier.size(44.dp)) {
                         Image(if (favorite) MiuixIcons.Regular.FavoritesFill else MiuixIcons.Regular.Favorites,
                             if (favorite) tr("unfavorite", "取消收藏") else tr("favorite", "收藏"), Modifier.size(24.dp),
-                            colorFilter = ColorFilter.tint(if (favorite) expressive.primary else expressive.onSurface))
+                            colorFilter = ColorFilter.tint(if (favorite) FavoriteActiveColor else expressive.onSurface))
                     }
                 }
             } else {
@@ -114,7 +114,7 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
                     }
                     IconButton(onClick = { model.toggleFavorite(song) }, modifier = Modifier.size(48.dp)) {
                         Image(if (favorite) MiuixIcons.Regular.FavoritesFill else MiuixIcons.Regular.Favorites,
-                            if (favorite) tr("unfavorite", "取消收藏") else tr("favorite", "收藏"), Modifier.size(26.dp), colorFilter = ColorFilter.tint(foreground))
+                            if (favorite) tr("unfavorite", "取消收藏") else tr("favorite", "收藏"), Modifier.size(26.dp), colorFilter = ColorFilter.tint(if (favorite) FavoriteActiveColor else foreground))
                     }
                 }
             }
