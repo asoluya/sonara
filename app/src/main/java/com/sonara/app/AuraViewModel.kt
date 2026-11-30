@@ -54,6 +54,16 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     var cloudCollection by mutableStateOf<CloudPlaylistContent?>(null); private set
     private val cloudContents = linkedMapOf<Long, CloudPlaylistContent>()
     private var cloudQueue: CloudPlaylistContent? = null
+    /** r46: rank / radio / album / artist contents live in their own
+     * cache, keyed "source:id" — the cloudContents key space is
+     * playlist ids offset by contentKey(), so catalog ids would
+     * collide with playlist ids there. These four sources' pages used
+     * to build a fresh content on every open (see openKugouAlbum), so
+     * nothing a background pass loaded could ever be handed to the
+     * page; with the cache, the open functions and the r46 preload
+     * passes share one content per catalog page. */
+    private val catalogContents = linkedMapOf<String, CloudPlaylistContent>()
+    private val catalogSources = setOf("rank", "radio", "album", "artist")
     var cloudBusy by mutableStateOf(false); private set
     var current by mutableStateOf<Song?>(null); private set
     var playing by mutableStateOf(false); private set
@@ -189,6 +199,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                     kugouRecommended = recList.orEmpty(); kugouRanks = rankList.orEmpty()
                     warmSearchLandingArtwork()
                     prefetchRecommendedPlaylists()
+                    prefetchHomeCatalogFull()
                 }
                 if (app.kugou.hasSession()) {
                     runCatching { app.kugou.account() }.getOrNull()?.let { kugouAccount = it }
@@ -308,6 +319,12 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         kugouCollectedPlaylists = base + pending
+        // r46: with the collected list settled, read every collected
+        // playlist's full song list in the background (see
+        // prefetchCollectedPlaylists). Idempotent and job-guarded, so
+        // riding this single writer costs nothing on later refreshes
+        // or collect / uncollect merges.
+        prefetchCollectedPlaylists()
     }
 
     /** One authoritative fetch of the collected partition, or null on failure. */
@@ -638,6 +655,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         refreshHome()
         if (app.kugou.hasSession()) loadKugouCloud()
         prefetchRecommendedPlaylists()
+        prefetchHomeCatalogFull()
+        prefetchCollectedPlaylists()
         warmMineArtwork()
     }
 
@@ -645,43 +664,255 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private var playlistPrefetchJob: Job? = null
 
     /**
-     * Recommended-playlist first-screen prefetch (r25, the app-wide
-     * preload rule): the 推荐歌单 rows on the home / 我的 surfaces
-     * previously paid their first songs request inside the detail
-     * page's opening frames, so the first tap on any of them stalled.
-     * Once the recommended list lands, the first few playlists' first
-     * pages are pulled in the background through the SAME loader the
-     * detail page uses — [loadCloudSongs] into the same [cloudContents]
-     * entry [openCloudPlaylist] will hand out — so a first open hits
-     * the warm content instead of the network, and each loaded
-     * playlist's song covers join the Coil warm-up.
+     * Recommended-playlist prefetch (r25, extended to a FULL read in
+     * r46 per the user's 「推荐歌单也读取完」): r25 pulled the first
+     * six playlists' first pages; r46 walks EVERY recommended playlist
+     * and pages each one to the end through [loadAllPages] — the same
+     * [loadCloudSongs] loader, into the same [cloudContents] entry
+     * [openCloudPlaylist] hands out — so opening any recommended
+     * playlist, and paging inside it, hits warm data instead of the
+     * network, and each loaded playlist's song covers join the Coil
+     * warm-up.
      *
      * Discipline: strictly sequential (one playlist at a time, never a
-     * burst), idempotent per playlist per process, and a no-op while a
-     * previous pass is still running. The r19 poisoned-cache guard is
-     * inherited, not bypassed: songs only ever land in a content
-     * through loadCloudSongs' success path, a failed / empty prefetch
-     * writes no songs, and openCloudPlaylist's stale-content rule
-     * drops a failed prefetch entry (empty + loaded + count > 0) and
-     * reloads fresh when the user actually opens it.
+     * burst), idempotent per playlist per process (a playlist counts
+     * as done only once a pass settles it non-failed with songs), and
+     * a no-op while a previous pass is still running. The r19
+     * poisoned-cache guard is inherited, not bypassed: songs only ever
+     * land in a content through loadCloudSongs' success path, a failed
+     * / empty prefetch writes no songs, and openCloudPlaylist's
+     * stale-content rule drops a failed prefetch entry (empty +
+     * loaded + count > 0) and reloads fresh when the user opens it.
      */
     fun prefetchRecommendedPlaylists() {
         if (!cloudEnabled || playlistPrefetchJob?.isActive == true) return
         val targets = kugouRecommended
             .filter { it.gid.isNotBlank() || it.id > 0 }
-            .take(6)
         if (targets.isEmpty()) return
         playlistPrefetchJob = viewModelScope.launch {
             for (playlist in targets) {
                 val key = contentKey(playlist)
-                if (!prefetchedPlaylistKeys.add(key)) continue
+                if (key in prefetchedPlaylistKeys) continue
                 val content = cloudContents.getOrPut(key) { CloudPlaylistContent(playlist) }
-                if (content.songs.isNotEmpty() || content.loading) continue
-                loadCloudSongs(content)
-                content.job?.join()
-                if (content.songs.isNotEmpty()) {
+                loadAllPages(content)
+                if (!content.failed && content.songs.isNotEmpty()) {
+                    prefetchedPlaylistKeys += key
                     warmArtwork(content.songs.take(12).map { it.artwork })
                 }
+            }
+        }
+    }
+
+    /**
+     * Pages [content] through the one loader every cloud detail page
+     * reads until it settles: no more pages, a failure, or a page that
+     * made no progress (same offset, same song count — a cancelled or
+     * generation-stale load, or a server page that stops advancing).
+     * Capped at 50 pages per pass so a misbehaving nextOffset cannot
+     * spin forever. A failure stays a failure: nothing here marks the
+     * content loaded, and the r19 guard inside [loadCloudSongs] keeps
+     * an empty first page against a known count from settling as a
+     * success. If the user opens the page mid-pass, the open reuses
+     * this very content and its in-flight job — the loader's own
+     * loading flag dedupes the two.
+     */
+    private suspend fun loadAllPages(content: CloudPlaylistContent) {
+        var pages = 0
+        while (pages++ < 50) {
+            val offsetBefore = content.offset
+            val countBefore = content.songs.size
+            loadCloudSongs(content)
+            content.job?.join() ?: break
+            if (content.failed || !content.hasMore) break
+            if (content.offset == offsetBefore && content.songs.size == countBefore) break
+        }
+    }
+
+    private var homeCatalogPrefetchJob: Job? = null
+    private val homeCatalogDone = mutableSetOf<String>()
+
+    /**
+     * Startup full read of the home 排行榜 / 电台 surfaces (r46, the
+     * user's 「打开app就应该把推荐，排行，电台，歌单，全部读取完」).
+     * The two 推荐 sections are already whole (everydayRecommend is a
+     * single full response; the 刷歌 feed accumulates in refreshHome),
+     * and 歌单 are covered by [prefetchRecommendedPlaylists] — what
+     * was missing is the CONTENTS behind the rank and radio lists:
+     * the lists themselves land with refreshKugou / refreshHome, but
+     * every rank's songs and every radio's songs were fetched only
+     * when its page was opened. This pass pages every rank to the end
+     * and loads every radio's (single-shot) song list into the shared
+     * catalog contents the pages now open from. Sequential, one
+     * content at a time, behind a short delay so the shell's own
+     * first-screen loads keep priority; a surface counts as done only
+     * once settled non-failed with songs, so a later trigger resumes
+     * whatever an earlier pass could not finish.
+     */
+    fun prefetchHomeCatalogFull() {
+        if (!cloudEnabled || homeCatalogPrefetchJob?.isActive == true) return
+        if (kugouRanks.isEmpty() && kugouRadios.isEmpty()) return
+        homeCatalogPrefetchJob = viewModelScope.launch {
+            delay(400)
+            for (rank in kugouRanks) {
+                val key = catalogKey("rank", rank.id)
+                if (key in homeCatalogDone) continue
+                val content = catalogContent(key) {
+                    CloudPlaylistContent(CloudPlaylist(rank.id, rank.name, 0, rank.artwork), source = "rank")
+                }
+                loadAllPages(content)
+                if (!content.failed && content.songs.isNotEmpty()) {
+                    homeCatalogDone += key
+                    warmArtwork(content.songs.take(12).map { it.artwork })
+                }
+            }
+            for (radio in kugouRadios) {
+                val numericId = radio.id.toLongOrNull() ?: continue
+                val key = catalogKey("radio", numericId)
+                if (key in homeCatalogDone) continue
+                val content = catalogContent(key) {
+                    CloudPlaylistContent(CloudPlaylist(numericId, radio.name, 0, radio.artwork), source = "radio")
+                }
+                loadAllPages(content)
+                if (!content.failed && content.songs.isNotEmpty()) {
+                    homeCatalogDone += key
+                    warmArtwork(content.songs.take(8).map { it.artwork })
+                }
+            }
+        }
+    }
+
+    private var collectedPrefetchJob: Job? = null
+    private val collectedPrefetchDone = mutableSetOf<Long>()
+
+    /**
+     * Full read of the collected playlists (r46, the user's 「进入我的
+     * 页面就应该把歌单内歌曲列表读取完」): every playlist in
+     * [kugouCollectedPlaylists] is paged to the end through the SAME
+     * chain its detail page uses — [loadAllPages] over the
+     * [cloudContents] entry [openCloudPlaylist] hands out, so the
+     * r23/r25 subscription-vs-gid routing and the r43 gid caliber
+     * apply unchanged, and a tap on any collected row opens warm.
+     * Triggered from [applyCollectedState] (the collected list's
+     * single writer) and from the startup prefetch, so by the time
+     * the user reaches 我的 the pass has run or is running; it never
+     * gates the page itself. 「我的喜欢」 needs no pass here —
+     * [loadKugouFavoriteSongs] already pages the server favorites
+     * playlist in whole on every refreshKugou.
+     */
+    fun prefetchCollectedPlaylists() {
+        if (!cloudEnabled || collectedPrefetchJob?.isActive == true) return
+        val targets = kugouCollectedPlaylists.filter { it.gid.isNotBlank() || it.id > 0 }
+        if (targets.isEmpty()) return
+        collectedPrefetchJob = viewModelScope.launch {
+            delay(400)
+            for (playlist in targets) {
+                val key = contentKey(playlist)
+                if (key in collectedPrefetchDone) continue
+                val content = cloudContents.getOrPut(key) { CloudPlaylistContent(playlist) }
+                loadAllPages(content)
+                if (!content.failed && content.songs.isNotEmpty()) {
+                    collectedPrefetchDone += key
+                    warmArtwork(content.songs.take(12).map { it.artwork })
+                }
+            }
+        }
+    }
+
+    private var playbackPrefetchJob: Job? = null
+    private val resolvedCatalogIds = mutableMapOf<String, Pair<Long, Long>>()
+
+    /**
+     * Playback-start preload (r46, the user's 「歌曲播放时，右上角的
+     * 专辑和艺术家就应该加载好」 plus his strengthened preload rule):
+     * when the current song changes, the destinations a listener is
+     * most likely to tap next are read in the background — the current
+     * song's album and artist pages (the player ⋯ sheet's two rows),
+     * the next queue entries' covers and catalog pages, the next
+     * song's lyrics (into the same LyricsRepository cache [loadLyrics]
+     * reads), and the covers of the surrounding list context. Lists
+     * and metadata ONLY: no stream URL is resolved and no audio byte
+     * is fetched here — playback still resolves its stream at play
+     * time under the r32 quality rules. The pass starts behind a
+     * delay so the start-of-playback stream resolution wins the
+     * network, runs strictly sequentially, and is cancelled wholesale
+     * when the song changes again; every step is idempotent (shared
+     * contents, the loader's loading flag, Coil's own cache), so a
+     * replayed song costs nothing.
+     */
+    private fun onCurrentSongChanged(song: Song) {
+        playbackPrefetchJob?.cancel()
+        if (!cloudEnabled || !song.cloud) return
+        playbackPrefetchJob = viewModelScope.launch {
+            delay(900)
+            if (current?.key != song.key) return@launch
+            prefetchCatalogFor(song)
+            val index = queue.indexOfFirst { it.key == song.key }
+            val upcoming = if (index >= 0) queue.drop(index + 1) else emptyList()
+            warmArtwork(upcoming.take(5).map { it.artwork })
+            upcoming.firstOrNull()?.let { next ->
+                runCatching { lyricRepository.resolveLyrics(next).collect { } }
+            }
+            for (next in upcoming.take(2)) {
+                if (current?.key != song.key) return@launch
+                if (next.cloud) prefetchCatalogFor(next)
+            }
+            cloudQueue?.songs?.let { tracks ->
+                val at = tracks.indexOfFirst { it.key == song.key }
+                if (at >= 0) warmArtwork(
+                    tracks.subList((at - 3).coerceAtLeast(0), (at + 6).coerceAtMost(tracks.size))
+                        .map { it.artwork })
+            }
+        }
+    }
+
+    /**
+     * Loads one cloud song's album + artist first pages into the
+     * shared catalog contents (see [onCurrentSongChanged]). A song
+     * whose payload carried no catalog id is first resolved by name —
+     * the same search channels and exact-match caliber as the tap-time
+     * fallback in [openSongCatalog] — and the resolved ids are kept in
+     * [resolvedCatalogIds] so the tap itself also skips the search
+     * round trip. Failures are silent: the tap-time path still loads
+     * (or resolves) on demand exactly as before.
+     */
+    private suspend fun prefetchCatalogFor(song: Song) {
+        var albumId = song.albumId
+        var artistId = song.artistId
+        if (albumId <= 0 || artistId <= 0) {
+            resolvedCatalogIds[song.key]?.let { (cachedAlbum, cachedArtist) ->
+                if (albumId <= 0) albumId = cachedAlbum
+                if (artistId <= 0) artistId = cachedArtist
+            }
+        }
+        if (albumId <= 0 && song.album.isNotBlank()) {
+            val albums = runCatching { app.kugou.searchAlbums(song.album, 0, 10).items }.getOrNull().orEmpty()
+            val match = albums.firstOrNull { it.name.equals(song.album, ignoreCase = true) } ?: albums.firstOrNull()
+            if (match != null && match.id > 0) albumId = match.id
+        }
+        if (artistId <= 0 && song.artist.isNotBlank()) {
+            val artists = runCatching { app.kugou.searchArtists(song.artist, 0, 10).items }.getOrNull().orEmpty()
+            val match = artists.firstOrNull { it.name.equals(song.artist, ignoreCase = true) } ?: artists.firstOrNull()
+            if (match != null && match.id > 0) artistId = match.id
+        }
+        if (albumId > 0 || artistId > 0) resolvedCatalogIds[song.key] = albumId to artistId
+        if (albumId > 0) {
+            val content = catalogContent(catalogKey("album", albumId)) {
+                CloudPlaylistContent(CloudPlaylist(albumId, song.album, 0, song.artwork), source = "album")
+            }
+            if (content.songs.isEmpty() && !content.loading) {
+                loadCloudSongs(content)
+                content.job?.join()
+                if (content.songs.isNotEmpty()) warmArtwork(content.songs.take(8).map { it.artwork })
+            }
+        }
+        if (artistId > 0) {
+            val content = catalogContent(catalogKey("artist", artistId)) {
+                CloudPlaylistContent(CloudPlaylist(artistId, song.artist, 0, song.artwork), source = "artist")
+            }
+            if (content.songs.isEmpty() && !content.loading) {
+                loadCloudSongs(content)
+                content.job?.join()
+                if (content.songs.isNotEmpty()) warmArtwork(content.songs.take(8).map { it.artwork })
             }
         }
     }
@@ -951,6 +1182,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             }
             radios.await()?.takeIf { it.isNotEmpty() }?.let { kugouRadios = it }
             warmHomeArtwork()
+            prefetchHomeCatalogFull()
         }
     }
 
@@ -966,13 +1198,54 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         pushCollection(MusicCollection("cloud:brush", tr("brush_recommend", "刷歌推荐"), "", homeBrush, homeBrush.firstOrNull()?.artwork.orEmpty()), null)
     }
 
+    private fun catalogKey(source: String, id: Long) = "$source:$id"
+
+    /**
+     * The shared content behind a rank / radio / album / artist page
+     * (r46). Until now every open built a fresh content, so the page
+     * always started cold and no background pass could warm it; now
+     * the open functions and the r46 preload passes meet on one cached
+     * instance per page. A cached entry that settled failed with
+     * nothing to show is poison, not a warm start (the r19 rule): it
+     * is dropped so the caller recreates and reloads instead of
+     * re-serving the failure. The cache is capped, evicting the oldest
+     * entry that is neither on screen, nor the playback queue, nor
+     * mid-load.
+     */
+    private fun catalogContent(key: String, create: () -> CloudPlaylistContent): CloudPlaylistContent {
+        catalogContents[key]?.let { cached ->
+            if (!(cached.failed && cached.songs.isEmpty())) return cached
+            catalogContents.remove(key)
+        }
+        val content = create()
+        catalogContents[key] = content
+        while (catalogContents.size > 24) {
+            val old = catalogContents.entries.firstOrNull {
+                it.value !== content && it.value !== cloudCollection && it.value !== cloudQueue && !it.value.loading
+            } ?: break
+            catalogContents.remove(old.key)
+        }
+        return content
+    }
+
+    /** Resumes a shared catalog content on open, the way
+     * [openCloudPlaylist] resumes a playlist content: a settled one is
+     * left alone; an empty, non-failed one (never loaded, or its load
+     * was cancelled when its page closed) continues through the same
+     * loader. */
+    private fun resumeCatalogLoad(content: CloudPlaylistContent) {
+        if (content.songs.isEmpty() && !content.failed) loadCloudSongs(content)
+    }
+
     /** Opens a Kugou radio as a cloud collection filled via /fm/songs. */
     fun openRadio(radio: KugouRadio) {
         if (!cloudEnabled) return
         val numericId = radio.id.toLongOrNull() ?: return
-        val content = CloudPlaylistContent(CloudPlaylist(numericId, radio.name, 0, radio.artwork), source = "radio")
+        val content = catalogContent(catalogKey("radio", numericId)) {
+            CloudPlaylistContent(CloudPlaylist(numericId, radio.name, 0, radio.artwork), source = "radio")
+        }
         pushCollection(MusicCollection("kugou:radio:$numericId", radio.name, "酷狗电台", content.songs, radio.artwork), content)
-        loadCloudSongs(content)
+        resumeCatalogLoad(content)
     }
 
     /**
@@ -983,25 +1256,31 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun openKugouRank(rank: KugouRank) {
         if (!cloudEnabled) return
-        val content = CloudPlaylistContent(CloudPlaylist(rank.id, rank.name, 0, rank.artwork), source = "rank")
+        val content = catalogContent(catalogKey("rank", rank.id)) {
+            CloudPlaylistContent(CloudPlaylist(rank.id, rank.name, 0, rank.artwork), source = "rank")
+        }
         pushCollection(MusicCollection("kugou:rank:${rank.id}", rank.name, "酷狗音乐", content.songs, rank.artwork), content)
-        loadCloudSongs(content)
+        resumeCatalogLoad(content)
     }
 
     /** Opens a Kugou artist's song list as a paged cloud collection (artist/audios). */
     fun openKugouArtist(artistId: Long, name: String, artwork: String) {
         if (!cloudEnabled || artistId <= 0L) return
-        val content = CloudPlaylistContent(CloudPlaylist(artistId, name, 0, artwork), source = "artist")
+        val content = catalogContent(catalogKey("artist", artistId)) {
+            CloudPlaylistContent(CloudPlaylist(artistId, name, 0, artwork), source = "artist")
+        }
         pushCollection(MusicCollection("kugou:artist:$artistId", name, "酷狗音乐", content.songs, artwork), content)
-        loadCloudSongs(content)
+        resumeCatalogLoad(content)
     }
 
     /** Opens a Kugou album's song list as a paged cloud collection (album/songs, r20). */
     fun openKugouAlbum(albumId: Long, name: String, artwork: String) {
         if (!cloudEnabled || albumId <= 0L) return
-        val content = CloudPlaylistContent(CloudPlaylist(albumId, name, 0, artwork), source = "album")
+        val content = catalogContent(catalogKey("album", albumId)) {
+            CloudPlaylistContent(CloudPlaylist(albumId, name, 0, artwork), source = "album")
+        }
         pushCollection(MusicCollection("kugou:album:$albumId", name, "酷狗音乐", content.songs, artwork), content)
-        loadCloudSongs(content)
+        resumeCatalogLoad(content)
     }
 
     fun logoutKugou() {
@@ -1081,6 +1360,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 availableQualities = emptyList()
                 qualityDetails = emptyList()
                 streamInfo = current?.let(com.sonara.app.playback.PlaybackStreams::forSong)
+                // r46: a new current song is the playback-start
+                // preload trigger (album / artist pages, next-song
+                // covers and lyrics — lists and metadata only).
+                current?.let { onCurrentSongChanged(it) }
             }
             queue = (0 until player.mediaItemCount).map { songFor(player.getMediaItemAt(it)) }
             queueIndex = player.currentMediaItemIndex
@@ -1694,7 +1977,13 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         } }.awaitAll()
     }
     private fun openSongCatalog(song: Song, artist: Boolean) {
-        val id = if (artist) song.artistId else song.albumId
+        val rawId = if (artist) song.artistId else song.albumId
+        // r46: the playback-start pass may already have resolved this
+        // song's missing catalog id by name — reuse it so the tap
+        // opens the (also preloaded) page directly instead of paying
+        // the search round trip here first.
+        val id = if (rawId > 0 || !song.cloud) rawId
+            else resolvedCatalogIds[song.key]?.let { if (artist) it.second else it.first }?.takeIf { it > 0 } ?: rawId
         val title = if (artist) song.artist else song.album
         val nextKey = "${if (song.cloud) "cloud:" else ""}${if (artist) "artist" else "album"}:$id"
         if (collection?.key == nextKey) return
@@ -1800,6 +2089,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         if (old.loading) return
         val content = CloudPlaylistContent(old.playlist, old.source)
         if (old.source == "playlist") cloudContents[contentKey(old.playlist)] = content
+        else if (old.source in catalogSources) catalogContents[catalogKey(old.source, old.playlist.id)] = content
         cloudCollection = content
         collectionDestinations[activeCollectionId]?.cloud = content
         loadCloudSongs(content, refresh = true)
@@ -2184,6 +2474,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     /** Drops every in-memory cloud collection and cancels its loading jobs. */
     private fun resetCloudPaging() {
         cloudContents.values.forEach { it.job?.cancel() }
+        catalogContents.values.forEach { it.job?.cancel() }
+        catalogContents.clear()
         val cloudIds = collectionDestinations.filterValues { it.cloud != null }.keys.toList()
         cloudIds.forEach { collectionDestinations[it]?.cloud?.job?.cancel(); collectionDestinations.remove(it) }
         cloudCollection?.job?.cancel()
