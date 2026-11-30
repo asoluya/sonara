@@ -122,7 +122,7 @@ class KugouApi(
 
         /** Standalone lyric lookup for the lyrics layer; never throws. Blocking: the lyrics race runs its sources on IO threads. */
         fun lyricFor(context: Context, song: Song): String? = runCatching {
-            KugouApi(context).lyricBlocking(song.kugouHash(), song.title)
+            KugouApi(context).lyricBlocking(song.kugouHash(), song.title, song.artist)
         }.getOrNull()
     }
 
@@ -1410,19 +1410,128 @@ class KugouApi(
         parseSongs(JSONArray().put(data)).firstOrNull()
     }
 
-    /** Plain LRC text for [hash] from /lyric, or null when the server has none. */
-    suspend fun lyric(hash: String, songName: String = ""): String? = withContext(Dispatchers.IO) { lyricBlocking(hash, songName) }
+    /** Decoded lyric text for the song behind [hash], or null when Kugou has none. */
+    suspend fun lyric(hash: String, songName: String = "", artist: String = ""): String? =
+        withContext(Dispatchers.IO) { lyricBlocking(hash, songName, artist) }
 
-    fun lyricBlocking(hash: String, songName: String = ""): String? {
-        if (hash.isBlank()) return null
-        val json = runCatching {
-            requestBlocking("lyric", mapOf("hash" to hash.lowercase(), "fmt" to "lrc", "decode" to "true"))
-        }.getOrNull() ?: return null
+    /**
+     * md3's lyric chain (kugou_api_client.dart, getLyricResult), adapted
+     * to this client's single-text contract:
+     *  1. /search/lyric by hash (man=yes) — the official candidate list,
+     *     score-sorted; the first usable candidate's id+accesskey win.
+     *  2. Hash missed (stale or foreign hash): recover the current hash
+     *     via the song search on the "title artist" keyword, then search
+     *     by that hash (a keyword lyric search can land on a version
+     *     without the official lyric, the hash search usually does not).
+     *  3. Still nothing: /search/lyric by keyword only — a dead hash
+     *     must NOT ride along, Kugou filters keyword results by it and
+     *     the search comes back empty (md3's note, learned on device).
+     *  4. /lyric download of the winning candidate by id+accesskey:
+     *     KRC first (word timings plus the [language:] translation
+     *     block LyricParse reads), LRC as the fallback format.
+     *
+     * The pre-r41 code skipped the search entirely and called /lyric
+     * with the song hash — a parameter that route never reads (it
+     * takes the candidate's id/accesskey, and the decoded text rides
+     * in `decodeContent`, not the raw base64 `content` it read), so
+     * the Kugou source answered empty for EVERY song and only the
+     * cross-catalogue race ever produced lyrics — the intermittent
+     * "sometimes no lyrics" the user hit. Outcomes are logged under
+     * KugouLyric as found / no_match / failed (with the failing step),
+     * so a transport failure is never recorded as a genuine no-lyric.
+     */
+    fun lyricBlocking(hash: String, songName: String = "", artist: String = ""): String? {
+        val cleanHash = hash.trim().lowercase()
+        val keyword = lyricSearchKeyword(songName, artist)
+        var failed = false
+        fun searchLyric(values: Map<String, String>): JSONArray? = try {
+            val json = requestBlocking("search/lyric", values)
+            (json.optJSONObject("data") ?: json).optJSONArray("candidates")
+        } catch (e: Exception) {
+            failed = true
+            android.util.Log.w("KugouLyric", "search/lyric $values failed", e)
+            null
+        }
+        // md3's resolveCandidate caliber: the list is score-sorted with
+        // the official version first; a candidate is usable once it
+        // carries an id (its accesskey may legitimately be absent).
+        fun firstCandidate(candidates: JSONArray?): Pair<String, String?>? {
+            if (candidates == null) return null
+            for (i in 0 until candidates.length()) {
+                val c = candidates.optJSONObject(i) ?: continue
+                val id = c.optString("id").takeIf { it.isNotBlank() } ?: continue
+                return id to c.optString("accesskey").takeIf { it.isNotBlank() }
+            }
+            return null
+        }
+        var candidate: Pair<String, String?>? = null
+        if (cleanHash.isNotBlank()) {
+            candidate = firstCandidate(searchLyric(mapOf("hash" to cleanHash, "man" to "yes")))
+        }
+        if (candidate == null && cleanHash.isNotBlank() && keyword.isNotBlank()) {
+            val recovered = recoverHashBySongSearch(keyword)
+            if (!recovered.isNullOrBlank() && recovered != cleanHash) {
+                candidate = firstCandidate(searchLyric(mapOf("hash" to recovered, "man" to "yes")))
+            }
+        }
+        if (candidate == null && keyword.isNotBlank()) {
+            candidate = firstCandidate(searchLyric(mapOf("keywords" to keyword, "man" to "yes")))
+        }
+        if (candidate == null) {
+            android.util.Log.i("KugouLyric",
+                "outcome=${if (failed) "failed" else "no_match"} step=search hash=$cleanHash")
+            return null
+        }
+        val (lyricId, accesskey) = candidate
+        for (fmt in listOf("krc", "lrc")) {
+            val text = try {
+                downloadLyric(lyricId, accesskey, fmt)
+            } catch (e: Exception) {
+                failed = true
+                android.util.Log.w("KugouLyric", "lyric download fmt=$fmt id=$lyricId failed", e)
+                null
+            }
+            if (!text.isNullOrBlank()) {
+                android.util.Log.i("KugouLyric", "outcome=found fmt=$fmt hash=$cleanHash")
+                return text
+            }
+        }
+        android.util.Log.i("KugouLyric",
+            "outcome=${if (failed) "failed" else "no_match"} step=download id=$lyricId")
+        return null
+    }
+
+    /** md3's searchName: the r40-clean title plus the artist, as one keyword string. */
+    private fun lyricSearchKeyword(songName: String, artist: String): String {
+        val title = stripAudioExtension(stripArtistPrefix(songName.trim(), artist.trim()))
+        val singer = artist.trim()
+        return when {
+            title.isBlank() -> ""
+            singer.isNotBlank() -> "$title $singer"
+            else -> title
+        }
+    }
+
+    /** md3's hash recovery: song search on [keyword], the first hit's FileHash. */
+    private fun recoverHashBySongSearch(keyword: String): String? = try {
+        val json = requestBlocking("search", mapOf(
+            "keywords" to keyword, "page" to "1", "pagesize" to "5", "type" to "song"))
         val data = json.optJSONObject("data") ?: json
-        val text = data.optString("lyric").takeIf { it.isNotBlank() }
-            ?: data.optString("content").takeIf { it.isNotBlank() }
-            ?: data.optString("lrc").takeIf { it.isNotBlank() }
-        return text?.takeIf { it.contains('[') }
+        val list = data.optJSONArray("lists") ?: data.optJSONArray("songs") ?: data.optJSONArray("info")
+        parseSongs(list ?: JSONArray()).firstOrNull()?.kugouHash()
+            ?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+    } catch (e: Exception) {
+        android.util.Log.w("KugouLyric", "hash recovery failed", e)
+        null
+    }
+
+    /** One /lyric download; the decoded text rides in `decodeContent` (raw `content` is base64 / KRC ciphertext). */
+    private fun downloadLyric(lyricId: String, accesskey: String?, fmt: String): String? {
+        val values = mutableMapOf("id" to lyricId, "fmt" to fmt, "decode" to "true")
+        accesskey?.let { values["accesskey"] = it }
+        val json = requestBlocking("lyric", values)
+        val node = json.optJSONObject("data") ?: json
+        return node.optString("decodeContent").takeIf { it.isNotBlank() && it.contains('[') }
     }
 
     // ------------------------------------------------------------- playback
@@ -1617,6 +1726,33 @@ class KugouApi(
     /** [name] without a trailing audio extension; unchanged when it has none. */
     private fun stripAudioExtension(name: String): String = name.replace(audioExtensionRegex, "").trim()
 
+    /**
+     * [title] without a leading "<artist>" prefix (the merged
+     * "歌手 - 歌名" form some Kugou payloads ship as the only title).
+     * The guard is exact-match only — the full artist string or its
+     * first-singer head, anchored at the title start, followed by a
+     * separator, with a non-blank remainder (whose own trailing audio
+     * extension also goes) — so a real title that merely contains
+     * " - ", or whose head differs from the artist field, is kept
+     * verbatim. Written for parseSongs in r26/r40; shared since r41
+     * with the lyric search, which must query with the same clean
+     * title the catalogue shows.
+     */
+    private fun stripArtistPrefix(title: String, artist: String): String {
+        if (artist.isBlank() || title.isBlank()) return title
+        val prefixCandidates = listOf(artist, artist.substringBefore(" / ")).distinct()
+        for (candidate in prefixCandidates) {
+            for (separator in listOf(" - ", "-")) {
+                val prefix = candidate + separator
+                if (!title.startsWith(prefix)) continue
+                val rest = title.substring(prefix.length).trim()
+                if (rest.isBlank()) continue
+                return stripAudioExtension(rest)
+            }
+        }
+        return title
+    }
+
     /** union_cover out of an item's trans_param, which rec-family
      * payloads carry either as a nested object or as a stringified
      * JSON blob (optJSONObject drops the string form silently). */
@@ -1687,22 +1823,9 @@ class KugouApi(
         // non-blank remainder — so a real title that merely contains
         // " - ", or whose head differs from the artist field, is kept
         // verbatim.
-        if (artist.isNotBlank() && title.isNotBlank()) {
-            val prefixCandidates = listOf(artist, artist.substringBefore(" / ")).distinct()
-            var stripped = false
-            for (candidate in prefixCandidates) {
-                if (stripped) break
-                for (separator in listOf(" - ", "-")) {
-                    val prefix = candidate + separator
-                    if (!title.startsWith(prefix)) continue
-                    val rest = title.substring(prefix.length).trim()
-                    if (rest.isBlank()) continue
-                    title = stripAudioExtension(rest)
-                    stripped = true
-                    break
-                }
-            }
-        }
+        // The strip itself lives in stripArtistPrefix (extracted in r41,
+        // shared with the lyric search keyword builder).
+        title = stripArtistPrefix(title, artist)
         if (title.isBlank()) return@mapNotNull null
         val album = o.str("album_name", "AlbumName", "albumname")
         val albumId = o.str("album_id", "AlbumID", "albumid").toLongOrNull() ?: 0L
