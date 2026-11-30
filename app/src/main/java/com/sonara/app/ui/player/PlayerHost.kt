@@ -549,22 +549,6 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
                     }
                 }
             }
-            Box(Modifier.offset(metrics.outerInset, miniY).size(miniWidth, miniHeight)
-                .padding(end = 10.dp)) {
-                Box(Modifier.align(Alignment.CenterEnd).offset(x = (-50.dp) * (1f - dock))) {
-                    PlayerButton(if (model.playbackRequested) R.drawable.ic_player_pause else R.drawable.ic_player_play,
-                        if (model.playbackRequested) tr("pause", "暂停") else tr("play", "播放"), miniColor,
-                        38.dp * .8f * .92f, 40.dp, model::togglePlayback)
-                }
-                if (dock < .999f) Box(Modifier.align(Alignment.CenterEnd).graphicsLayer {
-                    alpha = 1f - dock
-                    scaleX = 1f - dock
-                    scaleY = 1f - dock
-                }.blur((dock * 12f).dp)) {
-                    PlayerButton(R.drawable.ic_player_next, tr("next_track", "下一首"), miniColor,
-                        38.dp * .8f * .92f, 40.dp, model::next)
-                }
-            }
         }
 
         // r30 mini interaction layer: the pre-r30 mini drag gesture and
@@ -619,6 +603,36 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
                 Box(Modifier.matchParentSize()
                     .clickable(enabled = !shareOpening, interactionSource = remember { MutableInteractionSource() }, indication = null,
                         onClick = { onOpenChange(true) }))
+            }
+        }
+
+        // r48: the real mini controls are declared AFTER the interaction
+        // layer, so they sit above its full-rect tap-to-open clickable in
+        // hit order — a tap on a button lands on the button, a tap anywhere
+        // else on the capsule still opens the page, and the drag gesture
+        // below keeps working because it only consumes past touch slop
+        // (a slop-crossing drag cancels the button's pending tap). This
+        // restores the r30 hit order; the r33 split had moved the buttons
+        // into the frozen-surface block above, leaving the interaction
+        // layer's clickable on top to swallow every tap as an open. The
+        // buttons still retire on the same miniFormVisible handover line
+        // as the frozen surface.
+        if (miniFormVisible.value) {
+            Box(Modifier.offset(metrics.outerInset, miniY).size(miniWidth, miniHeight)
+                .padding(end = 10.dp)) {
+                Box(Modifier.align(Alignment.CenterEnd).offset(x = (-50.dp) * (1f - dock))) {
+                    PlayerButton(if (model.playbackRequested) R.drawable.ic_player_pause else R.drawable.ic_player_play,
+                        if (model.playbackRequested) tr("pause", "暂停") else tr("play", "播放"), miniColor,
+                        38.dp * .8f * .92f, 40.dp, model::togglePlayback)
+                }
+                if (dock < .999f) Box(Modifier.align(Alignment.CenterEnd).graphicsLayer {
+                    alpha = 1f - dock
+                    scaleX = 1f - dock
+                    scaleY = 1f - dock
+                }.blur((dock * 12f).dp)) {
+                    PlayerButton(R.drawable.ic_player_next, tr("next_track", "下一首"), miniColor,
+                        38.dp * .8f * .92f, 40.dp, model::next)
+                }
             }
         }
     }

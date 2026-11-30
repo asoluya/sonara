@@ -89,9 +89,20 @@ fun HomePage(
             // existing null-toolbar-backdrop context, so two pages
             // being visible mid-swipe records nothing — no new
             // backdrop surface is created by the swipe.
+            // r49: verticalAlignment = Top. The pager's default is
+            // CenterVertically, and each tab's LazyColumn only wraps its
+            // content height, so a partially loaded tab (每日推荐 landed,
+            // 刷歌推荐 still in flight) was placed in the MIDDLE of the
+            // page and jumped to the top once the rest of the data made
+            // the column fill the page. Pages now anchor to the top from
+            // the first frame; the tabs' LazyColumns also fillMaxSize
+            // (HomeDiscoverTabs) so their items start at the top in any
+            // host. Data arriving only fills content — it can no longer
+            // move a section.
             HorizontalPager(
                 state = pagerState,
                 userScrollEnabled = userScrollEnabled,
+                verticalAlignment = Alignment.Top,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
                 when (page) {

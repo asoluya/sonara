@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -144,8 +145,11 @@ internal fun HomeRecommendTab(model: AuraViewModel, padding: PaddingValues) {
             listState.scrollToItem(0)
         }
     }
+    // r49: fillMaxSize (was fillMaxWidth) — the column fills the page
+    // from the first frame so sections render at their final top
+    // position while loading; see the pager's note in HomePage.
     LazyColumn(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxSize(),
         state = listState,
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -223,7 +227,7 @@ internal fun HomeRankingTab(model: AuraViewModel, padding: PaddingValues) {
     var showKugouLogin by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (model.kugouRanks.isEmpty()) model.refreshKugou() }
     LazyColumn(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxSize(),
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -282,7 +286,7 @@ internal fun KugouRadiosGrid(model: AuraViewModel) {
 internal fun HomeRadioTab(model: AuraViewModel, padding: PaddingValues) {
     LaunchedEffect(Unit) { model.refreshHome() }
     LazyColumn(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxSize(),
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
