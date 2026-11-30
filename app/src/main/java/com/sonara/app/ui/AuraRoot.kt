@@ -30,6 +30,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,6 +81,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -700,7 +704,25 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                             // every touch.
                                             userScrollEnabled = pages.isEmpty(),
                                         )
-                                        1 -> CloudHubPage(model, contentPadding, open)
+                                        1 -> Box(
+                                            // r47: a clear rightward swipe on the
+                                            // 我的 tab goes straight home — the
+                                            // same `selected` write the bottom
+                                            // bar performs, so the switch runs
+                                            // the existing AnimatedContent
+                                            // transition and the bar's pill
+                                            // re-syncs itself. Stack-base only,
+                                            // mirroring the home pager's lock:
+                                            // with any page pushed, the stack's
+                                            // own gestures own every touch. The
+                                            // callback is remember-fixed (both
+                                            // captured states are stable) so the
+                                            // detector's pointerInput never
+                                            // restarts mid-gesture.
+                                            Modifier.fillMaxSize().mineSwipeToHome(
+                                                remember { { if (pages.isEmpty()) selected.intValue = 0 } },
+                                            ),
+                                        ) { CloudHubPage(model, contentPadding, open) }
                                     }
                                 }
                             }
@@ -1450,6 +1472,80 @@ internal fun shouldHideBottomChrome(pages: List<String>, closingIndex: Int): Boo
 
 /** Original HyperChanger BottomBar geometry; exits with the pushed-page progress. */
 @Composable
+/**
+ * r47: rightward-swipe-to-home detector for the 我的 tab (home sits to the
+ * left of 我的 in the bottom bar, and the existing 1→0 tab transition moves
+ * the mine page out to the right — a rightward drag is the gesture that
+ * matches both). The detector only OBSERVES, in the Initial pass, ahead of
+ * the page's own scrollables: it never consumes a change, so the vertical
+ * list and pull-to-refresh keep every event they would have had. A gesture
+ * is judged once, on the first pointer:
+ * - vertical intent wins — as soon as the vertical travel passes touch slop
+ *   and is at least the horizontal travel, judging stops for this gesture;
+ * - a deliberate swipe fires once: horizontal travel ≥ 72dp with the
+ *   horizontal component at least twice the vertical;
+ * - a quick flick fires once: horizontal travel ≥ 40dp, smoothed horizontal
+ *   velocity ≥ 900dp/s, horizontal at least 1.5× the vertical.
+ * A second finger going down abandons the gesture. Firing performs the
+ * caller's tab write immediately (no follow-finger drag, no rebound — the
+ * user asked for a direct switch, and the destination change runs the
+ * shell's existing AnimatedContent transition). The Mine page has no
+ * horizontally scrollable content (its rows are taps / long-presses inside
+ * a vertical LazyColumn), so there is no in-page horizontal surface to
+ * exclude; screen-edge strips stay the system's back-gesture territory,
+ * as on every other tab.
+ */
+private fun Modifier.mineSwipeToHome(onSwipeHome: () -> Unit): Modifier = pointerInput(onSwipeHome) {
+    val triggerDistancePx = 72.dp.toPx()
+    val flickDistancePx = 40.dp.toPx()
+    val flickVelocityPxPerSec = 900.dp.toPx()
+    awaitPointerEventScope {
+        while (true) {
+            val down = awaitPointerEvent(PointerEventPass.Initial).changes
+                .firstOrNull { it.changedToDown() } ?: continue
+            val pointerId = down.id
+            val startX = down.position.x
+            val startY = down.position.y
+            var lastX = startX
+            var lastTime = down.uptimeMillis
+            var velocityX = 0f
+            var decided = false
+            var tracking = true
+            while (tracking) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                // A second finger turns this into something else (pinch,
+                // two-finger scroll): stop judging, keep draining to the up.
+                if (event.changes.count { it.pressed } > 1) decided = true
+                val change = event.changes.firstOrNull { it.id == pointerId } ?: continue
+                if (change.changedToUpOrCanceled()) {
+                    tracking = false
+                } else {
+                    val dx = change.position.x - startX
+                    val dy = change.position.y - startY
+                    val dtMs = (change.uptimeMillis - lastTime).coerceAtLeast(1)
+                    val instantVelocityX = (change.position.x - lastX) / dtMs * 1000f
+                    velocityX = velocityX * .6f + instantVelocityX * .4f
+                    lastX = change.position.x
+                    lastTime = change.uptimeMillis
+                    if (!decided) {
+                        when {
+                            abs(dy) > viewConfiguration.touchSlop && abs(dy) >= abs(dx) -> decided = true
+                            dx > triggerDistancePx && dx >= 2f * abs(dy) -> {
+                                decided = true
+                                onSwipeHome()
+                            }
+                            dx > flickDistancePx && velocityX > flickVelocityPxPerSec && dx >= 1.5f * abs(dy) -> {
+                                decided = true
+                                onSwipeHome()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 internal fun AuraBottomBar(selected: MutableIntState, model: AuraViewModel, backdrop: com.kyant.backdrop.Backdrop,
     modifier: Modifier, secondaryProgress: Float,
     onSearch: () -> Unit,
