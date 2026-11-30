@@ -431,7 +431,6 @@ internal fun ProvideAuraAppTheme(
             CompositionLocalProvider(
                 LocalAppUiStyle provides AppUiStyle.HYPER,
                 LocalAuraExpressiveScheme provides expressiveScheme,
-                content = content,
             ) {
                 ProvideAuraCouiTheme(content)
             }
