@@ -14,7 +14,6 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -282,15 +281,12 @@ internal fun LyricShareRoute(model: AuraViewModel, onBack: () -> Unit, isActive:
 
     val modalDialogOpen = customBgDialogOpen || customFontDialogOpen || exportDialogOpen || copyDialogOpen
     PredictiveBackHandler(
-        enabled = isActive && generated && !modalDialogOpen && model.settings.value.predictive,
+        enabled = isActive && generated && !modalDialogOpen,
     ) { events ->
         try {
             events.collect { }
             generated = false
         } catch (_: CancellationException) { }
-    }
-    BackHandler(enabled = isActive && generated && !modalDialogOpen && !model.settings.value.predictive) {
-        generated = false
     }
 
     fun performPosterExport(action: LyricExportAction) {

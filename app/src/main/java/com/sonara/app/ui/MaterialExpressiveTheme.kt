@@ -96,18 +96,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sonara.app.data.Appearance
-import com.sonara.app.data.ColorExtractionMode
 import com.sonara.app.ui.player.PlayerExpressiveColors
-import com.sonara.app.ui.player.rememberSmoothArtworkColorSeed
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.hct.Hct
 import com.materialkolor.scheme.SchemeExpressive
 import dev.pascal.oneuikit.MonetTones
-import dev.pascal.oneuikit.OneUiPalette
-import dev.pascal.oneuikit.OneUiWidgets
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.ThemeColorSpec
+import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
 import top.yukonga.miuix.kmp.basic.ButtonColors
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
@@ -122,8 +118,6 @@ import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.TextStyles
 import top.yukonga.miuix.kmp.theme.ThemeController
-import top.yukonga.miuix.kmp.theme.darkColorScheme
-import top.yukonga.miuix.kmp.theme.lightColorScheme
 import kotlin.math.roundToInt
 
 enum class AppUiStyle { HYPER, ONE }
@@ -407,200 +401,43 @@ internal fun rememberAuraExpressiveScheme(
 
 @Composable
 internal fun ProvideAuraAppTheme(
-    settings: Appearance,
-    previewColor: Int? = null,
-    coverArtwork: String = "",
     textStyles: TextStyles = remember { auraTextStyles() },
     content: @Composable () -> Unit,
 ) {
+    // r28: the theme is fixed product-wide - Hyper style, dark follows the
+    // system, advanced material always on, color extraction off (default
+    // palette path: system seed, TonalSpot, Spec2025). The former theme &
+    // color settings page and its uiStyle/theme/extraction plumbing are
+    // gone; stored prefs for them no longer apply.
     val context = androidx.compose.ui.platform.LocalContext.current
     val systemSeed = MonetTones.seedOf(context).takeIf { it != 0 }
         ?: context.getColor(android.R.color.system_accent1_500)
-    val coverSeed = if (settings.dynamicColorEnabled && settings.color == "cover") {
-        rememberSmoothArtworkColorSeed(
-            artwork = coverArtwork,
-            useOklab = settings.isOklabColor,
-            fallbackSeed = systemSeed,
-        )
-    } else {
-        null
-    }
-    val seed = when (settings.color) {
-        "custom" -> previewColor ?: settings.customColor
-        "cover" -> coverSeed ?: systemSeed
-        "system" -> systemSeed
-        else -> colorPresets.firstOrNull { it.first == settings.color }?.third?.toInt()
-    }
-    val controller = remember(
-        settings.theme,
-        settings.colorExtractionMode,
-        seed,
-        settings.palette,
-        settings.colorSpec,
-    ) {
-        val mode = if (settings.colorExtractionMode == ColorExtractionMode.MONET) when (settings.theme) {
-            "light" -> ColorSchemeMode.MonetLight
-            "dark" -> ColorSchemeMode.MonetDark
-            else -> ColorSchemeMode.MonetSystem
-        } else when (settings.theme) {
-            "light" -> ColorSchemeMode.Light
-            "dark" -> ColorSchemeMode.Dark
-            else -> ColorSchemeMode.System
-        }
+    val isDark = isSystemInDarkTheme()
+    val controller = remember(systemSeed) {
         ThemeController(
-            mode,
-            keyColor = seed?.let(::Color),
-            paletteStyle = paletteStyles[settings.palette.coerceIn(paletteStyles.indices)],
-            colorSpec = if (settings.colorSpec == 0) ThemeColorSpec.Spec2021 else ThemeColorSpec.Spec2025,
+            ColorSchemeMode.System,
+            keyColor = Color(systemSeed),
+            paletteStyle = ThemePaletteStyle.TonalSpot,
+            colorSpec = ThemeColorSpec.Spec2025,
         )
     }
-    val colorStyle = remember(settings.colorExtractionMode, settings.palette) {
-        AuraColorStyle(mode = settings.colorExtractionMode, palette = settings.palette)
-    }
-    val colorTransitionMs = if (previewColor != null) THEME_COLOR_PREVIEW_MS else THEME_COLOR_TRANSITION_MS
+    val expressiveScheme = rememberAuraExpressiveScheme(DEFAULT_MATERIAL_EXPRESSIVE_SEED, isDark)
+    val animatedColors = rememberAnimatedMiuixColors(controller.currentColors())
     CompositionLocalProvider(
-        LocalAdvancedMaterialEnabled provides !settings.disableAdvancedMaterial,
-        LocalAuraColorStyle provides colorStyle,
+        LocalAdvancedMaterialEnabled provides true,
+        LocalAuraColorStyle provides AuraColorStyle(),
     ) {
-        AuraUiTheme(
-            themeMode = settings.theme,
-            uiStyle = settings.uiStyle,
-            colorExtractionMode = settings.colorExtractionMode,
-            paletteIndex = settings.palette,
-            seed = seed,
-            useSystemSeed = settings.color == "system",
-            colorTransitionMs = colorTransitionMs,
-            controller = controller,
-            textStyles = textStyles,
-        ) {
-            ProvideAuraCouiTheme(settings.dynamicColorEnabled, content)
-        }
-    }
-}
-
-@Composable
-internal fun AuraUiTheme(
-    themeMode: String,
-    uiStyle: String,
-    colorExtractionMode: ColorExtractionMode,
-    paletteIndex: Int,
-    seed: Int?,
-    useSystemSeed: Boolean = false,
-    colorTransitionMs: Int = THEME_COLOR_TRANSITION_MS,
-    controller: ThemeController,
-    textStyles: TextStyles,
-    content: @Composable () -> Unit,
-) {
-    val style = when (uiStyle) {
-        "one" -> AppUiStyle.ONE
-        else -> AppUiStyle.HYPER
-    }
-    val isDark = when (themeMode) {
-        "dark" -> true
-        "light" -> false
-        else -> isSystemInDarkTheme()
-    }
-    val isOklab = colorExtractionMode == ColorExtractionMode.OKLAB
-    val isMonet = colorExtractionMode == ColorExtractionMode.MONET
-    val oklabScheme = if (isOklab) {
-        rememberOklabScheme(seed ?: DEFAULT_OKLAB_SEED, isDark, paletteIndex, durationMillis = colorTransitionMs)
-    } else null
-    val expressiveSeed = if (colorExtractionMode != ColorExtractionMode.OFF && seed != null) seed else DEFAULT_MATERIAL_EXPRESSIVE_SEED
-    val expressiveScheme = if (isOklab && oklabScheme != null) {
-        oklabScheme.toAuraExpressiveScheme()
-    } else {
-        rememberAuraExpressiveScheme(expressiveSeed, isDark, durationMillis = colorTransitionMs)
-    }
-    when (style) {
-        AppUiStyle.ONE -> {
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val targetOnePalette = if (isOklab) {
-                val targetOklabTones = remember(seed, isDark, paletteIndex) {
-                    OklabThemeEngine.generateScheme(seed ?: DEFAULT_OKLAB_SEED, isDark, paletteIndex).toOneUiMonetTones()
-                }
-                remember(context, isDark, targetOklabTones) {
-                    OneUiPalette(
-                        context = context,
-                        forceDark = isDark,
-                        useMonet = true,
-                        overrideTones = targetOklabTones,
-                    )
-                }
-            } else {
-                val customSeed = if (useSystemSeed) null else seed
-                remember(context, isDark, isMonet, customSeed) {
-                    OneUiPalette(
-                        context = context,
-                        forceDark = isDark,
-                        useMonet = isMonet,
-                        customSeed = customSeed,
-                    )
-                }
-            }
-            val onePalette = rememberAnimatedOneUiPalette(targetOnePalette, durationMillis = colorTransitionMs)
-            val oneWidgets = remember(context, onePalette) {
-                OneUiWidgets(context, onePalette)
-            }
-            val base = if (isDark) darkColorScheme() else lightColorScheme()
-            val mapped = base.withOneUiColors(onePalette)
-            MiuixTheme(colors = mapped, textStyles = textStyles) {
-                CompositionLocalProvider(
-                    LocalAppUiStyle provides AppUiStyle.ONE,
-                    LocalAuraOneUiPalette provides onePalette,
-                    LocalAuraOneUiWidgets provides oneWidgets,
-                    LocalAuraOklabScheme provides oklabScheme,
-                    LocalAuraExpressiveScheme provides onePalette.toPlayerExpressiveColors().let { p ->
-                        expressiveScheme.copy(
-                            dark = p.dark,
-                            surface = p.surface,
-                            surfaceContainerLowest = p.surfaceContainerLow,
-                            surfaceContainerLow = p.surfaceContainerLow,
-                            surfaceContainer = p.surfaceContainer,
-                            surfaceContainerHigh = p.surfaceContainerHigh,
-                            surfaceContainerHighest = p.surfaceContainerHighest,
-                            onSurface = p.onSurface,
-                            onSurfaceVariant = p.onSurfaceVariant,
-                            primary = p.primary,
-                            onPrimary = p.onPrimary,
-                            primaryContainer = p.primaryContainer,
-                            onPrimaryContainer = p.onPrimaryContainer,
-                            secondary = p.secondary,
-                            secondaryContainer = p.secondaryContainer,
-                            onSecondaryContainer = p.onSecondaryContainer,
-                            tertiaryContainer = p.tertiaryContainer,
-                            onTertiaryContainer = p.onTertiaryContainer,
-                            outlineVariant = p.outlineVariant,
-                        )
-                    },
-                    content = content,
-                )
-            }
-        }
-        AppUiStyle.HYPER -> {
-            val targetColors = if (isOklab) {
-                val rawOklab = remember(seed, isDark, paletteIndex) {
-                    OklabThemeEngine.generateScheme(seed ?: DEFAULT_OKLAB_SEED, isDark, paletteIndex)
-                }
-                val base = if (isDark) darkColorScheme() else lightColorScheme()
-                remember(base, rawOklab) { base.withOklabColors(rawOklab) }
-            } else {
-                controller.currentColors()
-            }
-            val animatedColors = rememberAnimatedMiuixColors(targetColors, durationMillis = colorTransitionMs)
-            MiuixTheme(colors = animatedColors, textStyles = textStyles) {
-                CompositionLocalProvider(
-                    LocalAppUiStyle provides AppUiStyle.HYPER,
-                    LocalAuraExpressiveScheme provides expressiveScheme,
-                    LocalAuraOklabScheme provides if (isOklab) oklabScheme else null,
-                    content = content,
-                )
+        MiuixTheme(colors = animatedColors, textStyles = textStyles) {
+            CompositionLocalProvider(
+                LocalAppUiStyle provides AppUiStyle.HYPER,
+                LocalAuraExpressiveScheme provides expressiveScheme,
+                content = content,
+            ) {
+                ProvideAuraCouiTheme(content)
             }
         }
     }
 }
-
-
-
 
 @Composable
 internal fun AuraCheckbox(

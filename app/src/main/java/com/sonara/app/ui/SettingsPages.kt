@@ -5,8 +5,6 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -35,7 +32,6 @@ fun SettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) ->
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Group(tr("appearance", "外观")) {
-                Preference(tr("theme_color", "主题与颜色")) { open("theme") }
                 Preference(tr("nav_material_title", "底部导航栏材质参数调整")) { open("navigation_material") }
                 SliderPreference(tr("nav_vertical_offset", "底部导航栏垂直偏移"), value.navigationOffsetDp.toFloat(),
                     NAVIGATION_OFFSET_DP_RANGE.first.toFloat()..NAVIGATION_OFFSET_DP_RANGE.last.toFloat(),
@@ -43,9 +39,6 @@ fun SettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) ->
                     defaultValue = 0f, centerValue = 0f) { offset ->
                     model.updateSettings { it.copy(navigationOffsetDp = offset.roundToInt()) }
                 }
-                SwitchPreference(tr("predictive_back", "预测性返回动画"), checked = value.predictive, onCheckedChange = { checked -> model.updateSettings { it.copy(predictive = checked) } })
-                SliderPreference(tr("back_maximum", "预测性返回动画最大进度"), value.maxBackProgress, .1f..1f,
-                    "${(value.maxBackProgress * 100).roundToInt()}%", value.predictive, steps = 89, defaultValue = .9f) { progress -> model.updateSettings { it.copy(maxBackProgress = progress) } }
             }
         }
         item {
@@ -115,99 +108,6 @@ internal fun BlacklistDialog(model: AuraViewModel, close: () -> Unit) {
         }
     }
 }
-
-@Composable
-fun ThemePage(model: AuraViewModel, padding: PaddingValues) {
-    val value = model.settings.value
-    DisposableEffect(Unit) { onDispose { model.settings.previewColor = null } }
-    val colorIds = listOf("system", "cover") + colorPresets.map { it.first } + "custom"
-    val colorNames = listOf(tr("follow_system", "跟随系统"), tr("follow_cover", "跟随封面")) + colorPresets.map { tr("color_${it.first}", it.second) } + tr("custom", "自定义")
-    LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Group(tr("theme", "主题")) {
-                val styleOptions = listOf(tr("style_hyper", "Hyper"), tr("style_one", "One"))
-                val styleValues = listOf("hyper", "one")
-                GlassDropdownPreference(tr("interface_style", "界面风格"), styleOptions,
-                    styleValues.indexOf(value.uiStyle).coerceAtLeast(0), backdrop = LocalToolbarBackdrop.current) { index ->
-                    model.updateSettings { it.copy(uiStyle = styleValues[index]) }
-                }
-                GlassDropdownPreference(tr("theme_mode", "主题模式"), listOf(tr("follow_system", "跟随系统"), tr("light_mode", "浅色模式"), tr("dark_mode", "深色模式")),
-                    listOf("system", "light", "dark").indexOf(value.theme).coerceAtLeast(0), backdrop = LocalToolbarBackdrop.current) { index ->
-                    model.updateSettings { it.copy(theme = listOf("system", "light", "dark")[index]) }
-                }
-                SwitchPreference(
-                    tr("disable_advanced_material", "关闭高级材质"),
-                    tr("disable_advanced_material_summary", "开启后，玻璃、流光等高级材质（包括关于界面）自动回退为纯色"),
-                    value.disableAdvancedMaterial,
-                ) { checked -> model.updateSettings { it.copy(disableAdvancedMaterial = checked) } }
-            }
-        }
-        item {
-            Group(tr("colors", "颜色")) {
-                val extractionModes = listOf(
-                    com.sonara.app.data.ColorExtractionMode.OFF,
-                    com.sonara.app.data.ColorExtractionMode.OKLAB,
-                    com.sonara.app.data.ColorExtractionMode.MONET,
-                )
-                val extractionLabels = listOf(
-                    tr("color_extraction_off", "关闭"),
-                    tr("color_extraction_oklab", "Oklab 颜色"),
-                    tr("color_extraction_monet", "Monet 颜色"),
-                )
-                GlassDropdownPreference(
-                    tr("color_extraction_mode", "取色模式"),
-                    extractionLabels,
-                    extractionModes.indexOf(value.colorExtractionMode).coerceAtLeast(0),
-                    backdrop = LocalToolbarBackdrop.current,
-                ) { index ->
-                    val nextMode = extractionModes[index]
-                    if (nextMode == com.sonara.app.data.ColorExtractionMode.OFF) {
-                        model.settings.previewColor = null
-                    }
-                    model.updateSettings { it.copy(colorExtractionMode = nextMode) }
-                }
-                AnimatedVisibility(value.dynamicColorEnabled,
-                    enter = fadeIn(SonaraMotion.fadeTween(180)) + scaleIn(SonaraMotion.smallSpring(), initialScale = .96f),
-                    exit = fadeOut(SonaraMotion.fadeTween(140)) + scaleOut(SonaraMotion.smallSpring(), targetScale = .96f)) {
-                    Column {
-                        GlassDropdownPreference(tr("color_theme", "颜色主题"), colorNames, colorIds.indexOf(value.color).coerceAtLeast(0), backdrop = LocalToolbarBackdrop.current) { index ->
-                            model.settings.previewColor = null
-                            model.updateSettings { it.copy(color = colorIds[index]) }
-                        }
-                        GlassDropdownPreference(tr("palette", "调色盘"), listOf(tr("palette_tonal", "柔和彩调"), tr("palette_neutral", "中性"), tr("palette_vibrant", "鲜艳"),
-                            tr("palette_expressive", "丰富表现"), tr("palette_rainbow", "彩虹"), tr("palette_fruit", "水果沙拉"), tr("palette_mono", "单色"), tr("palette_fidelity", "保真"), tr("palette_content", "内容")),
-                            value.palette.coerceIn(0, 8), backdrop = LocalToolbarBackdrop.current) { index -> model.updateSettings { it.copy(palette = index) } }
-                        AnimatedVisibility(value.colorExtractionMode == com.sonara.app.data.ColorExtractionMode.MONET,
-                            enter = fadeIn(SonaraMotion.fadeTween(180)) + scaleIn(SonaraMotion.smallSpring(), initialScale = .96f),
-                            exit = fadeOut(SonaraMotion.fadeTween(140)) + scaleOut(SonaraMotion.smallSpring(), targetScale = .96f)) {
-                            GlassDropdownPreference(tr("color_spec", "色彩规范"), listOf(tr("spec_2021", "经典（2021）"), tr("spec_2025", "丰富表现（2025）")),
-                                value.colorSpec.coerceIn(0, 1), backdrop = LocalToolbarBackdrop.current) { index -> model.updateSettings { it.copy(colorSpec = index) } }
-                        }
-                        AnimatedVisibility(value.color == "custom",
-                            enter = fadeIn(SonaraMotion.fadeTween(180)) + scaleIn(SonaraMotion.smallSpring(), initialScale = .96f),
-                            exit = fadeOut(SonaraMotion.fadeTween(140)) + scaleOut(SonaraMotion.smallSpring(), targetScale = .96f)) {
-                            ThemeSeedColorPreference(tr("choose_color", "选择颜色"), model.settings.previewColor ?: value.customColor,
-                                onPreviewColor = { model.settings.previewColor = it },
-                                onDismissPreview = { model.settings.previewColor = null },
-                                onColorChange = { color -> model.updateSettings { it.copy(customColor = color, color = "custom") } })
-                        }
-                    }
-                }
-            }
-        }
-        if (value.colorExtractionMode == com.sonara.app.data.ColorExtractionMode.MONET && value.colorSpec == 1) item {
-            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(16.dp)) {
-                Text(tr("spec_summary", "2025 规范适用于柔和彩调、中性、鲜艳和丰富表现，其余调色盘使用 2021 规范。"), style = MiuixTheme.textStyles.body2)
-            }
-        }
-    }
-
-}
-
-
-
-
-
 
 fun openUrl(context: android.content.Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }

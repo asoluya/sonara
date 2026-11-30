@@ -19,7 +19,6 @@ import androidx.core.content.ContextCompat
 import com.sonara.app.AuraApplication
 import com.sonara.app.MainActivity
 import com.sonara.app.R
-import com.sonara.app.data.Appearance
 import com.sonara.app.playback.NowPlayingConfig
 import com.sonara.app.playback.PlayerTheme
 import coil3.SingletonImageLoader
@@ -87,18 +86,14 @@ internal object WidgetUpdateCoordinator {
 
         val snapshot = WidgetPlaybackState.readSnapshot(context)
         val nowPlayingConfig = readNowPlayingConfig(context)
-        val appearance = readAppearance(context)
-        val isSystemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        // r28: theme is fixed product-wide - dark follows the system, advanced
+        // material always on, color extraction off (palette index 0).
+        val appDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
-        val appDark = when (appearance.theme) {
-            "dark" -> true
-            "light" -> false
-            else -> isSystemDark
-        }
-        val advancedMaterial = !appearance.disableAdvancedMaterial
+        val advancedMaterial = true
         val lang = "zh"
-        val useOklab = appearance.isOklabColor
-        val paletteIndex = appearance.palette
+        val useOklab = false
+        val paletteIndex = 0
 
         val currentUri = snapshot.current?.artworkUri.orEmpty()
         val currentArtwork = loadArtworkBitmap(context, currentUri, targetSizePx = 400)
@@ -663,29 +658,6 @@ internal object WidgetUpdateCoordinator {
     private fun readNowPlayingConfig(context: Context): NowPlayingConfig {
         val app = context.applicationContext as? AuraApplication
         return app?.let { runCatching { it.nowPlaying.state.value }.getOrNull() } ?: NowPlayingConfig()
-    }
-
-    private fun readAppearance(context: Context): Appearance {
-        val app = context.applicationContext as? AuraApplication
-        if (app != null) {
-            return runCatching { app.settings.value }.getOrElse {
-                readAppearanceFromPrefs(context)
-            }
-        }
-        return readAppearanceFromPrefs(context)
-    }
-
-    private fun readAppearanceFromPrefs(context: Context): Appearance {
-        val prefs = context.getSharedPreferences("aura.settings", Context.MODE_PRIVATE)
-        return Appearance(
-            theme = prefs.getString("theme", "system") ?: "system",
-            colorExtractionMode = com.sonara.app.data.ColorExtractionMode.fromPref(
-                raw = prefs.getString("colorExtractionMode", null),
-                legacyMonet = prefs.getBoolean("monet", false),
-            ),
-            palette = prefs.getInt("palette", 0),
-            disableAdvancedMaterial = prefs.getBoolean("disableAdvancedMaterial", false),
-        )
     }
 
     private fun widgetText(lang: String, zh: String, en: String, ja: String): String = when (lang) {

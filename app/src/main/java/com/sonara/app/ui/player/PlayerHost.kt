@@ -5,7 +5,6 @@ import com.sonara.app.ui.SonaraMotion
 
 import com.sonara.app.ui.AuraMoreHorizontalIcon
 import android.media.AudioManager
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -43,6 +42,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.sonara.app.AuraViewModel
 import com.sonara.app.R
 import com.sonara.app.data.AppleMusicMotionCoverManager
+import com.sonara.app.data.PREDICTIVE_BACK_MAX_PROGRESS
 import com.sonara.app.lyrics.PlayerLyricView
 import com.sonara.app.lyrics.rememberSpatialGyroTilt
 import com.sonara.app.lyrics.scaleSpatialParallaxTilt
@@ -175,19 +175,14 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             queueOpen = false
         }
     }
-    fun back() {
-        if (compactOpen) { lyricsOpen = false; queueOpen = false }
-        else onOpenChange(false)
-    }
-    BackHandler(open && !model.settings.value.predictive && !lyricMenuOpen && !actionsBusy && !shareOpening) { back() }
-    PredictiveBackHandler(enabled = open && model.settings.value.predictive && !lyricMenuOpen && !actionsBusy && !shareOpening && swipeDistance == 0f && !settlingSwipe) { events ->
+    PredictiveBackHandler(enabled = open && !lyricMenuOpen && !actionsBusy && !shareOpening && swipeDistance == 0f && !settlingSwipe) { events ->
         val secondary = compactOpen
         val target = if (secondary) lyricProgress else expansion
         val start = target.value
         gesturing = true
         if (!secondary) backExiting = true
         try {
-            events.collect { event -> target.snapTo(start * (1f - event.progress.coerceIn(0f, model.settings.value.maxBackProgress))) }
+            events.collect { event -> target.snapTo(start * (1f - event.progress.coerceIn(0f, PREDICTIVE_BACK_MAX_PROGRESS))) }
             target.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
             if (secondary) { lyricsOpen = false; queueOpen = false } else onOpenChange(false)
         } catch (cancel: CancellationException) {

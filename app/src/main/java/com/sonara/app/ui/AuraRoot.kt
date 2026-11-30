@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.sonara.app.AuraApplication
 import com.sonara.app.AuraViewModel
 import com.sonara.app.BuildConfig
+import com.sonara.app.data.PREDICTIVE_BACK_MAX_PROGRESS
 import com.sonara.app.data.SongSort
 import com.sonara.app.update.AppUpdateManager
 import com.sonara.app.update.UpdateInfo
@@ -79,26 +80,9 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.*
 
-internal val colorPresets = listOf(
-    Triple("blue", "澄空蓝", 0xFF6E92D8), Triple("cyan", "清泉青", 0xFF4B9BAA),
-    Triple("teal", "薄荷绿", 0xFF4D9B86), Triple("moss", "苔庭绿", 0xFF71854C),
-    Triple("amber", "暖琥珀", 0xFFB0833D), Triple("apricot", "杏霞", 0xFFC17C5B),
-    Triple("rose", "玫瑰砂", 0xFFAD6E85), Triple("wisteria", "藤烟紫", 0xFF8973B0),
-    Triple("indigo", "暮靛", 0xFF6376B5), Triple("slate", "岩雾", 0xFF73858A),
-    Triple("mono", "黑白极简", 0xFF777777),
-)
-internal val paletteStyles = listOf(ThemePaletteStyle.TonalSpot, ThemePaletteStyle.Neutral, ThemePaletteStyle.Vibrant,
-    ThemePaletteStyle.Expressive, ThemePaletteStyle.Rainbow, ThemePaletteStyle.FruitSalad, ThemePaletteStyle.Monochrome,
-    ThemePaletteStyle.Fidelity, ThemePaletteStyle.Content)
-
 @Composable
 fun AuraRoot(model: AuraViewModel) {
-    val settings = model.settings.value
-    ProvideAuraAppTheme(
-        settings = settings,
-        previewColor = model.settings.previewColor,
-        coverArtwork = model.current?.artwork.orEmpty(),
-    ) {
+    ProvideAuraAppTheme {
         AuraAdaptiveLayout {
             val context = LocalContext.current
             val oobePreferences = remember(context) { context.getSharedPreferences("oobe", android.content.Context.MODE_PRIVATE) }
@@ -151,7 +135,7 @@ fun AuraRoot(model: AuraViewModel) {
 }
 
 @Composable
-internal fun ProvideAuraCouiTheme(monet: Boolean, content: @Composable () -> Unit) {
+internal fun ProvideAuraCouiTheme(content: @Composable () -> Unit) {
     val scheme = MiuixTheme.colorScheme
     val dark = scheme.surface.luminance() < .5f
     val couiColors = remember(scheme, dark) {
@@ -170,7 +154,7 @@ internal fun ProvideAuraCouiTheme(monet: Boolean, content: @Composable () -> Uni
     CouiTheme(
         darkTheme = dark,
         colorScheme = couiColors,
-        materialTint = if (monet) scheme.surface else Color.Transparent,
+        materialTint = Color.Transparent,
         content = content,
     )
 }
@@ -432,13 +416,13 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
         }
     }
     val backState = rememberMomentumPredictiveBack(
-        enabled = page != null && settings.predictive && seamless.entries[pages.lastIndex] == null && !closing && !playerOpen,
-        maxProgress = settings.maxBackProgress, onBack = dismissPage)
+        enabled = page != null && seamless.entries[pages.lastIndex] == null && !closing && !playerOpen,
+        maxProgress = PREDICTIVE_BACK_MAX_PROGRESS, onBack = dismissPage)
     val momentumOwner = remember(backState.isSwiping) { pages.lastIndex to page }
     LaunchedEffect(pages.size) { if (pages.isNotEmpty()) backState.reset() }
-    BackHandler(enabled = page != null && (closing || !settings.predictive) && !playerOpen, onBack = dismissPage)
-    SeamlessPredictiveBack(seamless.entries[pages.lastIndex], page != null && settings.predictive && !closing && !playerOpen,
-        settings.maxBackProgress, dismissPage)
+    BackHandler(enabled = page != null && closing && !playerOpen, onBack = dismissPage)
+    SeamlessPredictiveBack(seamless.entries[pages.lastIndex], page != null && !closing && !playerOpen,
+        PREDICTIVE_BACK_MAX_PROGRESS, dismissPage)
     val surface = MiuixTheme.colorScheme.surface
     val backdrop = rememberLayerBackdrop { drawRect(surface); drawContent() }
     val topEntry = seamless.entries[pages.lastIndex]
@@ -456,7 +440,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     // lyric-share sheet keep the r11 term verbatim.
     val topIsPlainFade = topRoute != null && topEntry == null && topRoute != "lyricShare"
     val gestureBlur = if (topEntry != null) 12f * topEntry.progress.value
-        else 12f - 8f * (backState.gestureProgress / settings.maxBackProgress).coerceIn(0f, 1f)
+        else 12f - 8f * (backState.gestureProgress / PREDICTIVE_BACK_MAX_PROGRESS).coerceIn(0f, 1f)
     val revealingBase = page == null || closingIndex == 0
     // A completed nested back gesture can outlive the page that owned it until the
     // stack-size effect resets backState. Never apply that gesture to the revealed page.
@@ -466,7 +450,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
         targetValue = when {
             revealingBase -> 0f
             rootBackGesture ->
-                1f - (backState.gestureProgress / settings.maxBackProgress).coerceIn(0f, 1f)
+                1f - (backState.gestureProgress / PREDICTIVE_BACK_MAX_PROGRESS).coerceIn(0f, 1f)
             else -> 1f
         },
         animationSpec = if (rootBackGesture) snap()
@@ -888,7 +872,6 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "tagEditor" -> tr("tag_editor", "标签编辑器")
         "settings" -> tr("settings", "设置")
         "local_settings" -> tr("local", "本地")
-        "theme" -> tr("theme_color", "主题与颜色")
         "navigation_material" -> tr("nav_material_title", "底部导航栏材质参数调整")
         "blocked_songs" -> tr("blocked_songs", "已屏蔽的歌曲")
         "about" -> tr("about", "关于")
@@ -1261,7 +1244,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             playlistHeroTheme != null -> ({
                 Box(Modifier.matchParentSize().background(playlistHeroTheme.surfaceColor))
             })
-            page == "about" -> ({ AboutMaterialBackground(Modifier.matchParentSize(), model.settings.value.dynamicColorEnabled) })
+            page == "about" -> ({ AboutMaterialBackground(Modifier.matchParentSize()) })
             else -> null
         }) { padding, _ ->
         // Stack pages reserve the generic chrome space: 104 (+ nav offset)
@@ -1280,7 +1263,6 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             "rank_list" -> SearchRanksPage(model, contentPadding)
             "settings" -> SettingsPage(model, contentPadding, open)
             "local_settings" -> LocalSettingsPage(model, contentPadding)
-            "theme" -> ThemePage(model, contentPadding)
             "navigation_material" -> NavigationMaterialPage(model, contentPadding, NavigationStyle.HYPER_OS_FLOATING)
             "blocked_songs" -> BlockedSongsPage(model, contentPadding)
             "about" -> AboutPage(model, contentPadding, open, onEnterOobe)
@@ -1452,7 +1434,7 @@ internal fun AuraBottomBar(selected: MutableIntState, model: AuraViewModel, back
                     else { searchPicked = false; selected.intValue = tabIds[index] }
                 }
             } }, selectedIndex = navSelected, blurRadius = 18,
-                navigationStyle = navigationStyle, advancedMaterial = LocalAdvancedMaterialEnabled.current, colorMode = settings.theme,
+                navigationStyle = navigationStyle, advancedMaterial = LocalAdvancedMaterialEnabled.current, colorMode = "system",
                 accentColorOverride = accent, material = rememberModuleNavigationMaterial(navigationStyle), suppressFloatingShadow = true,
                 dimensionScale = dimensions, onHostPreDraw = {}, backdropOverride = backdrop,
                 tabIconContent = { index, color -> AuraTabIcon(tabIds.getOrElse(index) { index }, color) })

@@ -29,20 +29,20 @@ enum class HomeBackgroundStyle {
     COLOR_BLUR,
 }
 
+/**
+ * Vocabulary of the (now constant) [com.sonara.app.ui.AuraColorStyle] descriptor.
+ * r28: color extraction is fixed OFF product-wide; the settings plumbing that
+ * used to select a mode is gone, but player/catalog code still reads the
+ * descriptor's isOklab/isMonet/isDynamicEnabled views (always false now).
+ */
 enum class ColorExtractionMode(val prefValue: String) {
     OFF("off"),
     OKLAB("oklab"),
     MONET("monet");
-
-    companion object {
-        fun fromPref(raw: String?, legacyMonet: Boolean = false): ColorExtractionMode = when (raw) {
-            "off" -> OFF
-            "oklab" -> OKLAB
-            "monet" -> MONET
-            else -> if (legacyMonet) MONET else OFF
-        }
-    }
 }
+
+/** r28: predictive back is fixed on, capped at 80% gesture progress. */
+internal const val PREDICTIVE_BACK_MAX_PROGRESS: Float = 0.8f
 
 enum class BannerMotionPlayMode {
     OFF,
@@ -110,22 +110,12 @@ internal fun defaultLocalBannerStyleConfig(style: LocalBannerStyle): LocalBanner
 data class Appearance(
     val navigation: String = "hyper_os_floating",
     val navigationOffsetDp: Int = 0,
-    val predictive: Boolean = true,
-    val maxBackProgress: Float = .9f,
-    val theme: String = "system",
-    val uiStyle: String = "hyper",
-    val colorExtractionMode: ColorExtractionMode = ColorExtractionMode.OFF,
-    val color: String = "system",
-    val customColor: Int = 0xFF7962D9.toInt(),
-    val palette: Int = 0,
-    val colorSpec: Int = 1,
     val homeContent: String = "local",
     val whitelist: Boolean = false,
     val durationFilter: Boolean = false,
     val minimumSeconds: Int = 0,
     val blacklist: Set<String> = emptySet(),
     val filenameBlockRules: FilenameBlockRules = FilenameBlockRules(),
-    val disableAdvancedMaterial: Boolean = false,
     /** Pure local player mode: hides and disables every cloud feature. */
     val cloudDisabled: Boolean = false,
     /** Kugou concept edition: silently claim the daily VIP at app start (default on). */
@@ -148,10 +138,6 @@ data class Appearance(
     val localBannerGlassDispersion: Boolean = true,
     val localBannerStyleConfigs: Map<LocalBannerStyle, LocalBannerStyleConfig> = emptyMap(),
 ) {
-    val monet: Boolean get() = colorExtractionMode == ColorExtractionMode.MONET
-    val isOklabColor: Boolean get() = colorExtractionMode == ColorExtractionMode.OKLAB
-    val dynamicColorEnabled: Boolean get() = colorExtractionMode != ColorExtractionMode.OFF
-
     fun bannerStyleConfig(style: LocalBannerStyle): LocalBannerStyleConfig =
         (localBannerStyleConfigs[style] ?: defaultLocalBannerStyleConfig(style)).normalized()
 
@@ -190,7 +176,6 @@ data class Appearance(
 
 class AuraSettings(context: Context) {
     private val appContext = context.applicationContext
-    var previewColor by mutableStateOf<Int?>(null)
     private val prefs = context.getSharedPreferences("aura.settings", Context.MODE_PRIVATE)
     var value by mutableStateOf(read()); private set
     private fun read(): Appearance {
@@ -221,17 +206,6 @@ class AuraSettings(context: Context) {
         return Appearance(
             navigation = prefs.getString("navigation", "hyper_os_floating")!!,
             navigationOffsetDp = prefs.getInt("navigationOffsetDp", 0).coerceIn(NAVIGATION_OFFSET_DP_RANGE),
-            predictive = prefs.getBoolean("predictive", true),
-            maxBackProgress = prefs.getFloat("backMaximum", .9f).coerceIn(.1f, 1f),
-            theme = prefs.getString("theme", "system")!!,
-            uiStyle = normalizeUiStyle(prefs.getString("uiStyle", "hyper")),
-            colorExtractionMode = ColorExtractionMode.fromPref(
-                raw = prefs.getString("colorExtractionMode", null),
-                legacyMonet = prefs.getBoolean("monet", false),
-            ),
-            color = prefs.getString("color", "system")!!,
-            customColor = prefs.getInt("customColor", 0xFF7962D9.toInt()),
-            palette = prefs.getInt("palette", 0), colorSpec = prefs.getInt("colorSpec", 1),
             homeContent = normalizeHomeContent(prefs.getString("homeContent", null)),
             whitelist = prefs.getBoolean("whitelist", false),
             durationFilter = prefs.getBoolean("durationFilter", false),
@@ -242,7 +216,6 @@ class AuraSettings(context: Context) {
                 keywords = prefs.getString("filenameBlockKeywords", "").orEmpty(),
                 patterns = prefs.getString("filenameBlockPatterns", "").orEmpty(),
             ),
-            disableAdvancedMaterial = prefs.getBoolean("disableAdvancedMaterial", false),
             cloudDisabled = prefs.getBoolean("cloudDisabled", false),
             kugouAutoCheckIn = prefs.getBoolean("kugouAutoCheckIn", true),
             searchCloud = prefs.getBoolean("searchCloud", true),
@@ -267,8 +240,7 @@ class AuraSettings(context: Context) {
     }
     fun update(transform: (Appearance) -> Appearance) {
         val v = transform(value).let {
-            it.copy(uiStyle = normalizeUiStyle(it.uiStyle),
-                navigationOffsetDp = it.navigationOffsetDp.coerceIn(NAVIGATION_OFFSET_DP_RANGE),
+            it.copy(navigationOffsetDp = it.navigationOffsetDp.coerceIn(NAVIGATION_OFFSET_DP_RANGE),
                 minimumSeconds = it.minimumSeconds.coerceIn(SCAN_MINIMUM_SECONDS_RANGE),
                 localBannerGlassRefraction = it.localBannerGlassRefraction.coerceIn(0, 200),
                 localBannerGlassBlur = it.localBannerGlassBlur.coerceIn(0, 300),
@@ -279,12 +251,6 @@ class AuraSettings(context: Context) {
         }
         prefs.edit().putString("navigation", v.navigation)
             .putInt("navigationOffsetDp", v.navigationOffsetDp)
-            .putBoolean("predictive", v.predictive).putFloat("backMaximum", v.maxBackProgress)
-            .putString("theme", v.theme).putString("uiStyle", v.uiStyle)
-            .putString("colorExtractionMode", v.colorExtractionMode.prefValue)
-            .putBoolean("monet", v.colorExtractionMode == ColorExtractionMode.MONET)
-            .putString("color", v.color)
-            .putInt("customColor", v.customColor).putInt("palette", v.palette).putInt("colorSpec", v.colorSpec)
             .putBoolean("whitelist", v.whitelist)
             .putString("homeContent", v.homeContent)
             .putBoolean("durationFilter", v.durationFilter).putInt("minimumSeconds", v.minimumSeconds)
@@ -292,7 +258,6 @@ class AuraSettings(context: Context) {
             .putBoolean("filenameBlockEnabled", v.filenameBlockRules.enabled)
             .putString("filenameBlockKeywords", v.filenameBlockRules.keywords)
             .putString("filenameBlockPatterns", v.filenameBlockRules.patterns)
-            .putBoolean("disableAdvancedMaterial", v.disableAdvancedMaterial)
             .putBoolean("cloudDisabled", v.cloudDisabled)
             .putBoolean("kugouAutoCheckIn", v.kugouAutoCheckIn)
             .putBoolean("searchCloud", v.searchCloud)
@@ -368,13 +333,6 @@ class AuraSettings(context: Context) {
                     })
                 }
             }
-
-        /** 将持久化或外部传入的界面风格值规范化为已支持的选项。 */
-        @JvmStatic
-        fun normalizeUiStyle(raw: String?): String = when (raw) {
-            "one" -> "one"
-            else -> "hyper"
-        }
     }
 }
 
