@@ -46,6 +46,28 @@ fun SettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) ->
                 SwitchPreference(tr("disable_cloud", "关闭所有云端功能"),
                     tr("disable_cloud_summary", "开启后隐藏并关闭酷狗音乐等所有云端功能，成为纯本地播放器"),
                     checked = value.cloudDisabled, onCheckedChange = { checked -> model.updateSettings { it.copy(cloudDisabled = checked) } })
+                // r32: per-network stream quality, restored to the settings
+                // page as two rows. Both write PlaybackPreferences (the
+                // store the playback service reads): WiFi writes the cloud
+                // quality, mobile data writes the metered quality; the
+                // service picks between them by network at resolve time.
+                val qualityOptions = com.sonara.app.playback.StreamQuality.entries
+                GlassDropdownPreference(
+                    title = tr("wifi_quality", "WiFi 下音质"),
+                    items = qualityOptions.map { com.sonara.app.ui.player.qualityName(it) },
+                    selectedIndex = qualityOptions.indexOf(model.cloudQuality).coerceAtLeast(0),
+                    backdrop = LocalToolbarBackdrop.current,
+                ) { index ->
+                    model.changeCloudQuality(qualityOptions[index])
+                }
+                GlassDropdownPreference(
+                    title = tr("mobile_quality", "移动数据下音质"),
+                    items = qualityOptions.map { com.sonara.app.ui.player.qualityName(it) },
+                    selectedIndex = qualityOptions.indexOf(model.mobileQuality).coerceAtLeast(0),
+                    backdrop = LocalToolbarBackdrop.current,
+                ) { index ->
+                    model.changeMobileQuality(qualityOptions[index])
+                }
                 Preference(tr("local", "本地")) { open("local_settings") }
             }
         }

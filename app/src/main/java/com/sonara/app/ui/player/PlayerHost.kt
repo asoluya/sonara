@@ -335,17 +335,25 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             }
         }
         val e = morphProgress.value
-        // r30: the expand/collapse transition is a rigid vertical slide, not a
-        // morph. The page surface below only translates by (1 - progress) of
-        // the screen height, and FullPlayer is fed a binary expansion — its
-        // final layout whenever the slide is engaged at all — so the cover,
-        // chrome and lyrics never scale, travel or cross-fade inside the
-        // moving page. The mini bar is a separate frozen surface (below) that
-        // stays put until the sliding page's top edge covers the mini rect.
+        // r33: the expand/collapse transition is a capsule reveal — no
+        // morph, and no longer r30's slide either. The page surface below
+        // sits at its final full-screen layout at all times and FullPlayer
+        // is fed a binary expansion, so the cover, chrome and lyrics never
+        // scale, travel or cross-fade; the only motion is the clip window
+        // that reveals the page, growing from the measured mini rect to
+        // the full screen (pageRevealShape, below). The mini bar is a
+        // separate frozen surface drawn above the page; it hands the
+        // capsule over once the window has outgrown it (threshold below).
         val pageExpansion = remember {
             derivedStateOf { if (morphProgress.value > 0f) 1f else 0f }
         }
-        val miniCoverThreshold = (1f - miniY / screenHeight).coerceIn(0f, 1f)
+        // Handover line: the mini surface retires when the reveal window's
+        // top edge has risen one full capsule height above the capsule's
+        // top edge — windowTop = miniY * (1 - progress) reaches
+        // miniY - miniHeight at progress = miniHeight / miniY. By then the
+        // window covers the capsule rect with margin on every side; on
+        // the way back the mini retakes the capsule at the same line.
+        val miniCoverThreshold = (miniHeight / miniY).coerceIn(0f, 1f)
         val miniFormVisible = remember(miniCoverThreshold) {
             derivedStateOf { morphProgress.value < miniCoverThreshold }
         }
@@ -356,7 +364,7 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             }
                 .blur(shareBgBlur).layerBackdrop(playerBackdrop).miuixLayerBackdrop(miuixBackdrop)
         }
-        // Publish the actual slide progress, including drag/predictive back and cancelled gestures.
+        // Publish the actual reveal progress, including drag/predictive back and cancelled gestures.
         // The shell blurs its own page layers so shared artwork/metadata stay sharp.
         SideEffect { onExpansionProgress(e * (1f - shareProgress)) }
         fun settleSwipe(velocity: Float, cancelled: Boolean) {
@@ -378,15 +386,32 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             isOneTheme && activeOneUi != null -> activeOneUi.background
             else -> Color(coverPalette.a2.tone(14))
         }
-        val screenHeightPx = with(density) { screenHeight.toPx() }
-        // r30 page surface: always full-screen at its final layout; the only
-        // motion is this vertical translation. No size lerp, no corner morph,
-        // no glass material, no clip — the page slides over the static shell
-        // and over the mini bar, which stays put underneath (see below). The
-        // mini drag gesture that used to live on this surface moved to the
-        // dedicated mini interaction layer at the end of this scope.
+        // r33 page surface: always full-screen at its final layout; the
+        // only motion is the reveal clip — a rounded window interpolating
+        // from the measured mini rect (at the capsule radius) to the full
+        // screen (radius 0), anchored on the mini's real geometry in
+        // every form (floating or docked, portrait or landscape). No
+        // translation, no size lerp, no glass material on the surface
+        // itself. The shape is rebuilt per frame from the composition's
+        // current progress, like the rest of this scope. The mini drag
+        // gesture lives on the dedicated mini interaction layer at the
+        // end of this scope, as in r30.
+        val miniLeftPx = with(density) { metrics.outerInset.toPx() }
+        val miniTopPx = with(density) { miniY.toPx() }
+        val miniRightPx = miniLeftPx + with(density) { miniWidth.toPx() }
+        val miniBottomPx = miniTopPx + with(density) { miniHeight.toPx() }
+        val capsuleRadiusPx = with(density) { (miniHeight / 2).toPx() }
+        val pageRevealShape = object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+                val left = miniLeftPx * (1f - e)
+                val top = miniTopPx * (1f - e)
+                val right = miniRightPx + (size.width - miniRightPx) * e
+                val bottom = miniBottomPx + (size.height - miniBottomPx) * e
+                return Outline.Rounded(RoundRect(left, top, right, bottom, CornerRadius(capsuleRadiusPx * (1f - e))))
+            }
+        }
         Box(Modifier.fillMaxSize()
-            .graphicsLayer { translationY = (1f - morphProgress.value) * screenHeightPx }
+            .clip(pageRevealShape)
             .then(if (shareActive && e > .995f) Modifier else Modifier.background(playerBaseColor))) {
             // Full content keeps its final measurement; only the surface moves.
             Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(screenWidth, screenHeight)) {
@@ -484,12 +509,13 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             }
         }
 
-        // r30 mini surface: the pre-r30 morph surface frozen at expansion 0 —
-        // same glass material, same FullPlayer rendering (fed a constant-zero
-        // expansion), zero internal motion. Purely visual: interaction lives
-        // on the layer after it. It stays composed until the sliding page's
-        // top edge covers the mini rect, so the bar hands off to the page
-        // with no overlap frame and no pop.
+        // Mini surface (r30 form, kept): the pre-r30 morph surface frozen
+        // at expansion 0 — same glass material, same FullPlayer rendering
+        // (fed a constant-zero expansion), zero internal motion. Purely
+        // visual: interaction lives on the layer after it. It is drawn
+        // above the revealing page and stays composed until the reveal
+        // window outgrows the capsule (miniCoverThreshold), so the capsule
+        // hands off with no overlap frame and no pop.
         val miniShape = RoundedCornerShape(miniHeight / 2)
         val miniExpansion = remember { mutableStateOf(0f) }
         if (miniFormVisible.value) {

@@ -37,6 +37,24 @@ class PlaybackPreferences(context: Context) {
         set(value) {
             prefs.edit().putString("cellular_quality", value?.level ?: CELLULAR_QUALITY_FOLLOW).apply()
         }
+    /**
+     * The stream quality used on metered (mobile data) networks (r32).
+     * The dual per-network settings replaced the former cellular cap:
+     * unmetered streams take [cloudQuality] (the 「WiFi 下音质」 row),
+     * metered streams take this value outright. Until the user picks a
+     * tier here, the getter falls back to the legacy effective value —
+     * [cloudQuality] capped by the former [cellularQuality] — so an
+     * upgraded install streams exactly as before.
+     */
+    var mobileQuality: StreamQuality
+        get() {
+            prefs.getString("mobile_quality", null)?.let { raw ->
+                return StreamQuality.entries.firstOrNull { it.level == raw } ?: StreamQuality.STANDARD
+            }
+            val cap = cellularQuality ?: return cloudQuality
+            return if (cloudQuality.ordinal <= cap.ordinal) cloudQuality else cap
+        }
+        set(value) { prefs.edit().putString("mobile_quality", value.level).apply() }
     var wifiOnlyMotionCover: Boolean
         get() = prefs.getBoolean("wifi_only_motion_cover", true)
         set(value) { prefs.edit().putBoolean("wifi_only_motion_cover", value).apply() }
@@ -44,10 +62,16 @@ class PlaybackPreferences(context: Context) {
         get() = prefs.getInt("audio_cache_max_mb", DEFAULT_AUDIO_CACHE_MAX_MB).coerceIn(512, 8192)
         set(value) { prefs.edit().putInt("audio_cache_max_mb", value.coerceIn(512, 8192)).apply() }
 
+    /**
+     * The single network decision point for stream quality (r32): a
+     * metered connection streams at [mobileQuality], anything else at
+     * the requested quality (which the queue stamps from [cloudQuality],
+     * the 「WiFi 下音质」 row). Manual per-song picks bypass this in the
+     * playback service and always win.
+     */
     fun effectiveQuality(requested: StreamQuality, metered: Boolean): StreamQuality {
         if (!metered) return requested
-        val cap = cellularQuality ?: return requested
-        return if (requested.ordinal <= cap.ordinal) requested else cap
+        return mobileQuality
     }
     var translation: Boolean
         get() = prefs.getBoolean("translation", true)

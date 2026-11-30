@@ -62,7 +62,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     var cloudQuality by mutableStateOf(playbackPreferences.cloudQuality); private set
     val quality: com.sonara.app.playback.StreamQuality
         get() = cloudQuality
-    var cellularQuality by mutableStateOf(playbackPreferences.cellularQuality); private set
+    var mobileQuality by mutableStateOf(playbackPreferences.mobileQuality); private set
     var wifiOnlyMotionCover by mutableStateOf(playbackPreferences.wifiOnlyMotionCover); private set
     var audioCacheMaxMb by mutableIntStateOf(playbackPreferences.audioCacheMaxMb); private set
     var showTranslation by mutableStateOf(playbackPreferences.translation); private set
@@ -888,14 +888,22 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 else runCatching { app.kugou.homeDiscover(brushConsumed, 30) }.getOrNull()
             }
             val radios = async { runCatching { app.kugou.fmRecommend() }.getOrNull() }
-            daily.await()?.let { homeDaily = it }
+            // r31: an empty result never overwrites data already on
+            // screen. everydayRecommend parses leniently — an error- or
+            // empty-shaped payload comes back as an empty list, not a
+            // failure — and this refresh re-runs every time the home tab
+            // recomposes (e.g. 我的 → 首页）, so the second fetch wiped
+            // 每日推荐 while the append-only 刷歌 feed below survived.
+            // Same guard as r19's "empty first page is not a success"
+            // rule for playlist loads; radios share the pattern.
+            daily.await()?.takeIf { it.isNotEmpty() }?.let { homeDaily = it }
             brush.await()?.let { batch ->
                 if (batch.isNotEmpty()) {
                     brushConsumed += batch.size
                     homeBrush = (homeBrush + batch).distinctBy { it.key }
                 }
             }
-            radios.await()?.let { kugouRadios = it }
+            radios.await()?.takeIf { it.isNotEmpty() }?.let { kugouRadios = it }
             warmHomeArtwork()
         }
     }
@@ -1490,7 +1498,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val currentUriQuality = player?.currentMediaItem?.localConfiguration?.uri?.getQueryParameter("quality")
         val actualLevel = streamInfo?.level
         val metered = com.sonara.app.data.NetworkTrafficPolicy.isMetered(app)
-        val cappedByCellular = metered && cellularQuality != null && value.ordinal > cellularQuality!!.ordinal
+        val cappedByCellular = metered && value.ordinal > mobileQuality.ordinal
         val needsReload = cloudQuality != value ||
             (activeSong?.cloud == true && (currentUriQuality != value.level || (actualLevel != null && actualLevel != value.level))) ||
             cappedByCellular
@@ -1543,9 +1551,9 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
-    fun changeCellularQuality(value: com.sonara.app.playback.StreamQuality?) {
-        cellularQuality = value
-        playbackPreferences.cellularQuality = value
+    fun changeMobileQuality(value: com.sonara.app.playback.StreamQuality) {
+        mobileQuality = value
+        playbackPreferences.mobileQuality = value
     }
     fun changeWifiOnlyMotionCover(enabled: Boolean) {
         wifiOnlyMotionCover = enabled

@@ -385,23 +385,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.kugouSettingsItems(mo
 private fun androidx.compose.foundation.lazy.LazyListScope.cloudGeneralItems(model: AuraViewModel) {
     item(key = "cloud_general_cache") {
         Group(tr("cache_and_traffic", "流量与缓存")) {
-            val cellularOptions = listOf(
-                com.sonara.app.playback.StreamQuality.STANDARD,
-                com.sonara.app.playback.StreamQuality.HIGHER,
-                com.sonara.app.playback.StreamQuality.HIGH,
-                com.sonara.app.playback.StreamQuality.LOSSLESS,
-                null,
-            )
-            val cellularLabels = listOf(
-                tr("quality_standard", "标准"),
-                tr("quality_higher", "较高"),
-                tr("quality_high", "极高"),
-                tr("quality_lossless", "无损"),
-                tr("cellular_quality_follow", "跟随默认音质"),
-            )
+            // r32: same two per-network rows as the settings page, same
+            // backing store — the former cellular cap picker became the
+            // absolute 「移动数据下音质」 selection.
             val defaultQualityOptions = com.sonara.app.playback.StreamQuality.entries
             GlassDropdownPreference(
-                title = tr("default_quality", "默认音质"),
+                title = tr("wifi_quality", "WiFi 下音质"),
                 items = defaultQualityOptions.map { com.sonara.app.ui.player.qualityName(it) },
                 selectedIndex = defaultQualityOptions.indexOf(model.cloudQuality).coerceAtLeast(0),
                 backdrop = LocalToolbarBackdrop.current,
@@ -409,12 +398,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.cloudGeneralItems(mod
                 model.changeCloudQuality(defaultQualityOptions[index])
             }
             GlassDropdownPreference(
-                title = tr("cellular_quality", "移动网络音质"),
-                items = cellularLabels,
-                selectedIndex = cellularOptions.indexOf(model.cellularQuality).coerceAtLeast(0),
+                title = tr("mobile_quality", "移动数据下音质"),
+                items = defaultQualityOptions.map { com.sonara.app.ui.player.qualityName(it) },
+                selectedIndex = defaultQualityOptions.indexOf(model.mobileQuality).coerceAtLeast(0),
                 backdrop = LocalToolbarBackdrop.current,
             ) { index ->
-                model.changeCellularQuality(cellularOptions[index])
+                model.changeMobileQuality(defaultQualityOptions[index])
             }
             SwitchPreference(
                 title = tr("wifi_only_motion_cover", "仅在 Wi-Fi 下加载动态封面"),
