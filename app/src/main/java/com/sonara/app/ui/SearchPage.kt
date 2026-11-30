@@ -418,7 +418,8 @@ internal fun SearchPlaylistsPage(model: AuraViewModel, padding: PaddingValues) {
  * constant 「酷狗音乐」 summary and the chevrons are gone here. Data and
  * navigation are unchanged: the same take(12) over model.kugouRanks in
  * the same order, each card opening model.openKugouRank. Since r29 the
- * home 排行 tab uses this same card grid (KugouRanksGrid). */
+ * home 排行 tab lays the same cards out the same way, as per-row
+ * LazyColumn items just like here. */
 @Composable
 internal fun SearchRanksPage(model: AuraViewModel, padding: PaddingValues) {
     LaunchedEffect(Unit) {

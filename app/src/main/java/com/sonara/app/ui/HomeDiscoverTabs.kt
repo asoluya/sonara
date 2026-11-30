@@ -207,33 +207,37 @@ internal fun HomeRecommendTab(model: AuraViewModel, padding: PaddingValues) {
  * are gone here too. Data and navigation are unchanged: the same
  * take(12) over model.kugouRanks in the same order, each card opening
  * [AuraViewModel.openKugouRank].
+ *
+ * r50: the grid's rows are individual LazyColumn items (the 排行榜
+ * page's SearchRanksPage already emitted them this way). The whole
+ * grid used to be ONE item holding a plain Column of all six rows, so
+ * the pager's first composition of this tab composed and measured all
+ * twelve cards in a single shot inside the swipe; per-row items let
+ * the column compose and measure only the rows near the viewport and
+ * prefetch the next row while scrolling, like every other list in the
+ * app. Row spacing is unchanged — the column's own spacedBy(12.dp)
+ * now separates the row items where the inner Column's did.
  */
-@Composable
-internal fun KugouRanksGrid(model: AuraViewModel) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        model.kugouRanks.take(12).chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { rank ->
-                    PlaylistCard(rank, Modifier.weight(1f)) { model.openKugouRank(rank) }
-                }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-    }
-}
-
 @Composable
 internal fun HomeRankingTab(model: AuraViewModel, padding: PaddingValues) {
     var showKugouLogin by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (model.kugouRanks.isEmpty()) model.refreshKugou() }
+    val rankRows = model.kugouRanks.take(12).chunked(2)
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (model.kugouRanks.isNotEmpty()) {
-            item("ranks") {
-                Box(Modifier.padding(horizontal = 16.dp)) { KugouRanksGrid(model) }
+        if (rankRows.isNotEmpty()) {
+            itemsIndexed(rankRows, key = { _, row -> "rankrow:${row.first().id}" }) { _, row ->
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { rank ->
+                            PlaylistCard(rank, Modifier.weight(1f)) { model.openKugouRank(rank) }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
             }
         } else if (model.kugouAccount == null) {
             item("ranks_empty") {
@@ -267,30 +271,24 @@ internal fun HomeRankingTab(model: AuraViewModel, padding: PaddingValues) {
  * Data and navigation are unchanged: the same model.kugouRadios in
  * the same order (no take() cap — the tab always showed every radio),
  * each card opening [AuraViewModel.openRadio].
+ *
+ * r50: per-row LazyColumn items instead of one item holding the whole
+ * grid, same as the 排行 tab above (whose note has the reasoning).
+ * The visible row gap stays the grid's 12.dp: it used to come from
+ * the inner Column's spacedBy(12.dp), so the LazyColumn's own spacing
+ * — 10.dp until now, inert while the grid was its only item — becomes
+ * 12.dp to take over the same job between the row items.
  */
-@Composable
-internal fun KugouRadiosGrid(model: AuraViewModel) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        model.kugouRadios.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { radio ->
-                    PlaylistCard(radio, Modifier.weight(1f)) { model.openRadio(radio) }
-                }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-    }
-}
-
 @Composable
 internal fun HomeRadioTab(model: AuraViewModel, padding: PaddingValues) {
     LaunchedEffect(Unit) { model.refreshHome() }
+    val radioRows = model.kugouRadios.chunked(2)
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (model.kugouRadios.isEmpty()) {
+        if (radioRows.isEmpty()) {
             item("empty") {
                 Text(
                     tr("home_radio_empty", "暂无电台数据"),
@@ -300,8 +298,15 @@ internal fun HomeRadioTab(model: AuraViewModel, padding: PaddingValues) {
                 )
             }
         } else {
-            item("radios") {
-                Box(Modifier.padding(horizontal = 16.dp)) { KugouRadiosGrid(model) }
+            itemsIndexed(radioRows, key = { _, row -> "radiorow:${row.first().id}" }) { _, row ->
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { radio ->
+                            PlaylistCard(radio, Modifier.weight(1f)) { model.openRadio(radio) }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
             }
         }
     }

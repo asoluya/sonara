@@ -15,10 +15,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -28,7 +32,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sonara.app.AuraViewModel
@@ -40,7 +43,6 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop as rememberMiuixLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.roundToInt
 
 /**
  * Home shell (md3-style): three pages — 推荐 / 排行 / 电台; 推荐 is the
@@ -99,10 +101,25 @@ fun HomePage(
             // (HomeDiscoverTabs) so their items start at the top in any
             // host. Data arriving only fills content — it can no longer
             // move a section.
+            // r50: beyondViewportPageCount = 2 — with only three pages
+            // in the pager, every page stays composed once it has been
+            // composed at all. The default (0) disposed a page the
+            // moment it left the viewport, so EVERY entry into 排行/电台
+            // paid that page's first composition + full measure inside
+            // the swipe's first frames (the bottom bar's destinations
+            // never pay this: they stay resident and only their layers
+            // animate). A count of 1 would still dispose the far page
+            // whenever the user settles at the opposite end; 2 makes
+            // residency total, matching the bottom bar's model. The
+            // one-time first composition of each page is already
+            // pre-paid at startup by the r37 warm-up host, and the two
+            // grid tabs now emit per-row items (HomeDiscoverTabs), so a
+            // resident page's off-screen rows cost nothing per frame.
             HorizontalPager(
                 state = pagerState,
                 userScrollEnabled = userScrollEnabled,
                 verticalAlignment = Alignment.Top,
+                beyondViewportPageCount = 2,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
                 when (page) {
@@ -354,17 +371,35 @@ private fun MiboStyleSegmentedTabs(
                 )
                 .padding(5.dp),
         ) {
-            val pos = position.value.coerceIn(0f, (tabs.size - 1).toFloat())
-            val stretch = (position.velocity * 0.12f).coerceIn(-0.6f, 0.6f)
-            val start = pos + minOf(stretch, 0f)
-            val end = pos + 1f + maxOf(stretch, 0f)
+            // r50: the pill is DRAWN, not composed. It used to be a real
+            // Box whose offset/width were computed from position.value
+            // and position.velocity read in composition, so every frame
+            // of the 0.7/380 chase spring recomposed this whole capsule
+            // subtree and re-measured it with a new pill width — main-
+            // thread work stacked on top of the pager's own scroll
+            // frames. The pill is a plain rounded rect, so it now lives
+            // in the draw phase of an underlay sized exactly like the
+            // label row: the same position/velocity reads subscribe
+            // only to redraw, and neither the capsule nor the labels
+            // recompose or re-measure while the pill moves. The spring,
+            // the ×0.12 stretch (capped 0.6) and the fill recipe are
+            // unchanged.
             Box(
                 Modifier
-                    .offset { IntOffset((start * segmentPx).roundToInt(), 0) }
-                    .width(segment * (end - start))
+                    .width(segment * tabs.size)
                     .height(35.dp)
-                    .clip(shape)
-                    .background(selectedSurface.copy(alpha = (selectedSurface.alpha * material.selectionOpacity / 100f).coerceIn(0f, 1f))),
+                    .drawBehind {
+                        val pos = position.value.coerceIn(0f, (tabs.size - 1).toFloat())
+                        val stretch = (position.velocity * 0.12f).coerceIn(-0.6f, 0.6f)
+                        val start = pos + minOf(stretch, 0f)
+                        val end = pos + 1f + maxOf(stretch, 0f)
+                        drawRoundRect(
+                            color = selectedSurface.copy(alpha = (selectedSurface.alpha * material.selectionOpacity / 100f).coerceIn(0f, 1f)),
+                            topLeft = Offset(start * segmentPx, 0f),
+                            size = Size((end - start) * segmentPx, size.height),
+                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                        )
+                    },
             )
             Row {
                 tabs.forEachIndexed { index, label ->
