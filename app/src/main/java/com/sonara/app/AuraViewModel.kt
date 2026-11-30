@@ -252,10 +252,23 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private fun reloadUserPlaylists() {
         if (!app.kugou.hasSession()) return
         viewModelScope.launch {
-            runCatching { app.kugou.userPlaylists() }.getOrNull()?.let { (_, collected) ->
-                kugouCollectedPlaylists = collected
-            }
+            fetchCollectedPlaylists()?.let { kugouCollectedPlaylists = it }
         }
+    }
+
+    /** One authoritative fetch of the collected partition, or null on failure. */
+    private suspend fun fetchCollectedPlaylists(): List<CloudPlaylist>? =
+        runCatching { app.kugou.userPlaylists() }.getOrNull()?.second
+
+    /**
+     * Inserts or replaces [row] in the collected list (matched by gid or
+     * subscription listId), so a just-collected playlist is reflected
+     * locally in the same frame its success is reported (r23).
+     */
+    private fun upsertCollectedRow(row: CloudPlaylist) {
+        kugouCollectedPlaylists = kugouCollectedPlaylists.filterNot {
+            (row.gid.isNotBlank() && it.gid == row.gid) || (row.listId > 0L && it.listId == row.listId)
+        } + row
     }
 
     /**
@@ -316,6 +329,12 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 // the collected row carries.
                 if (runCatching { app.kugou.uncollectPlaylist(collectedRow.listId) }.getOrDefault(false)) {
                     actionMessage = tr("uncollect_success", "已取消收藏")
+                    // r23: drop the row locally at once — the same
+                    // local-first step uncollectCollectedPlaylist already
+                    // took. The detail button derives from this list, so
+                    // it flips in the same frame as the toast instead of
+                    // waiting on the reload below.
+                    kugouCollectedPlaylists = kugouCollectedPlaylists.filterNot { it.listId == collectedRow.listId }
                     reloadUserPlaylists()
                 } else {
                     actionMessage = tr("uncollect_failed", "取消收藏失败，请重试")
@@ -324,12 +343,42 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 val newListId = runCatching { app.kugou.collectPlaylist(playlist) }.getOrNull()
                 if (newListId != null) {
                     actionMessage = tr("collect_success", "收藏成功")
-                    reloadUserPlaylists()
+                    // r23: reflect the collect locally at once. Before
+                    // this, the toggle's only post-collect writer was the
+                    // fire-and-forget reloadUserPlaylists — a full
+                    // re-fetch whose failures are swallowed and which a
+                    // concurrently finishing refreshKugou can overwrite
+                    // with its pre-collect snapshot — so the detail
+                    // page's derived heart stayed hollow until some later
+                    // refresh landed (r22 on-device verdict: the toast
+                    // showed, the heart flipped only after leaving and
+                    // re-entering). md3 sets its page state
+                    // synchronously on success for the same reason. The
+                    // reload still runs and re-syncs authoritative rows.
+                    upsertCollectedRow(playlist.copy(listId = if (newListId > 0) newListId else playlist.listId))
                     // md3's follow-up: copy the tracks over, else the new
                     // list is an empty shell server-side. Background and
                     // best-effort — the collect itself already stands.
-                    if (newListId > 0 && content.songs.isNotEmpty()) {
-                        runCatching { app.kugou.addPlaylistTracks(newListId, content.songs) }
+                    // r23: when the add response carried no parseable
+                    // listid (collectPlaylist's documented -1 outcome),
+                    // recover the subscription id from a fresh user-list
+                    // fetch first (md3's _findCollectedListId fallback:
+                    // match by gid, then by name) — before this, the
+                    // migration was silently skipped in exactly that
+                    // case and the collected copy stayed empty forever.
+                    var targetListId = newListId
+                    if (targetListId > 0) {
+                        reloadUserPlaylists()
+                    } else {
+                        fetchCollectedPlaylists()?.let { fresh ->
+                            kugouCollectedPlaylists = fresh
+                            targetListId = fresh.firstOrNull {
+                                (playlist.gid.isNotBlank() && it.gid == playlist.gid) || it.name == playlist.name
+                            }?.listId ?: targetListId
+                        }
+                    }
+                    if (targetListId > 0 && content.songs.isNotEmpty()) {
+                        runCatching { app.kugou.addPlaylistTracks(targetListId, content.songs) }
                     }
                 } else {
                     actionMessage = tr("collect_failed", "收藏失败，请重试")
@@ -1563,6 +1612,33 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         return matched
     }
 
+    /**
+     * One page of a playlist collection (r23). A row from the user's own
+     * list loads through its subscription listId (track/all/new) — but a
+     * freshly collected copy is empty server-side until the track
+     * migration lands, and stays empty if the migration could not run,
+     * while the same songs remain readable through the public gid
+     * channel that served this playlist before it was collected. When
+     * the own-list first page comes back empty and a gid is available,
+     * fall back to that channel for display; the content remembers the
+     * fallback so later pages stay on the channel that served page one.
+     * Only a business-OK empty page falls back — real failures still
+     * throw out of playlistSongs and mark the load failed.
+     */
+    private suspend fun loadPlaylistPage(content: CloudPlaylistContent): CloudPage<Song> {
+        val routed = if (content.gidFallback) content.playlist.copy(listId = 0) else content.playlist
+        val page = app.kugou.playlistSongs(routed, content.offset)
+        if (content.offset == 0 && page.items.isEmpty() && !content.gidFallback &&
+            content.playlist.listId > 0 && content.playlist.gid.isNotBlank()) {
+            val pub = runCatching { app.kugou.playlistSongs(content.playlist.copy(listId = 0), 0) }.getOrNull()
+            if (pub != null && pub.items.isNotEmpty()) {
+                content.gidFallback = true
+                return pub
+            }
+        }
+        return page
+    }
+
     private fun loadCloudSongs(content: CloudPlaylistContent, refresh: Boolean = false) {
         if (!cloudEnabled || content.loading || !content.hasMore) return
         val generation = cloudGeneration
@@ -1575,7 +1651,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                     "album" -> app.kugou.albumSongs(content.playlist.id, content.offset)
                     "radio" -> app.kugou.fmSongs(content.playlist.id.toString())
                         .let { songs -> CloudPage(songs, content.offset + 1, false, songs.size) }
-                    else -> app.kugou.playlistSongs(content.playlist, content.offset)
+                    else -> loadPlaylistPage(content)
                 }
                 ensureActive()
                 if (generation != cloudGeneration) return@launch
@@ -1590,7 +1666,20 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 // the cache went stale. Mark it failed and leave
                 // offset/hasMore untouched, so the paging footer's
                 // retry refetches page one.
+                // r23: rows from the user's own list (listId > 0, the
+                // track/all/new channel) are exempt — a business-OK empty
+                // page there is a true empty (a freshly collected copy
+                // before its track migration lands, an emptied list),
+                // and playlistSongs already throws on business errors,
+                // so failure visibility is not lost. On r22 this guard
+                // condemned exactly that legitimate state: the collected
+                // row carries the original's count (104), its copy was
+                // still empty, and every open/retry settled into
+                // 加载失败. The guard keeps covering public playlists,
+                // whose empty first page against a known count is never
+                // legitimate.
                 if (content.offset == 0 && content.songs.isEmpty() && newSongs.isEmpty() &&
+                    content.playlist.listId == 0L &&
                     (page.total ?: content.playlist.count) > 0) {
                     content.failed = true
                     content.loadedAt = System.currentTimeMillis()

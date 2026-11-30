@@ -27,6 +27,9 @@ class CloudPlaylistContent(val playlist: CloudPlaylist, val source: String = "pl
     internal var offset = 0
     internal var loadedAt = 0L
     internal var job: Job? = null
+    /** r23: this content's pages are served by the public gid channel instead of the
+     * subscription-listId channel (see AuraViewModel.loadPlaylistPage). */
+    internal var gidFallback = false
 }
 
 data class CatalogAlbum(
