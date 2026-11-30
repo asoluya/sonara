@@ -385,15 +385,28 @@ private fun SearchRankCard(rank: KugouRank, modifier: Modifier, onClick: () -> U
 }
 
 /** Two-column playlist card (md3's shape: cover left, name right), built from
- * the home song row's metrics (SeamlessCard, 48dp artwork, 10dp corner). */
+ * the home song row's metrics (SeamlessCard, 48dp artwork, 10dp corner).
+ * The 排行榜 page's rank cards are this same card (r27): the (name,
+ * artwork) overload at the bottom is the one implementation, and the
+ * playlist / rank overloads only adapt their models onto it. */
 @Composable
 private fun SearchPlaylistCard(playlist: CloudPlaylist, modifier: Modifier, onClick: () -> Unit) {
+    SearchPlaylistCard(playlist.name, playlist.artwork, modifier, onClick)
+}
+
+@Composable
+private fun SearchPlaylistCard(rank: KugouRank, modifier: Modifier, onClick: () -> Unit) {
+    SearchPlaylistCard(rank.name, rank.artwork, modifier, onClick)
+}
+
+@Composable
+private fun SearchPlaylistCard(name: String, artwork: String, modifier: Modifier, onClick: () -> Unit) {
     SeamlessCard(modifier = modifier, onClick = onClick) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(playlist.artwork, Modifier.size(48.dp), cornerRadius = 10.dp)
+            Artwork(artwork, Modifier.size(48.dp), cornerRadius = 10.dp)
             Spacer(Modifier.width(10.dp))
             Text(
-                text = playlist.name,
+                text = name,
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurface,
                 maxLines = 2,
@@ -431,18 +444,35 @@ internal fun SearchPlaylistsPage(model: AuraViewModel, padding: PaddingValues) {
 }
 
 /** The 排行榜 full page, opened from the search landing's tail charts
- * section （查看全部）: the home ranking tab's rank group, hosted on its own
- * stack page. */
+ * section （查看全部）. Since r27 it lays the ranks out as the 热门歌单
+ * page's two-column card grid (SearchPlaylistCard, two per row) instead
+ * of the rank group's single-column ArrowPreference rows — so the
+ * constant 「酷狗音乐」 summary and the chevrons are gone here. Data and
+ * navigation are unchanged: the same take(12) over model.kugouRanks in
+ * the same order, each card opening model.openKugouRank. The home 排行
+ * tab keeps the group form (KugouRanksGroup). */
 @Composable
 internal fun SearchRanksPage(model: AuraViewModel, padding: PaddingValues) {
     LaunchedEffect(Unit) {
         if (model.kugouRanks.isEmpty()) model.refreshKugou()
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-        if (model.kugouRanks.isNotEmpty()) {
-            item { KugouRanksGroup(model) }
-        } else {
+    val ranks = model.kugouRanks.take(12)
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = padding,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (ranks.isEmpty()) {
             item { SearchHint(tr("no_rankings", "暂无排行榜")) }
+        } else {
+            items(ranks.chunked(2), key = { row -> row.first().id }) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { rank ->
+                        SearchPlaylistCard(rank, Modifier.weight(1f)) { model.openKugouRank(rank) }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
         }
     }
 }
