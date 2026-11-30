@@ -240,7 +240,7 @@ private fun SearchDiscoveryPage(model: AuraViewModel, padding: PaddingValues, op
                     model.kugouRecommended.take(6).chunked(2).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             row.forEach { playlist ->
-                                SearchPlaylistCard(playlist, Modifier.weight(1f)) { model.openCloudPlaylist(playlist) }
+                                PlaylistCard(playlist, Modifier.weight(1f)) { model.openCloudPlaylist(playlist) }
                             }
                             if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
@@ -384,38 +384,6 @@ private fun SearchRankCard(rank: KugouRank, modifier: Modifier, onClick: () -> U
     }
 }
 
-/** Two-column playlist card (md3's shape: cover left, name right), built from
- * the home song row's metrics (SeamlessCard, 48dp artwork, 10dp corner).
- * The 排行榜 page's rank cards are this same card (r27): the (name,
- * artwork) overload at the bottom is the one implementation, and the
- * playlist / rank overloads only adapt their models onto it. */
-@Composable
-private fun SearchPlaylistCard(playlist: CloudPlaylist, modifier: Modifier, onClick: () -> Unit) {
-    SearchPlaylistCard(playlist.name, playlist.artwork, modifier, onClick)
-}
-
-@Composable
-private fun SearchPlaylistCard(rank: KugouRank, modifier: Modifier, onClick: () -> Unit) {
-    SearchPlaylistCard(rank.name, rank.artwork, modifier, onClick)
-}
-
-@Composable
-private fun SearchPlaylistCard(name: String, artwork: String, modifier: Modifier, onClick: () -> Unit) {
-    SeamlessCard(modifier = modifier, onClick = onClick) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(artwork, Modifier.size(48.dp), cornerRadius = 10.dp)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = name,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
 /** The 探索音乐 / 查看全部 destination: every recommended playlist, two per row. */
 @Composable
 internal fun SearchPlaylistsPage(model: AuraViewModel, padding: PaddingValues) {
@@ -434,7 +402,7 @@ internal fun SearchPlaylistsPage(model: AuraViewModel, padding: PaddingValues) {
             items(playlists.chunked(2), key = { row -> row.first().id }) { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { playlist ->
-                        SearchPlaylistCard(playlist, Modifier.weight(1f)) { model.openCloudPlaylist(playlist) }
+                        PlaylistCard(playlist, Modifier.weight(1f)) { model.openCloudPlaylist(playlist) }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
@@ -445,12 +413,12 @@ internal fun SearchPlaylistsPage(model: AuraViewModel, padding: PaddingValues) {
 
 /** The 排行榜 full page, opened from the search landing's tail charts
  * section （查看全部）. Since r27 it lays the ranks out as the 热门歌单
- * page's two-column card grid (SearchPlaylistCard, two per row) instead
+ * page's two-column card grid (PlaylistCard, two per row) instead
  * of the rank group's single-column ArrowPreference rows — so the
  * constant 「酷狗音乐」 summary and the chevrons are gone here. Data and
  * navigation are unchanged: the same take(12) over model.kugouRanks in
- * the same order, each card opening model.openKugouRank. The home 排行
- * tab keeps the group form (KugouRanksGroup). */
+ * the same order, each card opening model.openKugouRank. Since r29 the
+ * home 排行 tab uses this same card grid (KugouRanksGrid). */
 @Composable
 internal fun SearchRanksPage(model: AuraViewModel, padding: PaddingValues) {
     LaunchedEffect(Unit) {
@@ -468,7 +436,7 @@ internal fun SearchRanksPage(model: AuraViewModel, padding: PaddingValues) {
             items(ranks.chunked(2), key = { row -> row.first().id }) { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { rank ->
-                        SearchPlaylistCard(rank, Modifier.weight(1f)) { model.openKugouRank(rank) }
+                        PlaylistCard(rank, Modifier.weight(1f)) { model.openKugouRank(rank) }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }

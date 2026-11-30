@@ -40,7 +40,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Discover tabs of the home page （推荐 / 排行 / 电台）, fed by the Kugou cloud endpoints. */
@@ -189,19 +188,25 @@ internal fun HomeRecommendTab(model: AuraViewModel, padding: PaddingValues) {
 }
 
 /**
- * The Kugou charts group, held by the home 顶栏's 排行 tab (r12). The rows
- * are the cloud hub's former charts rows verbatim — same model state, same
- * take(12), rows open the same rank detail via
- * [AuraViewModel.openKugouRank] — but rankings now have exactly one home:
- * the hub's own charts section was deleted in the same round.
+ * The Kugou charts on the home 顶栏's 排行 tab. Until r29 this was a
+ * single-column group of ArrowPreference rows (KugouRanksGroup, held by
+ * this tab since r12); it now lays the same charts out as the 排行榜
+ * page's two-column card grid — the shared [PlaylistCard], two per row,
+ * so the group title, the constant 「酷狗音乐」 summary and the chevrons
+ * are gone here too. Data and navigation are unchanged: the same
+ * take(12) over model.kugouRanks in the same order, each card opening
+ * [AuraViewModel.openKugouRank].
  */
 @Composable
-internal fun KugouRanksGroup(model: AuraViewModel) {
-    Group(tr("kugou_charts", "酷狗排行榜")) {
-        model.kugouRanks.take(12).forEach { rank ->
-            ArrowPreference(title = rank.name, summary = tr("kugou_music", "酷狗音乐"),
-                onClick = { model.openKugouRank(rank) },
-                startAction = { Artwork(rank.artwork, Modifier.padding(end = 12.dp).size(48.dp), cornerRadius = ListArtworkCornerRadius) })
+internal fun KugouRanksGrid(model: AuraViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        model.kugouRanks.take(12).chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { rank ->
+                    PlaylistCard(rank, Modifier.weight(1f)) { model.openKugouRank(rank) }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
     }
 }
@@ -217,7 +222,7 @@ internal fun HomeRankingTab(model: AuraViewModel, padding: PaddingValues) {
     ) {
         if (model.kugouRanks.isNotEmpty()) {
             item("ranks") {
-                Box(Modifier.padding(horizontal = 16.dp)) { KugouRanksGroup(model) }
+                Box(Modifier.padding(horizontal = 16.dp)) { KugouRanksGrid(model) }
             }
         } else if (model.kugouAccount == null) {
             item("ranks_empty") {
