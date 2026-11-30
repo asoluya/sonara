@@ -81,6 +81,9 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     var qualityLoading by mutableStateOf(false); private set
     var qualityError by mutableStateOf(false); private set
     var qualityDetails by mutableStateOf<List<com.sonara.app.playback.CloudQuality>>(emptyList()); private set
+    /** Tiers the current song has but this account cannot obtain (VIP/paid);
+     * the quality menus render them grayed and [selectQuality] refuses them. */
+    var qualityLocked by mutableStateOf<Set<com.sonara.app.playback.StreamQuality>>(emptySet()); private set
     var playbackSpeed by mutableFloatStateOf(playbackPreferences.speed); private set
     var sleepRemaining by mutableLongStateOf(0L); private set
     var downloadBusy by mutableStateOf(false); private set
@@ -1405,8 +1408,13 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 if (manualQuality) appendQueryParameter("manual", "1")
             }.build().toString()
         } else song.uri
+        // r44: every Song entering the player passes through here; wash a
+        // cloud title through stripArtistPrefix before it lands in the
+        // MediaMetadata (and from there in the persisted queue), so no
+        // construction path can reintroduce the merged "歌手 - 歌名" form.
+        val displayTitle = if (song.cloud) stripArtistPrefix(song.title, song.artist) else song.title
         return MediaItem.Builder().setMediaId(song.key).setUri(uri)
-        .setMediaMetadata(MediaMetadata.Builder().setTitle(song.title).setArtist(song.artist).setAlbumTitle(song.album)
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(displayTitle).setArtist(song.artist).setAlbumTitle(song.album)
             .setExtras(android.os.Bundle().apply {
                 putLong("albumId", song.albumId); putLong("artistId", song.artistId)
                 putLong("sourceId", if (sourceId > 0L) sourceId else song.albumId)
@@ -1442,8 +1450,18 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
         val numericId = item.mediaId.removePrefix("cloud:kugou:").removePrefix("cloud:").toLongOrNull()
             ?: item.mediaId.hashCode().toLong()
+        // r44: this fallback is the derivation every restored or foreign
+        // MediaItem reaches the player page / queue UI through (current is
+        // songFor-derived, and so is the queue list). Items whose metadata
+        // was persisted before the parse-side title clean (r40) carry the
+        // merged "歌手 - 歌名" title; wash cloud items through the same
+        // stripArtistPrefix as parseSongs so a restored queue shows the
+        // clean title even if the metadata itself is stale stock.
+        val itemArtist = md.artist?.toString().orEmpty()
+        val itemTitle = if (cloud) stripArtistPrefix(md.title?.toString().orEmpty(), itemArtist)
+            else md.title?.toString().orEmpty()
         Song(numericId,
-            md.title?.toString().orEmpty(), md.artist?.toString().orEmpty(), md.albumTitle?.toString().orEmpty(),
+            itemTitle, itemArtist, md.albumTitle?.toString().orEmpty(),
             albumId = md.extras?.getLong("albumId") ?: 0L, artistId = md.extras?.getLong("artistId") ?: 0L,
             duration = item.mediaMetadata.durationMs ?: 0,
             uri = cleanUri,
@@ -1504,6 +1522,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             if (!sameSong) {
                 availableQualities = emptyList()
                 qualityDetails = emptyList()
+                qualityLocked = emptySet()
             }
             qualitySongKey = song.key
             val streamFallback = streamInfo?.let { stream ->
@@ -1512,12 +1531,13 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                         codec = stream.codec, sampleRate = stream.sampleRate, bits = stream.bits, bitrate = stream.bitrate)))
                 }
             }.orEmpty()
-            // Only offer the qualities this song actually has: the /audio
-            // detail payload carries the song's hash family plus any special
-            // tiers (relate_goods) — see KugouApi.songQualities. When the
-            // lookup fails, fall back to the live stream's level only.
+            // Only offer the qualities this song actually has, read from
+            // /privilege/lite's per-song quality_vip entry (hash family,
+            // special tiers, and which of them this account may obtain) —
+            // see KugouApi.songQualityAccess. When the lookup fails, fall
+            // back to the live stream's level only.
             val detected = try {
-                app.kugou.songQualities(song.kugouHash())
+                app.kugou.songQualityAccess(song.kugouHash())
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1525,8 +1545,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 emptyList()
             }
             if (current?.key == song.key) {
-                val offered = detected.ifEmpty { streamFallback.map { it.quality } }
+                val offered = detected.map { it.quality }
+                    .ifEmpty { streamFallback.map { it.quality } }
                 availableQualities = offered
+                qualityLocked = detected.filter { it.locked }.map { it.quality }.toSet()
                 qualityDetails = offered.map { level ->
                     streamFallback.firstOrNull { it.quality == level }
                         ?: com.sonara.app.playback.CloudQuality(level, com.sonara.app.playback.AudioDetails())
@@ -1536,6 +1558,9 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun selectQuality(value: com.sonara.app.playback.StreamQuality) {
+        // Locked tiers are grayed in the menus; refuse them here too so no
+        // caller can switch into a tier the account cannot obtain.
+        if (value in qualityLocked) return
         val player = controller
         val activeSong = current
         val currentUriQuality = player?.currentMediaItem?.localConfiguration?.uri?.getQueryParameter("quality")

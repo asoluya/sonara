@@ -57,6 +57,10 @@ data class CloudUploadOutcome(val ok: Boolean, val busy: Boolean, val matched: B
 /** Union VIP state from /user/vip/detail; [endTime] is the raw "yyyy-MM-dd HH:mm:ss" string. */
 data class KugouVipInfo(val isVip: Boolean, val productName: String, val endTime: String)
 
+/** One quality tier a song actually has (see [KugouApi.songQualityAccess]);
+ * [locked] when this account cannot obtain the tier (VIP/paid gate). */
+data class KugouQualityOption(val quality: com.sonara.app.playback.StreamQuality, val locked: Boolean)
+
 /** Outcome of one automatic daily check-in attempt (see [KugouApi.autoCheckInIfNeeded]). */
 enum class KugouCheckInResult { SKIPPED_DISABLED, SKIPPED_NOT_LOGGED_IN, SKIPPED_ALREADY, SKIPPED_UNAVAILABLE, SUCCESS, ALREADY, FAILED }
 
@@ -95,6 +99,51 @@ sealed interface KugouQqCheck {
     data object Waiting : KugouQqCheck
     data object Scanned : KugouQqCheck
     data class Success(val account: CloudAccount) : KugouQqCheck
+}
+
+/** Trailing audio-file extension (md3's Song.displayName set). */
+private val audioExtensionRegex = Regex("""\.(mp3|flac|wav|m4a|ogg|aac|ape|wma|opus)$""", RegexOption.IGNORE_CASE)
+
+/** [name] without a trailing audio extension; unchanged when it has none. */
+internal fun stripAudioExtension(name: String): String = name.replace(audioExtensionRegex, "").trim()
+
+/**
+ * [title] without a leading "<artist>" prefix (the merged
+ * "歌手 - 歌名" form some Kugou payloads ship as the only title).
+ * The guard is exact-match only — the full artist string or its
+ * first-singer head, anchored at the title start, followed by a
+ * separator, with a non-blank remainder (whose own trailing audio
+ * extension also goes) — so a real title that merely contains
+ * " - ", or whose head differs from the artist field, is kept
+ * verbatim. Written for parseSongs in r26/r40; shared since r41
+ * with the lyric search, which must query with the same clean
+ * title the catalogue shows.
+ *
+ * r44: matching runs on outer-whitespace-trimmed copies (singer
+ * names parsed out of singer arrays reach here untrimmed), while a
+ * non-matching title is returned byte-identical. File-level since
+ * r44 so every choke point cleans through this one implementation:
+ * parseSongs, the playback queue restore (PlaybackService), the
+ * MediaItem -> Song derivation (AuraViewModel.songFor / mediaItem)
+ * and the downloads registry read (MusicDownloads) — persisted
+ * titles written before the parse-side clean existed are washed
+ * when they are read back, never re-parsed.
+ */
+internal fun stripArtistPrefix(title: String, artist: String): String {
+    val cleanTitle = title.trim()
+    val cleanArtist = artist.trim()
+    if (cleanArtist.isBlank() || cleanTitle.isBlank()) return title
+    val prefixCandidates = listOf(cleanArtist, cleanArtist.substringBefore(" / ")).distinct()
+    for (candidate in prefixCandidates) {
+        for (separator in listOf(" - ", "-")) {
+            val prefix = candidate + separator
+            if (!cleanTitle.startsWith(prefix)) continue
+            val rest = cleanTitle.substring(prefix.length).trim()
+            if (rest.isBlank()) continue
+            return stripAudioExtension(rest)
+        }
+    }
+    return title
 }
 
 /**
@@ -1377,18 +1426,130 @@ class KugouApi(
         }
     }
 
+    /** Kugou's per-tier flags arrive as booleans, numbers or "1"/"true" strings. */
+    private fun JSONObject.truthy(key: String): Boolean = when (val v = opt(key)) {
+        is Boolean -> v
+        is Number -> v.toInt() != 0
+        is String -> v == "1" || v.equals("true", ignoreCase = true)
+        else -> false
+    }
+
     /**
-     * Qualities the song actually has, derived from the /audio detail payload:
-     * the hash family (hash_128 / hash_320 / hash_flac / hash_high) plus any
-     * special tiers listed in relate_goods (jyeffect / sky / dolby / vivid /
-     * jymaster). Levels absent from the payload are not offered.
+     * Maps one upstream quality code onto the app's tiers. The privilege
+     * vocabulary is numeric/viper ("128", "320", "flac", "high",
+     * "viper_tape", "viper_atmos"); the /audio relate_goods vocabulary is
+     * level-style and is covered by the level-equality fallback. Codes with
+     * no tier counterpart ("viper_clear", "super", "multitrack") map to
+     * nothing: the stream layer cannot request them distinctly (the
+     * quality chain tops out at high/flac/320/128), so listing them would
+     * promise a file the player cannot fetch. One 320 file backs both
+     * inherited 320 tiers, as the old /audio enumeration had it.
      */
-    suspend fun songQualities(hash: String): List<com.sonara.app.playback.StreamQuality> = withContext(Dispatchers.IO) {
-        val json = requestBlocking("audio", mapOf("hash" to hash.lowercase()))
-        val data = json.optJSONObject("data") ?: json
-        val o = flatten(data)
+    private fun streamQualitiesForCode(code: String): List<com.sonara.app.playback.StreamQuality> =
+        when (code.trim().lowercase()) {
+            "128" -> listOf(com.sonara.app.playback.StreamQuality.STANDARD)
+            "320" -> listOf(
+                com.sonara.app.playback.StreamQuality.HIGHER,
+                com.sonara.app.playback.StreamQuality.HIGH,
+            )
+            "flac" -> listOf(com.sonara.app.playback.StreamQuality.LOSSLESS)
+            "high" -> listOf(com.sonara.app.playback.StreamQuality.HIRES)
+            "viper_tape" -> listOf(com.sonara.app.playback.StreamQuality.MASTER)
+            "viper_atmos" -> listOf(com.sonara.app.playback.StreamQuality.VIVID)
+            else -> com.sonara.app.playback.StreamQuality.entries.filter { it.level == code.trim().lowercase() }
+        }
+
+    /**
+     * Qualities the song actually has, with per-tier lock state — the data
+     * the player page's quality menu lists. Primary source is
+     * /privilege/lite (md3's source for the same job; the server route is
+     * md3's own): its response carries the song record at data[0] and, at
+     * the top level, a quality_vip array whose per-song entry lists every
+     * tier with exists / obtainable / free_listen / need_vip flags. A tier
+     * counts as obtainable when obtainable or free_listen is set (md3's
+     * caliber); existing-but-unobtainable tiers come back locked so the
+     * menu can gray them instead of failing on tap. When the quality_vip
+     * entry for this hash is absent, the record's relate_goods (existence
+     * only, lock unknown → obtainable) plus its audio_info hash family
+     * stand in. When /privilege/lite itself fails or parses empty, the
+     * /audio detail payload is the fallback (see [audioQualityOptions]).
+     * Throws only when every source failed, so the caller can tell a
+     * lookup failure from a song that genuinely lists no tiers.
+     *
+     * The pre-r45 code read /audio only and took `data` as an object —
+     * the payload's data is an ARRAY whose first element is the record,
+     * so the lookup silently found nothing for every song and the menu
+     * always fell back to the single playing tier.
+     */
+    suspend fun songQualityAccess(hash: String): List<KugouQualityOption> = withContext(Dispatchers.IO) {
+        val clean = hash.trim().lowercase()
+        val privilege = runCatching { requestBlocking("privilege/lite", mapOf("hash" to clean)) }.getOrNull()
+        val parsed = privilege?.let { parsePrivilegeQualities(it, clean) }.orEmpty()
+        if (parsed.isNotEmpty()) return@withContext parsed
+        if (privilege != null && privilege.optInt("status", 0) == 1) {
+            // The privilege lookup answered but lists no tiers for this
+            // song; a second source disagreeing would be noise.
+            return@withContext emptyList()
+        }
+        audioQualityOptions(clean)
+    }
+
+    private fun parsePrivilegeQualities(json: JSONObject, hash: String): List<KugouQualityOption> {
+        if (json.optInt("status", 0) != 1) return emptyList()
+        val record = json.optJSONArray("data")?.optJSONObject(0) ?: return emptyList()
+        val lockedByTier = linkedMapOf<com.sonara.app.playback.StreamQuality, Boolean>()
+        fun offer(code: String, locked: Boolean) {
+            for (tier in streamQualitiesForCode(code)) {
+                // Obtainable anywhere wins: never gray a tier one source
+                // says the account can have.
+                lockedByTier[tier] = lockedByTier[tier]?.let { it && locked } ?: locked
+            }
+        }
+        var vipMatched = false
+        val vip = json.optJSONArray("quality_vip")
+        for (i in 0 until (vip?.length() ?: 0)) {
+            val entry = vip?.optJSONObject(i) ?: continue
+            if (!entry.optString("hash").trim().equals(hash, ignoreCase = true)) continue
+            vipMatched = true
+            val qualities = entry.optJSONArray("qualities") ?: continue
+            for (j in 0 until qualities.length()) {
+                val q = qualities.optJSONObject(j) ?: continue
+                if (!q.truthy("exists")) continue
+                val obtainable = q.truthy("obtainable") || q.truthy("free_listen")
+                offer(q.optString("quality"), locked = !obtainable)
+            }
+        }
+        if (!vipMatched) {
+            val goods = record.optJSONArray("relate_goods")
+            for (i in 0 until (goods?.length() ?: 0)) {
+                offer(goods?.optJSONObject(i)?.optString("quality").orEmpty(), locked = false)
+            }
+            val info = flatten(record)
+            if (info.optString("hash_128").isNotBlank()) offer("128", locked = false)
+            if (info.optString("hash_320").isNotBlank()) offer("320", locked = false)
+            if (info.optString("hash_flac").isNotBlank()) offer("flac", locked = false)
+            if (info.optString("hash_high").isNotBlank()) offer("high", locked = false)
+        }
+        return com.sonara.app.playback.StreamQuality.entries
+            .filter { it in lockedByTier }
+            .map { KugouQualityOption(it, lockedByTier.getValue(it)) }
+    }
+
+    /**
+     * Fallback enumeration off the /audio detail payload: the hash family
+     * (hash_128 / hash_320 / hash_flac / hash_high) plus any special tiers
+     * in relate_goods. The payload's data is an array — the record is its
+     * first element (an object-shaped data is still accepted). No lock
+     * information exists on this source, so tiers report obtainable.
+     */
+    private fun audioQualityOptions(hash: String): List<KugouQualityOption> {
+        val json = requestBlocking("audio", mapOf("hash" to hash))
+        val record = json.optJSONArray("data")?.optJSONObject(0)
+            ?: json.optJSONObject("data")
+            ?: json
+        val o = flatten(record)
         fun has(vararg keys: String): Boolean = keys.any { o.optString(it).isNotBlank() }
-        val found = mutableListOf<com.sonara.app.playback.StreamQuality>()
+        val found = mutableSetOf<com.sonara.app.playback.StreamQuality>()
         if (has("hash_128", "Hash128", "128Hash")) found += com.sonara.app.playback.StreamQuality.STANDARD
         if (has("hash_320", "Hash320", "320Hash", "HQFileHash", "hq_hash")) {
             found += com.sonara.app.playback.StreamQuality.HIGHER
@@ -1396,12 +1557,13 @@ class KugouApi(
         }
         if (has("hash_flac", "SQFileHash", "sq_hash")) found += com.sonara.app.playback.StreamQuality.LOSSLESS
         if (has("hash_high", "HashHigh", "high_hash")) found += com.sonara.app.playback.StreamQuality.HIRES
-        val goods = data.optJSONArray("relate_goods") ?: o.optJSONArray("relate_goods")
+        val goods = record.optJSONArray("relate_goods") ?: o.optJSONArray("relate_goods")
         for (i in 0 until (goods?.length() ?: 0)) {
-            val q = goods?.optJSONObject(i)?.optString("quality").orEmpty()
-            com.sonara.app.playback.StreamQuality.entries.firstOrNull { it.level == q }?.let { if (it !in found) found += it }
+            found += streamQualitiesForCode(goods?.optJSONObject(i)?.optString("quality").orEmpty())
         }
-        com.sonara.app.playback.StreamQuality.entries.filter { it in found }
+        return com.sonara.app.playback.StreamQuality.entries
+            .filter { it in found }
+            .map { KugouQualityOption(it, locked = false) }
     }
 
     suspend fun songDetail(hash: String): Song? = withContext(Dispatchers.IO) {
@@ -1720,38 +1882,10 @@ class KugouApi(
         return ""
     }
 
-    /** Trailing audio-file extension (md3's Song.displayName set). */
-    private val audioExtensionRegex = Regex("""\.(mp3|flac|wav|m4a|ogg|aac|ape|wma|opus)$""", RegexOption.IGNORE_CASE)
-
-    /** [name] without a trailing audio extension; unchanged when it has none. */
-    private fun stripAudioExtension(name: String): String = name.replace(audioExtensionRegex, "").trim()
-
-    /**
-     * [title] without a leading "<artist>" prefix (the merged
-     * "歌手 - 歌名" form some Kugou payloads ship as the only title).
-     * The guard is exact-match only — the full artist string or its
-     * first-singer head, anchored at the title start, followed by a
-     * separator, with a non-blank remainder (whose own trailing audio
-     * extension also goes) — so a real title that merely contains
-     * " - ", or whose head differs from the artist field, is kept
-     * verbatim. Written for parseSongs in r26/r40; shared since r41
-     * with the lyric search, which must query with the same clean
-     * title the catalogue shows.
-     */
-    private fun stripArtistPrefix(title: String, artist: String): String {
-        if (artist.isBlank() || title.isBlank()) return title
-        val prefixCandidates = listOf(artist, artist.substringBefore(" / ")).distinct()
-        for (candidate in prefixCandidates) {
-            for (separator in listOf(" - ", "-")) {
-                val prefix = candidate + separator
-                if (!title.startsWith(prefix)) continue
-                val rest = title.substring(prefix.length).trim()
-                if (rest.isBlank()) continue
-                return stripAudioExtension(rest)
-            }
-        }
-        return title
-    }
+    // stripAudioExtension / stripArtistPrefix / audioExtensionRegex moved to
+    // file level above (r44) so the playback and downloads layers clean
+    // persisted titles through the same implementation; the call sites in
+    // this class (parseSongs, the lyric keyword builder) resolve to them.
 
     /** union_cover out of an item's trans_param, which rec-family
      * payloads carry either as a nested object or as a stringified

@@ -114,7 +114,7 @@ internal fun PlayerActionsSheet(model: AuraViewModel, show: Boolean, menuBackdro
                     SheetDropdown(MiuixIcons.Regular.AppRecording, tr("select_quality", "选择音质"), summary, menuBackdrop,
                         DropdownEntry(buildList {
                             if (model.qualityError) add(DropdownItem(tr("quality_retry", "获取音质失败，点击重试"), onClick = model::refreshQualities))
-                            addAll(qualityDropdownItems(levels, current?.quality ?: model.quality, { cloudQualityText(it) }) { model.selectQuality(it.quality) })
+                            addAll(qualityDropdownItems(levels, current?.quality ?: model.quality, model.qualityLocked, { cloudQualityText(it) }) { model.selectQuality(it.quality) })
                             if (isEmpty()) add(DropdownItem(if (model.qualityLoading) tr("loading", "加载中…") else tr("quality_unavailable", "此歌曲暂无可用音质"), enabled = false))
                         }), expressive = effectiveExpressive, position = SheetItemPosition.TOP)
                 }
@@ -185,10 +185,20 @@ internal fun PlayerActionsSheet(model: AuraViewModel, show: Boolean, menuBackdro
 internal fun qualityDropdownItems(
     levels: List<CloudQuality>,
     selected: StreamQuality,
+    locked: Set<StreamQuality>,
     label: (CloudQuality) -> String,
     onSelected: (CloudQuality) -> Unit,
 ): List<DropdownItem> = levels.map { level ->
-    DropdownItem(label(level), selected = level.quality == selected, onClick = { onSelected(level) })
+    // Tiers the account cannot obtain stay visible but grayed with a VIP
+    // tag, so the menu shows the song's full quality set without letting
+    // a tap run into the entitlement wall.
+    val isLocked = level.quality in locked
+    DropdownItem(
+        if (isLocked) "${label(level)} · VIP" else label(level),
+        selected = level.quality == selected,
+        enabled = !isLocked,
+        onClick = { onSelected(level) },
+    )
 }
 
 internal fun cloudQualityText(value: CloudQuality, stream: StreamInfo? = null, format: androidx.media3.common.Format? = null, isQq: Boolean = false): String {

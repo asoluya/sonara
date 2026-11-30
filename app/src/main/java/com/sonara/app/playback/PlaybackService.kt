@@ -211,17 +211,34 @@ class PlaybackService : MediaSessionService() {
     private fun restoreState(player: androidx.media3.exoplayer.ExoPlayer) {
         val count = state.getInt("count", 0)
         if (count <= 0) return
+        // r44: queue entries persisted before the parse-side title clean
+        // (r40) carry the merged "歌手 - 歌名" title verbatim, and nothing
+        // on the restore path re-parses them — the restored queue showed
+        // the dirty title forever. Wash cloud items through the same
+        // stripArtistPrefix as parseSongs on the way out (the stored
+        // artist is present, so the exact-match guard can fire), and
+        // write the cleaned title back so the stored queue itself heals.
+        var healEditor: android.content.SharedPreferences.Editor? = null
         val items = buildList<MediaItem> {
             repeat(count) { index ->
                 val raw = state.getString("item.$index", null) ?: return@repeat
                 runCatching {
                     val item = JSONObject(raw)
                     val uri = item.optString("uri").takeIf(String::isNotBlank) ?: return@runCatching
+                    val storedArtist = item.optString("artist")
+                    val storedTitle = item.optString("title")
+                    val title = if (item.optString("id").startsWith("cloud:")) {
+                        com.sonara.app.data.stripArtistPrefix(storedTitle, storedArtist)
+                    } else storedTitle
+                    if (title != storedTitle) {
+                        val editor = healEditor ?: state.edit().also { healEditor = it }
+                        editor.putString("item.$index", item.put("title", title).toString())
+                    }
                     add(MediaItem.Builder().setMediaId(item.optString("id"))
                         .setUri(uri)
                         .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
-                            .setTitle(item.optString("title"))
-                            .setArtist(item.optString("artist"))
+                            .setTitle(title)
+                            .setArtist(storedArtist)
                             .setAlbumTitle(item.optString("album"))
                             .setExtras(android.os.Bundle().apply {
                                 putLong("albumId", item.optLong("albumId")); putLong("artistId", item.optLong("artistId"))
@@ -235,6 +252,7 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         }
+        healEditor?.apply()
         if (items.isEmpty()) return
         val index = state.getInt("index", 0).coerceIn(items.indices)
         val position = state.getLong("position", 0L).coerceAtLeast(0L)

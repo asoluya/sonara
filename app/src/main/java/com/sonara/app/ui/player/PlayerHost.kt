@@ -2510,7 +2510,13 @@ internal fun PlayerProgressSection(
                     if (model.qualityError) add(DropdownItem(tr("quality_retry", "获取音质失败，点击重试"), onClick = model::refreshQualities))
                     val menuQualities = model.availableQualities.ifEmpty { actualQuality?.let { listOf(it) }.orEmpty() }
                     menuQualities.forEach { item ->
-                        add(DropdownItem(qualityName(item), selected = item == (actualQuality ?: model.quality), onClick = { model.selectQuality(item) }))
+                        val locked = item in model.qualityLocked
+                        add(DropdownItem(
+                            if (locked) "${qualityName(item)} · VIP" else qualityName(item),
+                            selected = item == (actualQuality ?: model.quality),
+                            enabled = !locked,
+                            onClick = { model.selectQuality(item) },
+                        ))
                     }
                     if (isEmpty()) add(DropdownItem(tr("quality_unavailable", "此歌曲暂无可用音质"), enabled = false))
                 }

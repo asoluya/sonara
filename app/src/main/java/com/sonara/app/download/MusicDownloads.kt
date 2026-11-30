@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.work.*
 import com.sonara.app.R
 import com.sonara.app.data.Song
+import com.sonara.app.data.stripArtistPrefix
 import com.sonara.app.playback.DownloadSource
 import com.sonara.app.ui.tr
 import kotlinx.coroutines.Dispatchers
@@ -29,10 +30,22 @@ object MusicDownloads {
     fun isDownloaded(context: Context, song: Song, quality: com.sonara.app.playback.StreamQuality): Boolean =
         completedPreferences(context).contains("${song.id}:${quality.level}")
 
-    fun downloadedSongs(context: Context): List<Song> = completedPreferences(context).all.values.mapNotNull { value ->
+    fun downloadedSongs(context: Context): List<Song> = completedPreferences(context).all.entries.mapNotNull { (key, value) ->
         runCatching {
             val o = JSONObject(value as String)
-            Song(o.getLong("id"), o.optString("title"), o.optString("artist"), o.optString("album"),
+            // r44: this registry's metadata is Kugou-sourced (stored at
+            // download time from the parsed Song), so records written
+            // before the parse-side title clean (r40) can hold the merged
+            // "歌手 - 歌名" title. Wash on read through the same
+            // stripArtistPrefix and write the cleaned title back, so the
+            // stock heals without a re-download.
+            val storedArtist = o.optString("artist")
+            val storedTitle = o.optString("title")
+            val title = stripArtistPrefix(storedTitle, storedArtist)
+            if (title != storedTitle) {
+                completedPreferences(context).edit().putString(key, o.put("title", title).toString()).apply()
+            }
+            Song(o.getLong("id"), title, storedArtist, o.optString("album"),
                 o.optLong("albumId"), o.optLong("artistId"), o.optLong("duration"), o.optString("uri"),
                 o.optString("artwork"), relativePath = "Music/Aura Player/", cloud = false,
                 artists = com.sonara.app.data.decodeSongArtists(o.optString("artists")))
