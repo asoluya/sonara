@@ -126,10 +126,10 @@ internal fun SoftGlassHeaderTabs(
         onDrawSurface = { drawRect(surfaceTint.copy(alpha = glassSpec?.surfaceAlpha ?: .6f)) },
     ) else Modifier.background(if (!advancedMaterial) surfaceTint.copy(alpha = 1f) else surfaceTint, shape)
     // r13: the selection is a sliding pill on the shared spring, exactly like
-    // the home top tab strip (MiboStyleSegmentedTabs) and the bottom bar —
-    // SonaraMotion.smallSpring with the same velocity stretch (×0.12, capped
-    // at 0.6 tab widths). The per-tab colour fades it replaces never matched
-    // the rest of the app's indicator language.
+    // the bottom bar — SonaraMotion.smallSpring with the same velocity
+    // stretch (×0.12, capped at 0.6 tab widths). The per-tab colour fades it
+    // replaces never matched the rest of the app's indicator language.
+    // (The home top tab strip it once matched was removed in r24.)
     val position = remember { Animatable(selected.toFloat()) }
     LaunchedEffect(selected) {
         position.animateTo(selected.toFloat(), SonaraMotion.smallSpring())

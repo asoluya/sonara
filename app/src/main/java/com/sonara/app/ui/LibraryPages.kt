@@ -161,22 +161,6 @@ fun Artwork(
 
 private fun durationText(ms: Long): String = "${ms / 60000}:${(ms / 1000 % 60).toString().padStart(2, '0')}"
 
-internal fun Song.shouldShowVipBadge(settings: com.sonara.app.data.Appearance): Boolean =
-    cloud && vip && settings.showVipBadge
-
-@Composable
-internal fun SongVipBadge(
-    tint: Color,
-    modifier: Modifier = Modifier,
-) {
-    Image(
-        painter = painterResource(R.drawable.ic_vip_badge),
-        contentDescription = "VIP",
-        modifier = modifier.width(26.dp).height(13.5.dp),
-        colorFilter = ColorFilter.tint(tint),
-    )
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongRow(
@@ -197,7 +181,6 @@ fun SongRow(
     val backdrop = LocalToolbarBackdrop.current
     val haptics = LocalHapticFeedback.current
     val isCurrent = model.current?.key == song.key
-    val showVip = song.shouldShowVipBadge(model.settings.value)
     val rowInteractionModifier = if (onLongPress != null && !selectionMode) {
         Modifier.combinedClickable(
             onClick = onClick,
@@ -312,7 +295,6 @@ fun SongRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        if (showVip) SongVipBadge(Color(palette.accentDeep))
                         Text(
                             "${song.artist} · ${song.album}",
                             fontSize = 13.sp,
@@ -363,7 +345,6 @@ fun SongRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                if (showVip) SongVipBadge(MiuixTheme.colorScheme.primary)
                 Text("${song.artist} · ${song.album}", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -1693,7 +1674,6 @@ private fun RankSongRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                if (song.shouldShowVipBadge(model.settings.value)) SongVipBadge(MiuixTheme.colorScheme.primary)
                 Text("${song.artist} · ${song.album}", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

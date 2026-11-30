@@ -52,7 +52,16 @@ internal fun AppPage(
     onBack: (() -> Unit)? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     compactTopBar: Boolean = false,
+    // r24: render no chrome row at all — the Scaffold top bar shrinks to
+    // the status-bar inset, so content starts directly under it (the
+    // home tab's chrome-free look). Title/actions/header are all skipped.
+    hideTopBar: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
+    // Actions rendered at the right end of the LARGE title's own row
+    // (non-compact pages only), fading out with the title as the bar
+    // collapses — distinct from [actions], which sit on the collapsed
+    // row up top. Null everywhere except the 我的 tab's settings gear.
+    largeTitleActions: (@Composable RowScope.() -> Unit)? = null,
     floatingToolbarPosition: ToolbarPosition = ToolbarPosition.BottomCenter,
     floatingToolbar: @Composable () -> Unit = {},
     showLargeTitle: Boolean = true,
@@ -103,6 +112,13 @@ internal fun AppPage(
         floatingToolbar = floatingToolbar,
         floatingToolbarPosition = floatingToolbarPosition,
         topBar = {
+            if (hideTopBar) {
+                // The spacer's height is exactly the status-bar inset,
+                // so the Scaffold content padding still clears the
+                // status bar — and nothing else is reserved above the
+                // content.
+                Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars))
+            } else {
             Column(Modifier.fillMaxWidth()) {
                 Box(Modifier.fillMaxWidth()) {
                     // Plain collapsed row (r11): the r10 floating glass capsule on
@@ -188,13 +204,33 @@ internal fun AppPage(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                                // r24: actions level with the large title
+                                // itself — a row starting exactly where
+                                // the title's line box starts (status bar
+                                // + collapsed row height), as tall as the
+                                // title1 line, end-aligned at the page
+                                // margin. It fades with the title's own
+                                // collapse alpha and leaves composition
+                                // once the bar is fully collapsed.
+                                if (showLargeTitle && largeTitleActions != null && collapsedFraction < 1f) {
+                                    Row(
+                                        Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                                            .padding(top = TopAppBarDefaults.CollapsedHeight)
+                                            .height(40.dp)
+                                            .fillMaxWidth()
+                                            .graphicsLayer { alpha = 1f - collapsedFraction }
+                                            .padding(horizontal = LocalAuraLayout.current.pageMargin),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) { largeTitleActions() }
+                                }
                             }
                         }
                     }
                 }
                 header()
             }
-            
+            }
         }
     ) { padding ->
         // Legacy pages already record their background above. A LayerBackdrop must

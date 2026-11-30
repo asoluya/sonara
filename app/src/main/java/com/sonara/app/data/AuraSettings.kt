@@ -128,7 +128,6 @@ data class Appearance(
     val disableAdvancedMaterial: Boolean = false,
     /** Pure local player mode: hides and disables every cloud feature. */
     val cloudDisabled: Boolean = false,
-    val showVipBadge: Boolean = false,
     /** Kugou concept edition: silently claim the daily VIP at app start (default on). */
     val kugouAutoCheckIn: Boolean = true,
     /** Search page source tab: cloud (Kugou) by default, then the last choice wins. */
@@ -245,7 +244,6 @@ class AuraSettings(context: Context) {
             ),
             disableAdvancedMaterial = prefs.getBoolean("disableAdvancedMaterial", false),
             cloudDisabled = prefs.getBoolean("cloudDisabled", false),
-            showVipBadge = prefs.getBoolean("showVipBadge", prefs.getBoolean("neteaseShowVipBadge", false)),
             kugouAutoCheckIn = prefs.getBoolean("kugouAutoCheckIn", true),
             searchCloud = prefs.getBoolean("searchCloud", true),
             searchCategory = prefs.getString("searchCategory", "ALL")!!,
@@ -296,7 +294,6 @@ class AuraSettings(context: Context) {
             .putString("filenameBlockPatterns", v.filenameBlockRules.patterns)
             .putBoolean("disableAdvancedMaterial", v.disableAdvancedMaterial)
             .putBoolean("cloudDisabled", v.cloudDisabled)
-            .putBoolean("showVipBadge", v.showVipBadge)
             .putBoolean("kugouAutoCheckIn", v.kugouAutoCheckIn)
             .putBoolean("searchCloud", v.searchCloud)
             .putString("searchCategory", v.searchCategory)

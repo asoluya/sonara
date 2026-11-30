@@ -137,7 +137,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.kugouSection(model: A
     cloudGeneralItems(model)
 }
 
-/** Profile header of the cloud tab: avatar, nickname, VIP badge and expiry; tapping it opens the account panel (logout lives there). */
+/** Profile header of the cloud tab: avatar, nickname and VIP expiry line (the nickname-side VIP pill was removed in r24); tapping it opens the account panel (logout lives there). */
 @Composable
 private fun KugouProfileHeader(model: AuraViewModel) {
     val account = model.kugouAccount ?: return
@@ -151,14 +151,9 @@ private fun KugouProfileHeader(model: AuraViewModel) {
         Column(Modifier.padding(start = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(account.nickname, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, maxLines = 1)
-                if (vip?.isVip == true) {
-                    Box(
-                        Modifier.padding(start = 10.dp).clip(RoundedCornerShape(50)).background(Color(0xFFF2CE7B))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text(vip.productName, style = MiuixTheme.textStyles.body2, color = Color(0xFF7A5200), fontWeight = FontWeight.SemiBold)
-                    }
-                }
+                // r24: the yellow 概念版VIP pill next to the nickname is
+                // gone at the user's order — display only; the expiry
+                // info line below stays untouched.
             }
             if (vip?.isVip == true && vip.endTime.isNotBlank()) {
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {

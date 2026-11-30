@@ -3,8 +3,6 @@
 // HomeFragment, abs_playlists, item_suggestions and HomeAdapter ported to MIUIX Compose.
 package com.sonara.app.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -25,45 +23,39 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.sonara.app.AuraViewModel
 import com.sonara.app.data.*
-import com.sonara.app.ui.player.miniPlayerMaterial
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop as rememberMiuixLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.roundToInt
 
 /**
- * Home shell (md3-style): three tabs — 推荐 / 排行 / 电台; 推荐 is the
- * default tab.
+ * Home shell (md3-style): three pages — 推荐 / 排行 / 电台; 推荐 is the
+ * default page.
  * (r9: the old in-page search bar is gone — the bottom bar's search button
  * opens the same overlay; the 排行榜 tab moved out, rankings live in the
  * cloud hub; the pre-r6 local home page was deleted along with this shell's
  * requestPermission / immersiveTopPadding parameters.)
  *
- * r11: the tab strip itself no longer lives in this body — AuraRoot renders
- * [HomeTopTabs] in the root AppPage's header slot and holds the tab state;
- * this body is pure content, switched by [activeTab].
- *
- * r12: 排行 is back as the middle tab (superseding the r9 move-out) and is
+ * r12: 排行 is back as the middle page (superseding the r9 move-out) and is
  * now the rankings' only home — the hub's own charts section was deleted;
  * see [HomeRankingTab].
+ *
+ * r24: the top tab strip that used to switch these pages (r11–r23, in
+ * AuraRoot's header slot) is gone at the user's order, and so is the
+ * home title row — this body is pure pager content and [pagerState] is
+ * the only switching state left.
  */
 @Composable
 fun HomePage(
     model: AuraViewModel,
     padding: PaddingValues,
-    activeTab: Int,
     pagerState: PagerState,
     userScrollEnabled: Boolean,
 ) {
@@ -93,155 +85,6 @@ fun HomePage(
                     1 -> HomeRankingTab(model, inner)
                     2 -> HomeRadioTab(model, inner)
                     else -> HomeRecommendTab(model, inner)
-                }
-            }
-        }
-    }
-}
-
-/**
- * Home top tabs, rendered by AuraRoot in the root AppPage's header slot
- * (r11). Keeps [SoftGlassHeaderTabs]' AppUiStyle dispatch — the MATERIAL
- * and ONE styles keep their own segmented renderers — but the HYPER style
- * (the default look, and the one the bottom bar follows) renders in Mibo's
- * top-tab style via [MiboStyleSegmentedTabs].
- */
-@Composable
-internal fun HomeTopTabs(
-    tabs: List<String>,
-    selected: Int,
-    navigationStyle: String,
-    pagerState: PagerState?,
-    onSelected: (Int) -> Unit,
-) {
-    when (LocalAppUiStyle.current) {
-        AppUiStyle.ONE -> {
-            OneUiSegmentedTabs(tabs = tabs, selected = selected, onSelected = onSelected)
-            return
-        }
-        AppUiStyle.HYPER -> Unit
-    }
-    MiboStyleSegmentedTabs(tabs, selected, navigationStyle, pagerState, onSelected)
-}
-
-/**
- * Mibo-style segmented tabs: visual spec taken from Mibo's timeline top
- * tabs (关注/推荐…), re-implemented with Sonara's own Miuix components —
- * a content-width, fully rounded capsule (5.dp inner padding, 45.dp total
- * height) with equal-width segments sized for "4 characters + arrow" of
- * label room (total width capped at screen width − 64.dp, shrinking
- * evenly). The selection indicator is a sliding pill driven by a spring
- * (dampingRatio 0.7, stiffness 380) that stretches with animation velocity
- * (×0.12, capped at 0.6 segment widths). Labels are 14.sp Medium.
- *
- * r12: the pill's selected recipe matches the bottom bar
- * (HyperFloatingNavigationBar) instead of Mibo's primary-tinted one — a
- * neutral translucent fill (white α0.18 in dark, black α0.08 in light,
- * scaled by the shared material's selectionOpacity), no coloured outline,
- * and the selected label in plain content colour (white in dark, black in
- * light); unselected labels stay onSurface.
- *
- * r11: the capsule's fill is the bottom bar's glass — miniPlayerMaterial
- * over the shared NavigationMaterial chain (the same recipe and material
- * data source as the mini player / bottom bar), so the material sliders
- * drive this strip and the bottom bar together, with no shadow, matching
- * the bottom bar. Sampling LocalToolbarBackdrop is legal here ONLY
- * because the strip is composed in the root AppPage's header slot, which
- * sits in the Scaffold top bar OUTSIDE the content the AppPage backdrop
- * records (the PlaylistHeaderSearchBar precedent). Inside page content
- * this same sampling is the r7/r10 RenderNode self-reference crash; the
- * old in-body call site's null-backdrop provider is gone with the move.
- * If no backdrop is in scope the strip falls back to the pre-r11 solid
- * surfaceContainer fill.
- */
-@Composable
-private fun MiboStyleSegmentedTabs(
-    tabs: List<String>,
-    selected: Int,
-    navigationStyle: String,
-    pagerState: PagerState?,
-    onSelected: (Int) -> Unit,
-) {
-    val scheme = MiuixTheme.colorScheme
-    val density = LocalDensity.current
-    val shape = RoundedCornerShape(50)
-    val backdrop = LocalToolbarBackdrop.current
-    val material = rememberModuleNavigationMaterial(navigationStyle)
-    val dark = scheme.surface.luminance() < .5f
-    val selectedSurface = if (dark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
-    val contentColor = if (dark) Color.White else Color.Black
-    val position = remember { Animatable(selected.toFloat()) }
-    // r22: with a pager in play the pill is driven by the pager's
-    // fractional position — the same 0.7/380 spring Animatable chases
-    // (currentPage + offsetFraction), so the indicator follows the
-    // finger mid-swipe with its velocity (and the velocity stretch
-    // below) intact, and a strip click lands through the pager's own
-    // animateScrollToPage along the identical path. The settled-page
-    // LaunchedEffect driver remains only as the no-pager fallback.
-    if (pagerState != null) {
-        LaunchedEffect(pagerState) {
-            snapshotFlow { pagerState.currentPage + pagerState.currentPageOffsetFraction }
-                .collect { target ->
-                    position.animateTo(
-                        target.coerceIn(0f, (tabs.size - 1).toFloat()),
-                        SonaraMotion.smallSpring(),
-                    )
-                }
-        }
-    } else {
-        LaunchedEffect(selected) {
-            position.animateTo(selected.toFloat(), SonaraMotion.smallSpring())
-        }
-    }
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        val wanted = with(density) { (14.sp * 4).toDp() } + 34.dp
-        val segment = minOf(wanted, (maxWidth - 64.dp) / tabs.size)
-        val segmentPx = with(density) { segment.toPx() }
-        Box(
-            Modifier
-                .then(
-                    if (backdrop != null) {
-                        Modifier.miniPlayerMaterial(backdrop, navigationStyle, shape)
-                    } else {
-                        Modifier.clip(shape).background(scheme.surfaceContainer)
-                    },
-                )
-                .padding(5.dp),
-        ) {
-            val pos = position.value.coerceIn(0f, (tabs.size - 1).toFloat())
-            val stretch = (position.velocity * 0.12f).coerceIn(-0.6f, 0.6f)
-            val start = pos + minOf(stretch, 0f)
-            val end = pos + 1f + maxOf(stretch, 0f)
-            Box(
-                Modifier
-                    .offset { IntOffset((start * segmentPx).roundToInt(), 0) }
-                    .width(segment * (end - start))
-                    .height(35.dp)
-                    .clip(shape)
-                    .background(selectedSurface.copy(alpha = (selectedSurface.alpha * material.selectionOpacity / 100f).coerceIn(0f, 1f))),
-            )
-            Row {
-                tabs.forEachIndexed { index, label ->
-                    Box(
-                        Modifier
-                            .width(segment)
-                            .height(35.dp)
-                            .clip(shape)
-                            .clickable { onSelected(index) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            label,
-                            color = if (index == selected) contentColor else scheme.onSurface,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
         }
