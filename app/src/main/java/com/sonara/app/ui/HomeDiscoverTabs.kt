@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -255,6 +254,30 @@ internal fun HomeRankingTab(model: AuraViewModel, padding: PaddingValues) {
     if (showKugouLogin) KugouLoginDialog(model) { showKugouLogin = false }
 }
 
+/**
+ * The Kugou radios on the home 顶栏's 电台 tab. Until r42 this was a
+ * single-column list of full-width rows (cover + name + one-line
+ * description); it now lays the same radios out as the 排行 tab's
+ * two-column card grid — the shared [PlaylistCard], two per row, so
+ * the description line is gone here too, matching the rank cards.
+ * Data and navigation are unchanged: the same model.kugouRadios in
+ * the same order (no take() cap — the tab always showed every radio),
+ * each card opening [AuraViewModel.openRadio].
+ */
+@Composable
+internal fun KugouRadiosGrid(model: AuraViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        model.kugouRadios.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { radio ->
+                    PlaylistCard(radio, Modifier.weight(1f)) { model.openRadio(radio) }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
 @Composable
 internal fun HomeRadioTab(model: AuraViewModel, padding: PaddingValues) {
     LaunchedEffect(Unit) { model.refreshHome() }
@@ -272,25 +295,9 @@ internal fun HomeRadioTab(model: AuraViewModel, padding: PaddingValues) {
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
                 )
             }
-        }
-        items(model.kugouRadios, key = { it.id }) { radio ->
-            SeamlessCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), onClick = { model.openRadio(radio) }) {
-                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Artwork(radio.artwork, Modifier.size(48.dp), cornerRadius = 10.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(radio.name, style = MiuixTheme.textStyles.body1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (radio.description.isNotBlank()) {
-                            Text(
-                                radio.description,
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
+        } else {
+            item("radios") {
+                Box(Modifier.padding(horizontal = 16.dp)) { KugouRadiosGrid(model) }
             }
         }
     }

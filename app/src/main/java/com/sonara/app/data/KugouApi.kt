@@ -1963,7 +1963,22 @@ class KugouApi(
         // is the ONLY id the songs endpoint accepts (see playlistSongs).
         // The subscription listId is deliberately NOT filled here: only
         // /user/playlist rows own one, and userPlaylists stamps it on.
-        val gid = o.str("global_collection_id", "gid")
+        // r43: a COLLECTED row in /user/playlist carries the ORIGINAL
+        // list's global_collection_id in list_create_gid; the row's own
+        // global_collection_id is the subscription entry's own gid
+        // (md3 keeps the two in separate fields and treats listCreateGid
+        // as a collected playlist's gid — its songs-loader gid fallback
+        // and its comment id both use it). Prefer list_create_gid so a
+        // collected row's gid IS the original's: the identity the
+        // collected store, the heart derivation and the gid fallback
+        // all key on. Reading only the row's own global_collection_id
+        // left collected rows with a gid nothing else recognised — the
+        // merge in AuraViewModel.applyCollectedState never matched
+        // them against their stored rows (duplicate list rows) and the
+        // gid fallback opened a non-public gid (empty shell). Public
+        // rows carry no list_create_gid and a created row's is its own
+        // gid, so both are unchanged.
+        val gid = o.str("list_create_gid").ifBlank { o.str("global_collection_id", "gid") }
         val creatorId = o.str("list_create_userid", "list_create_user_id").toLongOrNull() ?: 0L
         CloudPlaylist(id, name, count, artwork, creatorId = creatorId, provider = PROVIDER_KUGOU, gid = gid)
     }

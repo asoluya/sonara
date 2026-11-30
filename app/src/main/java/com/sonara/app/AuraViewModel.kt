@@ -270,21 +270,40 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
      * merges through here: tombstoned gids are filtered out of the
      * fetch, locally stored rows the fetch does not carry yet are
      * appended, and store entries the fetch has caught up with are
-     * pruned (a store row whose gid the fetch now carries; a tombstone
-     * whose gid the fetch no longer carries).
+     * pruned (a store row the fetch now carries, by gid or by
+     * subscription listId; a tombstone whose gid the fetch no longer
+     * carries).
      */
     private fun applyCollectedState(authoritative: List<CloudPlaylist>) {
         val authGids = authoritative.mapNotNull { it.gid.takeIf { g -> g.isNotBlank() } }.toSet()
+        val authListIds = authoritative.mapNotNull { it.listId.takeIf { id -> id > 0L } }.toSet()
         app.kugou.collectedTombstones()
             .filter { it !in authGids }
             .forEach { app.kugou.removeCollectedTombstone(it) }
+        // r43: prune / dedupe on the SAME identity the rest of the
+        // collect chain matches on — gid OR subscription listId
+        // (isPlaylistCollected, the toggle's listedRow and
+        // upsertCollectedRow all use both). This merge used gid alone,
+        // so whenever a stored row's gid string differed from its
+        // authoritative twin's (a collected row's own
+        // global_collection_id is the subscription entry's gid, not
+        // the original's — see parsePlaylists), the prune never fired
+        // and the append never deduped: the collected list showed the
+        // playlist twice on every refresh, permanently. The listId leg
+        // also self-heals rows stored by older builds on their next
+        // refresh — no data wipe, no store-format change.
         app.kugou.collectedStoreRows()
-            .filter { it.gid in authGids }
+            .filter { it.gid in authGids || (it.listId > 0L && it.listId in authListIds) }
             .forEach { app.kugou.removeCollectedStoreRow(it.gid) }
         val tombstones = app.kugou.collectedTombstones()
         val base = authoritative.filterNot { it.gid.isNotBlank() && it.gid in tombstones }
         val pending = app.kugou.collectedStoreRows()
-            .filter { row -> base.none { it.gid == row.gid } }
+            .filter { row ->
+                base.none {
+                    (row.gid.isNotBlank() && it.gid == row.gid) ||
+                        (row.listId > 0L && it.listId == row.listId)
+                }
+            }
         kugouCollectedPlaylists = base + pending
     }
 
